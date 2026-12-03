@@ -169,6 +169,7 @@ tests/settings_persist.rs
 | ติดตั้ง release `.tar.gz` | — | ☐ | ☐ |
 | Uninstall backend ขณะ server รัน (C-02) | ☑ | ☐ | ☐ |
 | Uninstall All backends (toast + refresh) | ☑ | ☐ | ☐ |
+| Uninstall ตอน `.exe` ถูก process อื่นล็อก → error จริง + path | ☑ | ☐ | ☐ |
 | สลับ CUDA/Vulkan/CPU | ☐ | ☐ | — |
 | ดาวน์โหลดโมเดล + resume | ☐ | ☐ | ☐ |
 | Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |

@@ -200,6 +200,10 @@
 > **Manual verified บน Windows (2026-12-03, user กดเอง):** uninstall ขณะ server รัน → server หยุดเอง,
 > toast `Backend Removed` ขึ้น, แถวใน "Installed llama.cpp Versions" หายไป (backend dir ถูกลบจริง)
 > · `Uninstall All` verify แล้ว บน Windows (2026-12-03, user กดเอง): toast ขึ้นหลังลบ · Linux/macOS ยังไม่ทดสอบ
+> · **error path verify แล้ว (Windows, 2026-12-03):** ถือ read handle จาก process อื่นบน `llama-server.exe`
+> → toast `Uninstall Failed` + `The process cannot access the file … (os error 32) — could not remove <path>`,
+> แถวยังอยู่ใน list · ปลด lock แล้วกดซ้ำ → `Backend Removed` + ลบสำเร็จ (backend dir หายจริง)
+> → เหลือเฉพาะ Linux/macOS ที่ยังไม่ทดสอบ
 
 ---
 
