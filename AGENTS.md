@@ -15,9 +15,12 @@ Run from `llama-manager-rs/`:
 ```powershell
 cargo check --offline --all-targets
 cargo test --offline
+cargo build --offline
 cargo clippy --offline --all-targets -- -D warnings
 cargo fmt --check
 ```
+
+> `cargo check` และ `cargo test` **ไม่ได้สร้าง exe สำหรับเปิดใช้งาน** — ถ้าต้อง manual verify ให้รัน `cargo build --offline` แล้วเปิด `target/debug/llama-manager-rs.exe` (หรือ `cargo build --release --offline` สำหรับไฟล์จริง)
 
 ## Docs routing (read only what the task needs)
 
@@ -44,5 +47,6 @@ cargo fmt --check
 1. `git status` — confirm clean state; commit before starting.
 2. Pick the highest-priority `P0` item from `BACKLOG.md`.
 3. Run baseline commands before and after the change.
-4. Update the matching row/status in `BACKLOG.md` when the change is done.
-5. For process/filesystem changes, also verify manually on Windows.
+4. After changing code, run `cargo build --offline` — `check`/`test` do not produce a runnable exe. Open `target/debug/llama-manager-rs.exe` for UI/runtime checks.
+5. Update the matching row/status in `BACKLOG.md` when the change is done.
+6. For process/filesystem changes, also verify manually on Windows.

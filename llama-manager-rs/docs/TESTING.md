@@ -18,6 +18,9 @@ cargo check --offline --all-targets
 # unit tests
 cargo test --offline
 
+# build exe สำหรับ manual verify (check/test ไม่ได้สร้างไฟล์นี้)
+cargo build --offline
+
 # lint (ถ้าติดตั้ง component แล้ว)
 cargo clippy --offline --all-targets -- -D warnings
 
@@ -25,12 +28,29 @@ cargo clippy --offline --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+### Build & run (manual verification)
+
+```powershell
+cargo build --offline
+.\target\debug\llama-manager-rs.exe
+```
+
+- `cargo check` ไม่ link binary และ `cargo test` สร้างเฉพาะ test harness → **ต้อง `cargo build` ใหม่ก่อนเปิดแอปทุกครั้งหลังแก้โค้ด**
+- ไฟล์ที่เปิดใช้: `llama-manager-rs\target\debug\llama-manager-rs.exe`
+- ต้องการไฟล์จริง/เร็วกว่า: `cargo build --release --offline` → `target\release\llama-manager-rs.exe`
+- ถ้ามี instance เก่าเปิดอยู่ ให้ปิดก่อน (single-instance lock จะปฏิเสธตัวใหม่)
+
 **Baseline ปัจจุบัน**
 
 ```text
-cargo check --offline --all-targets   → ผ่าน (2 dead_code warnings เดิม)
-cargo test  --offline                 → 4 passed, 0 failed
+cargo check --offline --all-targets        → ผ่าน (2 dead_code warnings เดิม)
+cargo test  --offline                      → 10 passed, 0 failed
+cargo clippy --all-targets -- -D warnings  → ยัง fail จาก lint เดิม (ไม่ใช่ของงานใหม่)
+cargo fmt --check                          → ยัง fail จาก formatting diff เดิม
 ```
+
+> clippy/fmt fail อยู่ก่อนแก้: เวลาแก้ ให้เทียบเฉพาะ diagnostic ใหม่ที่ชี้ไปยังไฟล์ที่แตะ
+> ห้าม reformat ทั้ง repo ปนกับ bug fix
 
 Warnings เดิม (ไม่เกี่ยวกับงานใหม่):
 
@@ -50,6 +70,12 @@ Warnings เดิม (ไม่เกี่ยวกับงานใหม่
 | `reasoning_off_disables_thinking` | `backend/server_mgr.rs` | `reasoningEffort = "off"` → `--reasoning off` (CR-04) |
 | `matches_cuda_versions_and_rejects_specialized_cpu` | `backend/release_mgr.rs` | การให้คะแนน/กรอง asset |
 | `parses_synthetic_gguf_v3_header` | `backend/gguf_parser.rs` | parse GGUF header |
+| `terminating_the_job_kills_the_assigned_child` | `backend/job_object.rs` | Job Object terminate ฆ่า child จริง (C-01) |
+| `dropping_the_job_kills_the_child` | `backend/job_object.rs` | `KILL_ON_JOB_CLOSE` ฆ่า child เมื่อปิด handle (C-01) |
+| `rejects_a_second_instance_and_releases_on_drop` | `backend/instance_lock.rs` | single-instance lock และปล่อยเมื่อ drop (C-01/L-04) |
+| `detects_a_bound_port` | `backend/cmd_exec.rs` | bind probe ตรวจ port ว่าง/ไม่ว่าง (C-01) |
+| `finds_the_pid_owning_a_local_listener` | `backend/cmd_exec.rs` | map port → PID ผ่าน OS TCP table (C-01) |
+| `reports_this_process_name` | `backend/cmd_exec.rs` | ดึงชื่อ process จาก PID (C-01) |
 
 ---
 
@@ -120,6 +146,10 @@ tests/settings_persist.rs
 ```
 
 > แนะนำใช้ mock HTTP server ในตัว (เช่น `tiny_http` หรือ `wiremock`) เพื่อไม่ต้องพึ่งเน็ต
+
+> Job Object (`KILL_ON_JOB_CLOSE`) และ single-instance lock มี unit test จริงแล้วใน
+> `backend/job_object.rs` และ `backend/instance_lock.rs` (C-01) — ส่วน `tests/process_lifecycle.rs`
+> ต้องใช้ `llama-server` จริง จึงยังอยู่ใน manual matrix
 
 ---
 
