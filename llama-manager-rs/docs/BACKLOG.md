@@ -101,7 +101,7 @@
 
 | ID | Severity | สถานะ | Priority | depends | effort | Acceptance (ย่อ) |
 |---|---|---|---|---|---|---|
-| C-01 | Critical | DOING | P0 | — | L | server ภายนอกไม่ถูกฆ่า; ปิดแอปไม่มี orphan; เปิดแอปซ้อนถูกปฏิเสธ |
+| C-01 | Critical | DONE | P0 | — | L | server ภายนอกไม่ถูกฆ่า; ปิดแอปไม่มี orphan; เปิดแอปซ้อนถูกปฏิเสธ |
 | C-02 | Critical | TODO | P0 | C-01 | S | uninstall ขณะรัน → stop ก่อน; ลบไม่ได้ต้องแสดง error จริง |
 | C-03 | Critical | TODO | P0 | L-02 | M | ติดตั้ง `.tar.gz` ได้; `.zip` ยังได้ |
 | C-04 | Critical | TODO | P0 | — | M | เลือก Vulkan/CPU แล้วใช้ binary จริง |
@@ -159,9 +159,12 @@
 - ปิดแอประหว่าง server รัน → ไม่มี orphan `llama-server` ค้าง (Job Object ทำงาน)
 - เปิดแอปซ้อน → instance ที่สองถูกปฏิเสธหรือ focus ตัวเดิม
 
-> **สถานะ 2026-12-03 — DOING:** implement แล้ว (เก็บ `Child`/PID, per-child Job Object,
-> bind-first port guard ที่ไม่ฆ่า process ภายนอก, single-instance lock, Unix graceful stop)
-> เหลือ **manual verification บน Windows** ตาม acceptance criteria ข้างต้นก่อนปิดเป็น `DONE`
+> **สถานะ 2026-12-03 — DONE:** เก็บ `Child`/PID, per-child Job Object (`KILL_ON_JOB_CLOSE`),
+> bind-first port guard (ไม่ฆ่า process ภายนอก และรายงาน PID/ชื่อผ่าน `GetExtendedTcpTable`),
+> single-instance lock, Unix graceful stop (SIGTERM → SIGKILL)
+> **Manual verified บน Windows:** server ภายนอกไม่ถูกฆ่า, port conflict แสดง PID จริง,
+> ปิดแอป 3 รูปแบบ (ปิดหน้าต่าง / Task Manager / ระหว่าง start) ไม่มี orphan,
+> เปิดแอปซ้อนถูกปฏิเสธ, restart 5 ครั้งเหลือ child เดียว · Linux/macOS ยังไม่ทดสอบ
 
 ---
 
@@ -521,9 +524,9 @@ refresh releases หลายครั้ง → subscription เก่าไม
 | L-01 | Low | P2 | — | S | `settings.rs`, `server_mgr.rs`, `models_mgr.rs` | เขียนไฟล์ non-atomic | เขียน `.tmp` แล้ว rename |
 | L-02 | Low | P2 | C-03 | S | `release_mgr.rs` — `extract_zip_flat()` | flatten ไฟล์ + ไม่มี size limit / zip-bomb | เก็บโครงสร้าง dir, จำกัดขนาดรวม |
 | L-03 | Low | P2 | — | S | `gguf_parser.rs` test | temp filename คงที่ | ใช้ unique temp name |
-| L-04 | Low | — | C-01 | — | ทั้งแอป | ไม่มี single-instance lock | **รวมใน C-01** |
-| L-05 | Low | — | C-01 | — | `server_mgr.rs` — `stop()` | `child.kill()` hard kill | **รวมใน C-01** — graceful stop ก่อน |
-| L-06 | Low | — | C-01 | — | `server_mgr.rs` — `Drop` | ไม่รับประกัน child ตาย | **รวมใน C-01** — Job Object / process group |
+| L-04 | Low | — | — | — | ทั้งแอป | ไม่มี single-instance lock | **DONE (C-01)** — `instance_lock` (named mutex / flock) |
+| L-05 | Low | — | — | — | `server_mgr.rs` — `stop()` | `child.kill()` hard kill | **DONE (C-01)** — Unix SIGTERM; Windows force ผ่าน Job Object |
+| L-06 | Low | — | — | — | `server_mgr.rs` — `Drop` | ไม่รับประกัน child ตาย | **DONE (C-01)** — Job Object + force-only Drop |
 | L-08 | Low | P2 | — | S | `README.md` (root) | ยังบรรยาย Go/MyGo | อัปเดตเป็น Rust/GPUI (ตอน cleanup) |
 | L-09 | Low | — | — | S | repo root | `target/` ยังไม่ถูก ignore | **DONE** — เพิ่ม `/llama-manager-rs/target/` ใน `.gitignore` แล้ว |
 | L-10 | Low | P2 | — | S | `build.rs` + `.cargo/config.toml` | ตั้ง `/STACK` ซ้ำ | เลือกที่เดียว |
@@ -592,7 +595,7 @@ refresh releases หลายครั้ง → subscription เก่าไม
 | `GetModelConfig` / `SaveModelConfig` | ⚠️ | `server_mgr::model_config_path` | P1 | key ชนเมื่อชื่อไฟล์ซ้ำ → H-12 |
 | `DetectModelParameters` (GGUF) | ✅ | `gguf_parser::extract_model_parameters` | — | |
 | `AutoDetectAndApplyModelConfig` | ✅ | `backend_actions::auto_detect_active_gguf` | — | |
-| `StartServer` / `StopServer` / `GetServerStatus` | ⚠️ | `server_mgr::ServerRuntime` | P0 | hard kill + global kill → C-01, L-05 |
+| `StartServer` / `StopServer` / `GetServerStatus` | ✅ | `server_mgr::ServerRuntime` | — | C-01/L-05 แก้แล้ว (Job Object + graceful/force stop) |
 | `GetRecentLogs` | ⚠️ | `backend_actions::sync_runtime_state` | P1 | log แอปหาย → H-05 |
 | **Router Mode** (`--models-path`) | ✅ | `server_mgr::build_server_args` | — | |
 | Reasoning format (`--reasoning-format`) | ✅ | `server_mgr::build_server_args` | — | |
@@ -613,13 +616,13 @@ refresh releases หลายครั้ง → subscription เก่าไม
 | ฟีเจอร์ (Go) | สถานะ | ตำแหน่ง Rust | Priority | หมายเหตุ |
 |---|---|---|---|---|
 | Hidden console window (`CREATE_NO_WINDOW`) | ✅ | `cmd_exec::hidden_command` | — | |
-| **Windows Job Object** (`KILL_ON_JOB_CLOSE`) | ❌ | — | P0 | กัน orphan → C-01 |
-| `assignProcessToJob` | ❌ | — | P0 | C-01 |
-| `terminateProcessTree` | ❌ | — | P0 | C-01 |
+| **Windows Job Object** (`KILL_ON_JOB_CLOSE`) | ✅ | `job_object::JobHandle` | — | per-child job → C-01 |
+| `assignProcessToJob` | ✅ | `JobHandle::assign` | — | C-01 |
+| `terminateProcessTree` | ✅ | `JobHandle::terminate` + Unix process group SIGTERM | — | C-01 |
 | `trimProcessWorkingSet` | ❌ | — | P2 | FP-TrimWS |
-| Cleanup on quit (`OnBeforeQuit`/`OnQuit`) | ⚠️ | `ServerRuntime::Drop` | P0 | ไม่รับประกัน child ตาย → L-06 (ใน C-01) |
-| `KillZombieProcesses` | ⚠️ | `cmd_exec::kill_zombie_servers` | P0 | ฆ่า global → C-01 |
-| Single-instance guard | ❌ | — | P1 | เปิดแอปซ้อนแย่ง port → L-04 (ใน C-01) |
+| Cleanup on quit (`OnBeforeQuit`/`OnQuit`) | ✅ | `ServerRuntime::Drop` + Job Object | — | Job Object รับประกันแม้ `Drop` ไม่ทำงาน |
+| `KillZombieProcesses` | — | — | — | **ลบแล้ว** — แทนด้วย Job Object + port guard (C-01) |
+| Single-instance guard | ✅ | `instance_lock` (named mutex / flock) | — | C-01 |
 | `migrateDirContents` (ย้ายข้อมูลเมื่อเปลี่ยน data dir) | ❌ | — | P0 | app_data_dir ไม่ persist → C-05 |
 | Periodic status ticker | ⚠️ | pollers | P1 | poller ซ้ำ → H-06 |
 

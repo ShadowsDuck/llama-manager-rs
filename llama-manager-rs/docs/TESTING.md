@@ -127,9 +127,10 @@ tests/settings_persist.rs
 
 | Scenario | Windows | Linux | macOS |
 |---|---|---|---|
-| Start/Stop/Restart server | ☐ | ☐ | ☐ |
-| Server ภายนอกไม่ถูกฆ่า | ☐ | ☐ | ☐ |
-| ปิดแอประหว่างรัน → ไม่มี orphan | ☐ | ☐ | ☐ |
+| Start/Stop/Restart server | ☑ | ☐ | ☐ |
+| Server ภายนอกไม่ถูกฆ่า | ☑ | ☐ | ☐ |
+| ปิดแอประหว่างรัน → ไม่มี orphan | ☑ | ☐ | ☐ |
+| เปิดแอปซ้อน → ถูกปฏิเสธ | ☑ | ☐ | ☐ |
 | ติดตั้ง release `.zip` | ☐ | — | — |
 | ติดตั้ง release `.tar.gz` | — | ☐ | ☐ |
 | สลับ CUDA/Vulkan/CPU | ☐ | ☐ | — |
