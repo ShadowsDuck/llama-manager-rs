@@ -138,23 +138,7 @@ impl LlamaManagerApp {
                                         .label("Uninstall All")
                                         .icon(LucideIcon::Trash)
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            for v in this.installed_versions.clone() {
-                                                let _ = crate::backend::release_mgr::uninstall_version(
-                                                    &this.app_data_dir,
-                                                    &v.id,
-                                                );
-                                            }
-                                            this.app_settings.active_version.clear();
-                                            let _ = crate::backend::settings::save_settings(
-                                                &this.app_data_dir,
-                                                &this.app_settings,
-                                            );
-                                            this.stop_server(cx);
-                                            this.refresh_versions_and_backends();
-                                            for r in &mut this.releases {
-                                                r.installed = false;
-                                            }
-                                            cx.notify();
+                                            this.uninstall_all_backends(cx);
                                         })),
                                 )
                                 .into_any_element(),
@@ -238,20 +222,12 @@ impl LlamaManagerApp {
                                                     .danger()
                                                     .icon(LucideIcon::Trash)
                                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                                        if let Some(v) = this.installed_versions.get(idx).cloned() {
-                                                            let _ = crate::backend::release_mgr::uninstall_version(
-                                                                &this.app_data_dir,
-                                                                &v.id,
-                                                            );
-                                                            if this.app_settings.active_version == v.id {
-                                                                this.app_settings.active_version.clear();
-                                                                let _ = crate::backend::settings::save_settings(
-                                                                    &this.app_data_dir,
-                                                                    &this.app_settings,
-                                                                );
-                                                            }
-                                                            this.refresh_versions_and_backends();
-                                                            cx.notify();
+                                                        if let Some(id) = this
+                                                            .installed_versions
+                                                            .get(idx)
+                                                            .map(|v| v.id.clone())
+                                                        {
+                                                            this.uninstall_backend_version(&id, cx);
                                                         }
                                                     })),
                                             ),
@@ -360,19 +336,7 @@ impl LlamaManagerApp {
                                                             .danger()
                                                             .icon(LucideIcon::Trash)
                                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                                let _ = crate::backend::release_mgr::uninstall_version(
-                                                                    &this.app_data_dir,
-                                                                    &vid,
-                                                                );
-                                                                if this.app_settings.active_version == vid {
-                                                                    this.app_settings.active_version.clear();
-                                                                    let _ = crate::backend::settings::save_settings(
-                                                                        &this.app_data_dir,
-                                                                        &this.app_settings,
-                                                                    );
-                                                                }
-                                                                this.refresh_versions_and_backends();
-                                                                cx.notify();
+                                                                this.uninstall_backend_version(&vid, cx);
                                                             }))
                                                     })
                                                     .into_any_element()

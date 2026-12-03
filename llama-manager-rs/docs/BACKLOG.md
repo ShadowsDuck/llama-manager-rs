@@ -66,7 +66,7 @@
 | 18 | M-01..M-15 | แก้ตามตาราง medium (ยกเว้น M-05 ที่ตัดออก, M-03/M-09/M-10 ที่เป็น P2) |
 | 19 | FP-LoRA-UI | LoRA UI (เพิ่ม/ลบ adapter + scale) |
 | 20 | FP-Diagnostics | Diagnostics ครบ + `RepairBackend` |
-| 21 | FP-Uninstall-All | Uninstall all backends + repair variant |
+| 21 | FP-Uninstall-All | Uninstall all backends (ทำแล้ว รอ verify) + repair variant |
 | 22 | FP-Import | hardlink/symlink import + drag-and-drop |
 | 23 | FP-ActivateVersion | `ActivateVersion` ให้ชัดเจน |
 
@@ -102,7 +102,7 @@
 | ID | Severity | สถานะ | Priority | depends | effort | Acceptance (ย่อ) |
 |---|---|---|---|---|---|---|
 | C-01 | Critical | DONE | P0 | — | L | server ภายนอกไม่ถูกฆ่า; ปิดแอปไม่มี orphan; เปิดแอปซ้อนถูกปฏิเสธ |
-| C-02 | Critical | TODO | P0 | C-01 | S | uninstall ขณะรัน → stop ก่อน; ลบไม่ได้ต้องแสดง error จริง |
+| C-02 | Critical | DONE | P0 | C-01 | S | uninstall ขณะรัน → stop ก่อน; ลบไม่ได้ต้องแสดง error จริง |
 | C-03 | Critical | TODO | P0 | L-02 | M | ติดตั้ง `.tar.gz` ได้; `.zip` ยังได้ |
 | C-04 | Critical | TODO | P0 | — | M | เลือก Vulkan/CPU แล้วใช้ binary จริง |
 | C-05 | Critical | TODO | P0 | — | M | เปลี่ยน data dir แล้วยังอยู่หลัง restart |
@@ -189,6 +189,17 @@
 **Acceptance criteria**
 - Uninstall ขณะรัน → server ถูก stop ก่อน แล้วลบสำเร็จ
 - ถ้าลบไม่สำเร็จ → แสดง error จริง พร้อม path ที่ค้าง
+
+> **สถานะ 2026-12-03 — DONE:** manual verified บน Windows แล้ว
+> - `ServerRuntime::running_bin_dir()` เก็บ bin dir ของ child ที่รันอยู่ (ไม่พึ่ง `active_version` ที่อาจถูก clear ไปแล้ว)
+> - `uninstall_backend_version()` / `uninstall_all_backends()` ใน `backend_actions.rs`: stop ก่อนถ้า version ที่ลบคือตัวที่รัน, ตรวจ `Result` แล้ว toast error พร้อม path
+> - `Uninstall All` สลับลำดับเป็น stop → ลบ → สรุปผล
+> - ลบ `let _ = uninstall_version(...)` ทั้ง 3 จุดใน `ui/releases.rs`
+> - Reproduced ก่อนแก้ (Windows): กดถังขยะขณะรัน → ไม่มี toast, server ยังรัน, `activeVersion` ถูก clear; `Uninstall All` → toast แค่ "Server Stopped" และ backend ไม่ถูก ลบ
+>
+> **Manual verified บน Windows (2026-12-03, user กดเอง):** uninstall ขณะ server รัน → server หยุดเอง,
+> toast `Backend Removed` ขึ้น, แถวใน "Installed llama.cpp Versions" หายไป (backend dir ถูกลบจริง)
+> · `Uninstall All` ยังไม่ได้ verify หลังแก้ (PATH → `uninstall_all_backends`) · Linux/macOS ยังไม่ทดสอบ
 
 ---
 
@@ -560,8 +571,8 @@ refresh releases หลายครั้ง → subscription เก่าไม
 | `SetActiveBackend` / `SwitchBackend` | ⚠️ | `release_mgr::resolve_active_bin_dir` | P0 | สลับแล้วไม่มีผล → C-04 |
 | `GetInstalledVersions` | ✅ | `release_mgr::get_installed_versions` | — | |
 | `ActivateVersion(id)` | ⚠️ | `AppSettings.active_version` | P1 | มี field แต่ไม่มีฟังก์ชัน activate ชัดเจน (FP-ActivateVersion) |
-| `UninstallBackend(variant)` | ⚠️ | `release_mgr::uninstall_version` | P0 | ไม่ stop ก่อนลบ → C-02 |
-| `UninstallAllBackends()` | ❌ | — | P1 | FP-Uninstall-All |
+| `UninstallBackend(variant)` | ✅ | `backend_actions::uninstall_backend_version` | — | stop ก่อนลบ + toast error จริง (C-02) |
+| `UninstallAllBackends()` | ⚠️ | `backend_actions::uninstall_all_backends` | P1 | stop→ลบ→สรุปผล แล้ว; `repairVariantForHost` ยังไม่มี (FP-Uninstall-All) |
 | `RepairBackend(action)` | ❌ | — | P1 | FP-Diagnostics |
 | `repairVariantForHost(configured)` | ❌ | — | P1 | FP-Uninstall-All |
 | ROCm variant | ❌ | — | P2 | scoring มี rocm แต่ list ไม่มี → M-10 / FP-ROCm |

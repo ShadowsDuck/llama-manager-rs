@@ -167,6 +167,7 @@ tests/settings_persist.rs
 | เปิดแอปซ้อน → ถูกปฏิเสธ | ☑ | ☐ | ☐ |
 | ติดตั้ง release `.zip` | ☐ | — | — |
 | ติดตั้ง release `.tar.gz` | — | ☐ | ☐ |
+| Uninstall backend ขณะ server รัน (C-02) | ☑ | ☐ | ☐ |
 | สลับ CUDA/Vulkan/CPU | ☐ | ☐ | — |
 | ดาวน์โหลดโมเดล + resume | ☐ | ☐ | ☐ |
 | Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |

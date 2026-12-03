@@ -401,6 +401,10 @@ fn port_conflict_message(port: u16) -> String {
 /// A spawned llama-server plus everything needed to tear it down safely.
 struct RunningChild {
     child: Child,
+    /// Directory the executable was launched from, so callers can tell which
+    /// installed backend is currently in use (even after `active_version` is
+    /// cleared) before touching its files.
+    bin_dir: PathBuf,
     pid: u32,
     #[cfg(windows)]
     job: Option<JobHandle>,
@@ -592,6 +596,7 @@ impl ServerRuntime {
 
         *self.child.lock().unwrap() = Some(RunningChild {
             child,
+            bin_dir: bin_dir.to_path_buf(),
             pid,
             #[cfg(windows)]
             job,
@@ -635,6 +640,17 @@ impl ServerRuntime {
         }
         self.running.store(alive, Ordering::SeqCst);
         alive
+    }
+
+    /// Returns the directory of the executable currently running, if any.
+    /// Used before deleting a backend so an in-use install is stopped first.
+    pub fn running_bin_dir(&self) -> Option<PathBuf> {
+        let mut guard = self.child.lock().ok()?;
+        let running = guard.as_mut()?;
+        match running.child.try_wait() {
+            Ok(None) => Some(running.bin_dir.clone()),
+            _ => None,
+        }
     }
 }
 

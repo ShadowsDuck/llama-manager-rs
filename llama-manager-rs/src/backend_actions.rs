@@ -21,6 +21,19 @@ use crate::models::{
     ToastKind,
 };
 
+/// Compares two paths, tolerating separators/case and missing directories
+/// (a partially deleted backend may no longer canonicalize).
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let ca = a.canonicalize().unwrap_or_else(|_| a.to_path_buf());
+    let cb = b.canonicalize().unwrap_or_else(|_| b.to_path_buf());
+    if cfg!(windows) {
+        ca.to_string_lossy()
+            .eq_ignore_ascii_case(&cb.to_string_lossy())
+    } else {
+        ca == cb
+    }
+}
+
 impl LlamaManagerApp {
     pub fn active_model_path(&self, cx: &App) -> Option<String> {
         let selected_name = self.model_select.read(cx).selected_value().cloned();
@@ -608,6 +621,131 @@ impl LlamaManagerApp {
             );
         }
         self.sync_runtime_state();
+        cx.notify();
+    }
+
+    /// True when the given installed backend directory is the one the running
+    /// server was launched from.
+    fn is_backend_in_use(&self, target_dir: &Path) -> bool {
+        // Prefer the directory the live child was actually launched from; it is
+        // authoritative even if `active_version` was already cleared.
+        if let Some(bin_dir) = self.server_runtime.running_bin_dir() {
+            return same_dir(&bin_dir, target_dir);
+        }
+        if self.server_running {
+            let resolved = release_mgr::resolve_active_bin_dir(
+                &self.app_data_dir,
+                &self.app_settings.active_version,
+                &self.app_settings.active_backend,
+            );
+            return same_dir(&resolved, target_dir);
+        }
+        false
+    }
+
+    /// Clears the persisted active version when the removed backend was it.
+    fn forget_active_version(&mut self, id: &str) {
+        if self.app_settings.active_version == id {
+            self.app_settings.active_version.clear();
+            let _ = settings::save_settings(&self.app_data_dir, &self.app_settings);
+        }
+    }
+
+    /// Recomputes the "installed" flag of the GitHub release rows.
+    fn sync_release_installed_flags(&mut self) {
+        for entry in &mut self.releases {
+            entry.installed = self
+                .installed_versions
+                .iter()
+                .any(|iv| iv.version == entry.tag && iv.variant == entry.selected_variant);
+        }
+    }
+
+    /// Uninstalls one backend, stopping the server first when it is running
+    /// from that directory, and reports the real result to the user.
+    pub fn uninstall_backend_version(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let target_dir = self.app_data_dir.join("backends").join(id);
+        if self.is_backend_in_use(&target_dir) {
+            self.push_log(format!(
+                "[release] Stopping server before uninstalling {id}"
+            ));
+            self.stop_server(cx);
+        }
+
+        match release_mgr::uninstall_version(&self.app_data_dir, id) {
+            Ok(()) => {
+                self.forget_active_version(id);
+                self.refresh_versions_and_backends();
+                self.sync_release_installed_flags();
+                self.push_log(format!("[release] Uninstalled {id}"));
+                self.push_toast(
+                    ToastKind::Success,
+                    "Backend Removed",
+                    format!("Removed backend {id}."),
+                    cx,
+                );
+                cx.notify();
+                true
+            }
+            Err(e) => {
+                self.refresh_versions_and_backends();
+                self.push_log(format!("[release] Failed to uninstall {id}: {e}"));
+                self.push_toast(
+                    ToastKind::Error,
+                    "Uninstall Failed",
+                    format!(
+                        "{e} — could not remove {}. Stop the server or close any process using it, then retry.",
+                        target_dir.display()
+                    ),
+                    cx,
+                );
+                cx.notify();
+                false
+            }
+        }
+    }
+
+    /// Stops the server (if running), then removes every installed backend and
+    /// reports which ones could not be deleted.
+    pub fn uninstall_all_backends(&mut self, cx: &mut Context<Self>) {
+        if self.server_running {
+            self.stop_server(cx);
+        }
+        let ids: Vec<String> = self
+            .installed_versions
+            .iter()
+            .map(|v| v.id.clone())
+            .collect();
+        let mut failed: Vec<String> = Vec::new();
+        for id in &ids {
+            match release_mgr::uninstall_version(&self.app_data_dir, id) {
+                Ok(()) => self.forget_active_version(id),
+                Err(e) => failed.push(format!("{id}: {e}")),
+            }
+        }
+        self.refresh_versions_and_backends();
+        self.sync_release_installed_flags();
+        if failed.is_empty() {
+            self.push_log(format!("[release] Uninstalled all {} backend(s)", ids.len()));
+            self.push_toast(
+                ToastKind::Success,
+                "All Backends Removed",
+                format!("Removed {} backend(s).", ids.len()),
+                cx,
+            );
+        } else {
+            let detail = failed.join("; ");
+            self.push_log(format!("[release] Uninstall all failed: {detail}"));
+            self.push_toast(
+                ToastKind::Error,
+                "Uninstall Failed",
+                format!(
+                    "Could not remove {} backend(s): {detail}",
+                    failed.len()
+                ),
+                cx,
+            );
+        }
         cx.notify();
     }
 
