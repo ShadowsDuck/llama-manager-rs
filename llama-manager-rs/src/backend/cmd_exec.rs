@@ -31,12 +31,9 @@ pub fn port_available(host: &str, port: u16) -> bool {
 pub fn listener_pid(port: u16) -> Option<u32> {
     #[cfg(target_os = "windows")]
     {
-        let output = hidden_command("netstat")
-            .args(["-ano", "-p", "TCP"])
-            .output()
-            .ok()?;
-        let text = String::from_utf8_lossy(&output.stdout);
-        parse_listener_pid(&text, port)
+        // Query the OS table directly instead of parsing localized `netstat`
+        // output (and avoid spawning a process on the UI thread).
+        listener_pid_v4(port).or_else(|| listener_pid_v6(port))
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -54,48 +51,108 @@ pub fn listener_pid(port: u16) -> Option<u32> {
     }
 }
 
-/// Parses `netstat -ano` output without relying on the localized state column.
-///
-/// A listening socket is identified structurally: its foreign address is a
-/// wildcard (`0.0.0.0:0`, `[::]:0` or `*:*`) and its local address ends with the
-/// requested port. The PID is always the last column.
-#[cfg(any(target_os = "windows", test))]
-fn parse_listener_pid(text: &str, port: u16) -> Option<u32> {
-    let suffix = format!(":{port}");
-    text.lines().find_map(|line| {
-        let cols: Vec<&str> = line.split_whitespace().collect();
-        if cols.len() < 5 || !cols[0].eq_ignore_ascii_case("tcp") {
-            return None;
-        }
-        if !matches!(cols[2], "0.0.0.0:0" | "[::]:0" | "*:*") {
-            return None;
-        }
-        if !cols[1].ends_with(&suffix) {
-            return None;
-        }
-        cols[cols.len() - 1].parse::<u32>().ok()
-    })
+/// Allocates the buffer for `GetExtendedTcpTable` for the given address family.
+#[cfg(target_os = "windows")]
+fn tcp_table_buffer(family: u32) -> Option<Vec<u32>> {
+    use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, TCP_TABLE_OWNER_PID_LISTENER,
+    };
+
+    let mut required: u32 = 0;
+    let status = unsafe {
+        GetExtendedTcpTable(
+            std::ptr::null_mut(),
+            &mut required,
+            0,
+            family,
+            TCP_TABLE_OWNER_PID_LISTENER,
+            0,
+        )
+    };
+    if status != ERROR_INSUFFICIENT_BUFFER || required == 0 {
+        return None;
+    }
+
+    let words = required.div_ceil(4) as usize;
+    let mut buffer = vec![0u32; words];
+    let mut size = (words * 4) as u32;
+    let status = unsafe {
+        GetExtendedTcpTable(
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+            0,
+            family,
+            TCP_TABLE_OWNER_PID_LISTENER,
+            0,
+        )
+    };
+    (status == 0).then_some(buffer)
+}
+
+#[cfg(target_os = "windows")]
+fn listener_pid_v4(port: u16) -> Option<u32> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::MIB_TCPROW_OWNER_PID;
+
+    const AF_INET: u32 = 2;
+    let buffer = tcp_table_buffer(AF_INET)?;
+    let row_size = std::mem::size_of::<MIB_TCPROW_OWNER_PID>();
+    let row_words = row_size / std::mem::size_of::<u32>();
+    let entries = (buffer[0] as usize).min(buffer.len().saturating_sub(1) / row_words);
+    let rows = unsafe {
+        std::slice::from_raw_parts(
+            buffer.as_ptr().add(1) as *const MIB_TCPROW_OWNER_PID,
+            entries,
+        )
+    };
+    rows.iter()
+        .find(|row| u16::from_be((row.dwLocalPort & 0xffff) as u16) == port)
+        .map(|row| row.dwOwningPid)
+}
+
+#[cfg(target_os = "windows")]
+fn listener_pid_v6(port: u16) -> Option<u32> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::MIB_TCP6ROW_OWNER_PID;
+
+    const AF_INET6: u32 = 23;
+    let buffer = tcp_table_buffer(AF_INET6)?;
+    let row_size = std::mem::size_of::<MIB_TCP6ROW_OWNER_PID>();
+    let row_words = row_size / std::mem::size_of::<u32>();
+    let entries = (buffer[0] as usize).min(buffer.len().saturating_sub(1) / row_words);
+    let rows = unsafe {
+        std::slice::from_raw_parts(
+            buffer.as_ptr().add(1) as *const MIB_TCP6ROW_OWNER_PID,
+            entries,
+        )
+    };
+    rows.iter()
+        .find(|row| u16::from_be((row.dwLocalPort & 0xffff) as u16) == port)
+        .map(|row| row.dwOwningPid)
 }
 
 /// Best-effort executable name for a PID, used to make port-conflict errors clear.
 pub fn process_name(pid: u32) -> Option<String> {
     #[cfg(target_os = "windows")]
     {
-        let filter = format!("PID eq {pid}");
-        let output = hidden_command("tasklist")
-            .args(["/FI", filter.as_str(), "/FO", "CSV", "/NH"])
-            .output()
-            .ok()?;
-        let text = String::from_utf8_lossy(&output.stdout);
-        let line = text.lines().next()?.trim();
-        if !line.starts_with('"') {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        };
+
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
             return None;
         }
-        line.trim_start_matches('"')
-            .split('"')
-            .next()
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
+        let mut buffer = [0u16; 1024];
+        let mut size = buffer.len() as u32;
+        let ok = unsafe { QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut size) };
+        unsafe { CloseHandle(handle) };
+        if ok == 0 {
+            return None;
+        }
+        std::path::Path::new(&String::from_utf16_lossy(&buffer[..size as usize]))
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -114,27 +171,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_listening_pid_regardless_of_state_locale() {
-        let english = "  TCP    127.0.0.1:8080    0.0.0.0:0    LISTENING    4321\r\n";
-        assert_eq!(parse_listener_pid(english, 8080), Some(4321));
-
-        let localized = "  TCP    0.0.0.0:8080    0.0.0.0:0    กำลังฟัง    99\r\n";
-        assert_eq!(parse_listener_pid(localized, 8080), Some(99));
-
-        let ipv6 = "  TCP    [::]:8080    [::]:0    LISTENING    77\r\n";
-        assert_eq!(parse_listener_pid(ipv6, 8080), Some(77));
-    }
-
-    #[test]
-    fn ignores_other_ports_and_connected_sockets() {
-        let text = concat!(
-            "  TCP    127.0.0.1:8081    0.0.0.0:0    LISTENING    1\r\n",
-            "  TCP    127.0.0.1:8080    10.0.0.2:5555    ESTABLISHED    2\r\n",
-        );
-        assert_eq!(parse_listener_pid(text, 8080), None);
-    }
-
-    #[test]
     fn detects_a_bound_port() {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -142,5 +178,22 @@ mod tests {
         assert!(!port_available("localhost", port));
         drop(listener);
         assert!(port_available("127.0.0.1", port));
+    }
+
+    #[test]
+    fn finds_the_pid_owning_a_local_listener() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(
+            listener_pid(port),
+            Some(std::process::id()),
+            "the OS table should map port {port} back to this process"
+        );
+    }
+
+    #[test]
+    fn reports_this_process_name() {
+        let name = process_name(std::process::id()).expect("own process name");
+        assert!(!name.is_empty());
     }
 }
