@@ -159,6 +159,10 @@
 - ปิดแอประหว่าง server รัน → ไม่มี orphan `llama-server` ค้าง (Job Object ทำงาน)
 - เปิดแอปซ้อน → instance ที่สองถูกปฏิเสธหรือ focus ตัวเดิม
 
+> **สถานะ 2026-12-03 — DOING:** implement แล้ว (เก็บ `Child`/PID, per-child Job Object,
+> bind-first port guard ที่ไม่ฆ่า process ภายนอก, single-instance lock, Unix graceful stop)
+> เหลือ **manual verification บน Windows** ตาม acceptance criteria ข้างต้นก่อนปิดเป็น `DONE`
+
 ---
 
 #### C-02 — Uninstall/ลบ backend ก่อน stop server

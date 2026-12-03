@@ -726,6 +726,19 @@ fn hw_row(
 }
 
 fn main() {
+    let app_data_dir = backend::settings::get_app_data_dir();
+    let _instance_lock = match backend::instance_lock::acquire(&app_data_dir) {
+        Ok(lock) => Some(lock),
+        Err(backend::instance_lock::AcquireError::AlreadyRunning) => {
+            backend::instance_lock::report_already_running();
+            return;
+        }
+        Err(backend::instance_lock::AcquireError::Unavailable) => {
+            eprintln!("warning: single-instance lock unavailable; continuing anyway");
+            None
+        }
+    };
+
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(|cx| {
