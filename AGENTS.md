@@ -42,11 +42,24 @@ cargo fmt --check
 - Keep the Go implementation as reference while its feature is still ❌/⚠️ in `BACKLOG.md`.
 - Do not combine a large refactor with a bug fix — separate commits.
 
+## Division of labor (agent vs user)
+
+The app is **GUI-only**: `main.rs` parses no CLI arguments and opens a window immediately. There is no headless mode, so the agent cannot drive the UI.
+
+**Agent does:** edit code, `cargo check`/`test`/`build`/`clippy`/`fmt`, commit, inspect processes/ports/files via PowerShell (`Get-Process`, `Get-NetTCPConnection`, `taskkill`), and update `BACKLOG.md`/`TESTING.md`.
+
+**User does:** anything that needs the window — pressing Start/Stop/Restart, reading in-app logs, closing the window, and judging whether the UI looks right.
+
+Rules:
+
+- Never tick a manual matrix row or mark an item `DONE` for GUI behavior you did not observe. Ask the user for the result.
+- Split the work where possible: the user performs only the clicks; the agent then verifies the resulting processes, ports and files itself.
+
 ## Workflow
 
 1. `git status` — confirm clean state; commit before starting.
 2. Pick the highest-priority `P0` item from `BACKLOG.md`.
 3. Run baseline commands before and after the change.
-4. After changing code, run `cargo build --offline` — `check`/`test` do not produce a runnable exe. Open `target/debug/llama-manager-rs.exe` for UI/runtime checks.
+4. After changing code, run `cargo build --offline` — `check`/`test` do not produce a runnable exe. For UI/runtime checks see **Division of labor**: the user drives the window, the agent verifies processes/ports/files and records the outcome.
 5. Update the matching row/status in `BACKLOG.md` when the change is done.
 6. For process/filesystem changes, also verify manually on Windows.

@@ -155,6 +155,10 @@ tests/settings_persist.rs
 
 ## 5. Manual test matrix
 
+> **ใครเป็นคนกด:** แอปเป็น GUI-only (`main.rs` ไม่รับ CLI argument) — ปุ่ม/หน้าต่างต้องให้ผู้ใช้กดเอง
+> agent เปิด exe และตรวจ process/port/ไฟล์ด้วย PowerShell ได้ แต่ **ห้ามติ๊กช่องเองถ้ายังไม่ได้เห็นผลจริง**
+> (ดูรายละเอียดที่ `AGENTS.md` หัวข้อ Division of labor)
+
 | Scenario | Windows | Linux | macOS |
 |---|---|---|---|
 | Start/Stop/Restart server | ☑ | ☐ | ☐ |
@@ -196,3 +200,4 @@ tests/settings_persist.rs
 5. รัน baseline commands ก่อนและหลังแก้
 6. ถ้าแก้ process/filesystem ให้ทดสอบ manual บน Windows จริงด้วย เพราะ unit test จำลอง process ยาก
 7. หลีกเลี่ยงการ refactor ใหญ่พร้อมกับการแก้บั๊ก — แยก commit
+8. แยกงานกับผู้ใช้ตาม `AGENTS.md` (Division of labor) — agent ทำ click ใน GUI ไม่ได้ และห้ามติ๊ก manual matrix แทนผู้ใช้
