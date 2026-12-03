@@ -95,7 +95,24 @@ llama-manager/
 
 ---
 
-## 📄 License
+## Credits
 
-MIT License. Crafted with ❤️ for local AI enthusiasts.
+This project is based on **[llama-manager](https://github.com/bunnywaffle/llama-manager)**
+by [Bunnywaffle](https://github.com/bunnywaffle), released under the MIT License.
+The original Go/MyGo application, its UI and documentation are his work.
 
+The Rust/GPUI rewrite under `llama-manager-rs/` and all subsequent changes are maintained by
+[Tanaphat Partoom](https://github.com/ShadowsDuck).
+
+The legacy Go/MyGo sources are kept in this repository as reference for features that have not
+been ported to Rust yet.
+
+---
+
+## License
+
+MIT License - see [LICENSE](LICENSE) for the full text.
+
+Original work Copyright (c) 2026 Bunnywaffle; Rust rewrite and subsequent changes Copyright (c) 2026 Tanaphat Partoom.
+
+Crafted with love for local AI enthusiasts.
