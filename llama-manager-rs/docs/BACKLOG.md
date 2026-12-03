@@ -66,7 +66,7 @@
 | 18 | M-01..M-15 | แก้ตามตาราง medium (ยกเว้น M-05 ที่ตัดออก, M-03/M-09/M-10 ที่เป็น P2) |
 | 19 | FP-LoRA-UI | LoRA UI (เพิ่ม/ลบ adapter + scale) |
 | 20 | FP-Diagnostics | Diagnostics ครบ + `RepairBackend` |
-| 21 | FP-Uninstall-All | Uninstall all backends (ทำแล้ว รอ verify) + repair variant |
+| 21 | FP-Uninstall-All | Uninstall all backends (verify แล้ว บน Windows) + repair variant |
 | 22 | FP-Import | hardlink/symlink import + drag-and-drop |
 | 23 | FP-ActivateVersion | `ActivateVersion` ให้ชัดเจน |
 
@@ -199,7 +199,7 @@
 >
 > **Manual verified บน Windows (2026-12-03, user กดเอง):** uninstall ขณะ server รัน → server หยุดเอง,
 > toast `Backend Removed` ขึ้น, แถวใน "Installed llama.cpp Versions" หายไป (backend dir ถูกลบจริง)
-> · `Uninstall All` ยังไม่ได้ verify หลังแก้ (PATH → `uninstall_all_backends`) · Linux/macOS ยังไม่ทดสอบ
+> · `Uninstall All` verify แล้ว บน Windows (2026-12-03, user กดเอง): toast ขึ้นหลังลบ · Linux/macOS ยังไม่ทดสอบ
 
 ---
 
@@ -572,7 +572,7 @@ refresh releases หลายครั้ง → subscription เก่าไม
 | `GetInstalledVersions` | ✅ | `release_mgr::get_installed_versions` | — | |
 | `ActivateVersion(id)` | ⚠️ | `AppSettings.active_version` | P1 | มี field แต่ไม่มีฟังก์ชัน activate ชัดเจน (FP-ActivateVersion) |
 | `UninstallBackend(variant)` | ✅ | `backend_actions::uninstall_backend_version` | — | stop ก่อนลบ + toast error จริง (C-02) |
-| `UninstallAllBackends()` | ⚠️ | `backend_actions::uninstall_all_backends` | P1 | stop→ลบ→สรุปผล แล้ว; `repairVariantForHost` ยังไม่มี (FP-Uninstall-All) |
+| `UninstallAllBackends()` | ⚠️ | `backend_actions::uninstall_all_backends` | P1 | stop→ลบ→สรุปผล verify แล้ว (Windows); `repairVariantForHost` ยังไม่มี (FP-Uninstall-All) |
 | `RepairBackend(action)` | ❌ | — | P1 | FP-Diagnostics |
 | `repairVariantForHost(configured)` | ❌ | — | P1 | FP-Uninstall-All |
 | ROCm variant | ❌ | — | P2 | scoring มี rocm แต่ list ไม่มี → M-10 / FP-ROCm |
