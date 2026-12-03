@@ -10,7 +10,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use super::cmd_exec::{hidden_command, kill_zombie_servers};
+use super::cmd_exec::{hidden_command, listener_pid, port_available, process_name};
 #[cfg(windows)]
 use super::job_object::JobHandle;
 use super::release_mgr::server_exe_name;
@@ -382,6 +382,22 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
     args
 }
 
+/// Builds an actionable message when the configured port is already taken.
+fn port_conflict_message(port: u16) -> String {
+    match listener_pid(port) {
+        Some(pid) => {
+            let name = process_name(pid).unwrap_or_else(|| "another process".to_string());
+            format!(
+                "Port {port} is already in use by {name} (PID {pid}). If this is a leftover \
+                 llama-server from an earlier session, close it manually or pick a different port."
+            )
+        }
+        None => format!(
+            "Port {port} is already in use by another process. Close it or pick a different port."
+        ),
+    }
+}
+
 /// A spawned llama-server plus everything needed to tear it down safely.
 struct RunningChild {
     child: Child,
@@ -464,7 +480,6 @@ impl ServerRuntime {
 
     pub fn start(&self, bin_dir: &Path, cfg: &ServerConfig) -> Result<(), String> {
         self.stop();
-        kill_zombie_servers();
 
         let exe = bin_dir.join(server_exe_name());
         if !exe.exists() {
@@ -487,6 +502,10 @@ impl ServerRuntime {
             }
         } else if cfg.models_dir.trim().is_empty() {
             return Err("Models directory is not configured for Router Mode".into());
+        }
+
+        if !port_available(&cfg.host, cfg.port) {
+            return Err(port_conflict_message(cfg.port));
         }
 
         let args = build_server_args(cfg);
