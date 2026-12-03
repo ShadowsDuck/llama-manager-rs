@@ -15,3 +15,10 @@ dist_release/
 settings.json
 .DS_Store
 Thumbs.db
+
+# Rust
+/llama-manager-rs/target/
+**/*.rs.bk
+
+# Legacy quarantine (see llama-manager-rs/docs/CLEANUP_PLAN.md)
+/legacy/

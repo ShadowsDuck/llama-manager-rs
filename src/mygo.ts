@@ -50,7 +50,6 @@ export interface ChatStreamChunk {
   content: string;
   reasoning: string;
   done: boolean;
-  finishReason?: string;
   error?: string;
 }
 

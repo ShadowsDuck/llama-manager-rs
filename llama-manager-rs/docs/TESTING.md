@@ -1,0 +1,167 @@
+# Llama Manager RS — Testing
+
+> วิธีตรวจสอบว่าโค้ดยังทำงาน — คำสั่ง baseline, test ที่มีอยู่, test ที่ควรเพิ่ม และ manual matrix
+> รายละเอียดบั๊ก/ฟีเจอร์ที่อ้างถึงอยู่ใน [BACKLOG.md](./BACKLOG.md)
+
+---
+
+## 1. Baseline commands
+
+รันก่อนเริ่มงานทุกครั้ง เพื่อยืนยันสถานะตั้งต้น:
+
+```powershell
+cd llama-manager-rs
+
+# compile ทั้ง workspace + tests
+cargo check --offline --all-targets
+
+# unit tests
+cargo test --offline
+
+# lint (ถ้าติดตั้ง component แล้ว)
+cargo clippy --offline --all-targets -- -D warnings
+
+# format
+cargo fmt --check
+```
+
+**Baseline ปัจจุบัน**
+
+```text
+cargo check --offline --all-targets   → ผ่าน (2 dead_code warnings เดิม)
+cargo test  --offline                 → 4 passed, 0 failed
+```
+
+Warnings เดิม (ไม่เกี่ยวกับงานใหม่):
+
+- `BackendVariantInfo` never constructed — `release_mgr.rs` (L-11)
+- `default_backend_for_host()` never used — `release_mgr.rs` (L-11)
+
+> `cargo fmt --check` ยังไม่ผ่านทั้ง repo — มี formatting diff เดิมอยู่หลายไฟล์
+> ถ้าจะบังคับใช้ ต้องรัน `cargo fmt` ทั้งโปรเจกต์แยกเป็น commit ต่างหาก
+
+---
+
+## 2. Unit tests ที่มีอยู่
+
+| Test | ไฟล์ | ครอบอะไร |
+|---|---|---|
+| `builds_gpu_and_cpu_args_accurately` | `backend/server_mgr.rs` | การสร้าง CLI args GPU/CPU |
+| `reasoning_off_disables_thinking` | `backend/server_mgr.rs` | `reasoningEffort = "off"` → `--reasoning off` (CR-04) |
+| `matches_cuda_versions_and_rejects_specialized_cpu` | `backend/release_mgr.rs` | การให้คะแนน/กรอง asset |
+| `parses_synthetic_gguf_v3_header` | `backend/gguf_parser.rs` | parse GGUF header |
+
+---
+
+## 3. Tests ที่ควรเพิ่ม
+
+> แต่ละข้ออ้าง issue ID จาก [BACKLOG.md](./BACKLOG.md)
+
+### `server_mgr`
+
+```text
+- extra_args ที่มี quote → tokenize ถูกต้อง (H-02)
+- sampling = 0 → argument ยังถูกส่ง (H-11)
+- model config path ต่างกันเมื่อ path ต่างกัน (H-12)
+- build_server_args กับ config ว่าง → ไม่ panic
+```
+
+### `release_mgr`
+
+```text
+- resolve_active_bin_dir: active_backend vs active_version priority (C-04)
+- asset selection: cuda / vulkan / cpu / metal / rocm
+- extract .zip และ .tar.gz ไป temp dir (C-03)
+- uninstall: ลบ dir จริง / error เมื่อไม่มีสิทธิ์ (C-02)
+```
+
+### `models_mgr`
+
+```text
+- format_mod_time: mtime = now - 2 days → "2d ago" (M-01)
+- detect magic GGUF: ไฟล์ผิด → ปฏิเสธ (M-07)
+- resume: มี .part ครึ่งเดียว + server รองรับ Range → ต่อไฟล์ถูกต้อง (H-03)
+- download ที่ content-length ไม่ตรง → error (H-03)
+```
+
+### `settings`
+
+```text
+- save → load round-trip ทุก field
+- app_data_dir เปลี่ยนแล้วยังอ่านได้หลัง restart (C-05)
+```
+
+### `gguf_parser`
+
+```text
+- array type ไม่รู้จัก → skip ได้ไม่ panic
+- string length เกิน cap → error ไม่ allocate มหาศาล
+- ใช้ unique temp file ต่อ test (L-03)
+```
+
+---
+
+## 4. Integration tests ที่ควรมี
+
+```text
+tests/process_lifecycle.rs
+  - start → poll_alive = true → stop → poll_alive = false
+  - restart 5 ครั้ง → มี child เดียว
+  - drop runtime → child ตาย (Job Object)
+
+tests/download.rs (mock HTTP server)
+  - ดาวน์โหลดสำเร็จ → ไฟล์ขนาดตรง
+  - ตัดกลางทาง → error + .part อยู่
+  - resume → ไฟล์สมบูรณ์
+  - cancel → .part อยู่ ไม่ rename
+
+tests/settings_persist.rs
+  - เปลี่ยน data dir → reload → ค่ายังอยู่
+```
+
+> แนะนำใช้ mock HTTP server ในตัว (เช่น `tiny_http` หรือ `wiremock`) เพื่อไม่ต้องพึ่งเน็ต
+
+---
+
+## 5. Manual test matrix
+
+| Scenario | Windows | Linux | macOS |
+|---|---|---|---|
+| Start/Stop/Restart server | ☐ | ☐ | ☐ |
+| Server ภายนอกไม่ถูกฆ่า | ☐ | ☐ | ☐ |
+| ปิดแอประหว่างรัน → ไม่มี orphan | ☐ | ☐ | ☐ |
+| ติดตั้ง release `.zip` | ☐ | — | — |
+| ติดตั้ง release `.tar.gz` | — | ☐ | ☐ |
+| สลับ CUDA/Vulkan/CPU | ☐ | ☐ | — |
+| ดาวน์โหลดโมเดล + resume | ☐ | ☐ | ☐ |
+| Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |
+| ปุ่ม `Open WebUI` (server รัน / ไม่รัน) | ☐ | ☐ | ☐ |
+| ปุ่ม `Config` ในการ์ด Execution Mode → หน้า Configuration | ☐ | ☐ | ☐ |
+| Default Effort = `Off` → args มี `--reasoning off` | ☐ | ☐ | ☐ |
+| เปลี่ยน app data dir + restart | ☐ | ☐ | ☐ |
+| สแกนโฟลเดอร์โมเดลใหญ่ → UI ไม่ค้าง | ☐ | ☐ | ☐ |
+
+---
+
+## 6. เกณฑ์คุณภาพก่อน merge
+
+```text
+[ ] cargo fmt --check ผ่าน (หรือ diff ไม่เพิ่มขึ้น)
+[ ] cargo clippy -- -D warnings ผ่าน (หรือ warning ลดลง)
+[ ] cargo test ผ่านทั้งหมด
+[ ] ไม่มี dead_code warning ใหม่
+[ ] issue ที่แก้มี test หรือ manual verification บันทึกไว้
+[ ] ไม่เปลี่ยน CLI flag behavior โดยไม่มี test/capability check
+```
+
+---
+
+## 7. หมายเหตุสำหรับ AI ที่จะมาทำงานต่อ
+
+1. **ทำ `git init` + commit ก่อนแตะโค้ด** — repo นี้เพิ่ม git แล้ว; commit สถานะก่อนแก้ทุกครั้ง
+2. อ่าน [OVERVIEW.md](./OVERVIEW.md) ก่อนเพื่อเข้าใจ data flow
+3. เลือกงานจาก P0 ใน [BACKLOG.md](./BACKLOG.md) ก่อนเสมอ
+4. ค้นหา symbol ด้วยชื่อฟังก์ชัน ไม่ใช่ line number
+5. รัน baseline commands ก่อนและหลังแก้
+6. ถ้าแก้ process/filesystem ให้ทดสอบ manual บน Windows จริงด้วย เพราะ unit test จำลอง process ยาก
+7. หลีกเลี่ยงการ refactor ใหญ่พร้อมกับการแก้บั๊ก — แยก commit

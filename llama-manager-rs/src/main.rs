@@ -1,0 +1,750 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+mod backend;
+mod backend_actions;
+mod models;
+mod ui;
+
+use std::path::PathBuf;
+use std::sync::{Arc, atomic::AtomicBool};
+
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::base::StyledExt as _;
+use gpui_kit::component::{
+    ActiveTheme, Icon, IndexPath, Sizable as _,
+    button::ButtonVariants as _,
+    h_flex,
+    input::InputState,
+    scroll::ScrollableElement as _,
+    select::{SearchableVec, SelectEvent, SelectState},
+    slider::{SliderEvent, SliderState},
+    v_flex,
+};
+use gpui_kit::{
+    AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, div, px,
+    size,
+};
+
+use models::{
+    BackendOption, CuratedModel, ExecMode, HfModelFile, InstalledVersion,
+    LocalModel, ReleaseEntry, Tab, ToastItem, ToastKind, default_backends, default_curated_models,
+    default_installed_versions, default_local_models, default_releases,
+};
+use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle, sky_accent};
+use ui::{btn, status_pill};
+
+pub struct LlamaManagerApp {
+    pub app_data_dir: PathBuf,
+    pub hw_info: backend::hardware::HardwareInfo,
+    pub app_settings: backend::settings::AppSettings,
+    pub server_runtime: Arc<backend::server_mgr::ServerRuntime>,
+    pub download_cancel: Arc<AtomicBool>,
+    pub active_download: Option<backend::models_mgr::DownloadProgress>,
+    pub toasts: Vec<ToastItem>,
+    pub next_toast_id: u64,
+    pub troubleshoot_report: Vec<SharedString>,
+    pub status_message: SharedString,
+    pub hf_loading: bool,
+    pub releases_loading: bool,
+
+    pub focus_handle: FocusHandle,
+    pub active_tab: Tab,
+    pub server_running: bool,
+    pub backend_installed: bool,
+    pub exec_mode: ExecMode,
+    pub gpu_layers: u32,
+    pub cpu_threads: u32,
+    pub flash_attention: bool,
+    pub router_mode: bool,
+    pub mlock: bool,
+    pub no_mmap: bool,
+    pub cont_batching: bool,
+    pub enable_embedding: bool,
+    pub enable_metrics: bool,
+    pub enable_jinja: bool,
+    pub overview_linked_open: bool,
+    pub config_adv_open: bool,
+
+    // Data collections
+    pub local_models: Vec<LocalModel>,
+    pub curated_models: Vec<CuratedModel>,
+    pub hf_results: Vec<HfModelFile>,
+    pub installed_versions: Vec<InstalledVersion>,
+    pub releases: Vec<ReleaseEntry>,
+    pub backends: Vec<BackendOption>,
+    pub console_logs: Vec<SharedString>,
+
+    // Sliders
+    pub ngl_slider: Entity<SliderState>,
+    pub threads_slider: Entity<SliderState>,
+
+    // Input states
+    pub host_input: Entity<InputState>,
+    pub port_input: Entity<InputState>,
+    pub context_input: Entity<InputState>,
+    pub max_predict_input: Entity<InputState>,
+    pub temp_input: Entity<InputState>,
+    pub top_p_input: Entity<InputState>,
+    pub top_k_input: Entity<InputState>,
+    pub min_p_input: Entity<InputState>,
+    pub typical_input: Entity<InputState>,
+    pub repeat_penalty_input: Entity<InputState>,
+    pub repeat_last_n_input: Entity<InputState>,
+    pub presence_penalty_input: Entity<InputState>,
+    pub frequency_penalty_input: Entity<InputState>,
+    pub seed_input: Entity<InputState>,
+    pub batch_input: Entity<InputState>,
+    pub micro_batch_input: Entity<InputState>,
+    pub parallel_slots_input: Entity<InputState>,
+    pub threads_http_input: Entity<InputState>,
+    pub threads_batch_input: Entity<InputState>,
+    pub rope_scale_input: Entity<InputState>,
+    pub rope_freq_base_input: Entity<InputState>,
+    pub main_gpu_input: Entity<InputState>,
+    pub extra_args_input: Entity<InputState>,
+    pub mmproj_input: Entity<InputState>,
+    pub draft_model_input: Entity<InputState>,
+    pub hf_repo_input: Entity<InputState>,
+    pub models_dir_input: Entity<InputState>,
+    pub appdata_dir_input: Entity<InputState>,
+
+    // Select states
+    pub model_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub cache_k_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub cache_v_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub rope_scaling_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub split_mode_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub reasoning_format_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub reasoning_effort_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub default_model_select: Entity<SelectState<SearchableVec<SharedString>>>,
+
+    _subscriptions: Vec<Subscription>,
+}
+
+impl LlamaManagerApp {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let app_data_dir = backend::settings::get_app_data_dir();
+        let app_settings = backend::settings::load_settings(&app_data_dir);
+        let hw_info = backend::hardware::fast_hardware_placeholder();
+        let server_runtime = Arc::new(backend::server_mgr::ServerRuntime::new());
+        let local_models = default_local_models();
+        let model_names: Vec<SharedString> = vec!["No models installed".into()];
+        let kv_options: Vec<SharedString> = vec![
+            "f16 (Standard)".into(),
+            "q8_0 (Balanced VRAM)".into(),
+            "q4_0 (Minimal VRAM)".into(),
+        ];
+        let rope_modes: Vec<SharedString> =
+            vec!["none".into(), "linear".into(), "yarn".into()];
+        let split_modes: Vec<SharedString> =
+            vec!["none".into(), "layer".into(), "row".into()];
+        let reasoning_formats: Vec<SharedString> = vec![
+            "None (Standard / Auto)".into(),
+            "DeepSeek Legacy (<think>)".into(),
+            "DeepSeek (reasoning_content)".into(),
+        ];
+        let reasoning_efforts: Vec<SharedString> = vec![
+            "Default / Auto".into(),
+            "Low".into(),
+            "Medium".into(),
+            "High".into(),
+            "Max".into(),
+            "Off".into(),
+        ];
+
+        let threads_max = hw_info.threads.max(16) as f32;
+        let default_threads = (hw_info.cores.max(1)).min(hw_info.threads) as f32;
+        let ngl_slider = cx.new(|_| SliderState::new().min(0.0).max(99.0).step(1.0).default_value(99.0));
+        let threads_slider = cx.new(|_| SliderState::new().min(1.0).max(threads_max).step(1.0).default_value(default_threads));
+
+        let sub_ngl = cx.subscribe(&ngl_slider, |this, _, event: &SliderEvent, cx| {
+            let (SliderEvent::Change(val) | SliderEvent::Release(val)) = event;
+            let layers = val.start().round().clamp(0.0, 99.0) as u32;
+            this.gpu_layers = layers;
+            this.exec_mode = if layers == 0 {
+                ExecMode::CpuOnly
+            } else if layers >= 99 {
+                ExecMode::GpuOnly
+            } else {
+                ExecMode::Custom
+            };
+            cx.notify();
+        });
+        let sub_threads = cx.subscribe(&threads_slider, |this, _, event: &SliderEvent, cx| {
+            let (SliderEvent::Change(val) | SliderEvent::Release(val)) = event;
+            this.cpu_threads = val.start().round().clamp(1.0, 16.0) as u32;
+            cx.notify();
+        });
+
+        let mut app = Self {
+            app_data_dir: app_data_dir.clone(),
+            hw_info: hw_info.clone(),
+            app_settings: app_settings.clone(),
+            server_runtime,
+            download_cancel: Arc::new(AtomicBool::new(false)),
+            active_download: None,
+            toasts: Vec::new(),
+            next_toast_id: 1,
+            troubleshoot_report: Vec::new(),
+            status_message: "Ready".into(),
+            hf_loading: false,
+            releases_loading: false,
+
+            focus_handle: cx.focus_handle(),
+            active_tab: Tab::Overview,
+            server_running: false,
+            backend_installed: false,
+            exec_mode: ExecMode::GpuOnly,
+            gpu_layers: 99,
+            cpu_threads: default_threads as u32,
+            flash_attention: true,
+            router_mode: false,
+            mlock: false,
+            no_mmap: false,
+            cont_batching: true,
+            enable_embedding: false,
+            enable_metrics: false,
+            enable_jinja: true,
+            overview_linked_open: false,
+            config_adv_open: false,
+
+            local_models,
+            curated_models: default_curated_models(),
+            hf_results: Vec::new(),
+            installed_versions: default_installed_versions(),
+            releases: default_releases(),
+            backends: default_backends(),
+            console_logs: vec![
+                format!("[init] App data: {}", app_data_dir.display()).into(),
+                format!("[hw] {} · {} ({})", hw_info.platform_display, hw_info.gpu_name, hw_info.vram).into(),
+                format!("[hw] Recommended backend: {}", hw_info.recommended_backend).into(),
+            ],
+
+            ngl_slider,
+            threads_slider,
+
+            host_input: cx.new(|cx| InputState::new(window, cx).default_value("127.0.0.1")),
+            port_input: cx.new(|cx| InputState::new(window, cx).default_value("8080")),
+            context_input: cx.new(|cx| InputState::new(window, cx).default_value("4096")),
+            max_predict_input: cx.new(|cx| InputState::new(window, cx).default_value("-1")),
+            temp_input: cx.new(|cx| InputState::new(window, cx).default_value("0.70")),
+            top_p_input: cx.new(|cx| InputState::new(window, cx).default_value("0.90")),
+            top_k_input: cx.new(|cx| InputState::new(window, cx).default_value("40")),
+            min_p_input: cx.new(|cx| InputState::new(window, cx).default_value("0.05")),
+            typical_input: cx.new(|cx| InputState::new(window, cx).default_value("1.00")),
+            repeat_penalty_input: cx.new(|cx| InputState::new(window, cx).default_value("1.10")),
+            repeat_last_n_input: cx.new(|cx| InputState::new(window, cx).default_value("64")),
+            presence_penalty_input: cx.new(|cx| InputState::new(window, cx).default_value("0.0")),
+            frequency_penalty_input: cx.new(|cx| InputState::new(window, cx).default_value("0.0")),
+            seed_input: cx.new(|cx| InputState::new(window, cx).default_value("-1")),
+            batch_input: cx.new(|cx| InputState::new(window, cx).default_value("512")),
+            micro_batch_input: cx.new(|cx| InputState::new(window, cx).default_value("512")),
+            parallel_slots_input: cx.new(|cx| InputState::new(window, cx).default_value("1")),
+            threads_http_input: cx.new(|cx| InputState::new(window, cx).default_value("0")),
+            threads_batch_input: cx.new(|cx| InputState::new(window, cx).default_value("0")),
+            rope_scale_input: cx.new(|cx| InputState::new(window, cx).default_value("1.0")),
+            rope_freq_base_input: cx.new(|cx| InputState::new(window, cx).default_value("0")),
+            main_gpu_input: cx.new(|cx| InputState::new(window, cx).default_value("0")),
+            extra_args_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("--alias my-model")),
+            mmproj_input: cx.new(|cx| {
+                InputState::new(window, cx).placeholder("No vision projector linked (Optional)")
+            }),
+            draft_model_input: cx.new(|cx| {
+                InputState::new(window, cx).placeholder("No drafter model linked (Optional)")
+            }),
+            hf_repo_input: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("e.g. bartowski/Llama-3.2-3B-Instruct-GGUF")
+            }),
+            models_dir_input: cx.new(|cx| {
+                InputState::new(window, cx).default_value(app_settings.models_dir.clone())
+            }),
+            appdata_dir_input: cx.new(|cx| {
+                InputState::new(window, cx).default_value(app_settings.app_data_dir.clone())
+            }),
+
+            model_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(model_names.clone()),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+            cache_k_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(kv_options.clone()),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+            cache_v_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(kv_options),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+            rope_scaling_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(rope_modes),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+            split_mode_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(split_modes),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+            reasoning_format_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(reasoning_formats),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+            reasoning_effort_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(reasoning_efforts),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+            default_model_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(model_names),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+
+            _subscriptions: vec![sub_ngl, sub_threads],
+        };
+        let sub_model = cx.subscribe_in(
+            &app.model_select,
+            window,
+            |this, _, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
+                if let SelectEvent::Confirm(Some(name)) = event {
+                    for m in &mut this.local_models {
+                        m.is_active = &m.filename == name;
+                    }
+                    this.load_active_model_config(window, cx);
+                    cx.notify();
+                }
+            },
+        );
+        let sub_default_model = cx.subscribe(
+            &app.default_model_select,
+            |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
+                if let SelectEvent::Confirm(Some(name)) = event {
+                    this.app_settings.default_model = name.to_string();
+                    let _ = backend::settings::save_settings(&this.app_data_dir, &this.app_settings);
+                    cx.notify();
+                }
+            },
+        );
+        app._subscriptions.push(sub_model);
+        app._subscriptions.push(sub_default_model);
+
+        app.refresh_models_from_disk(cx);
+        app.sync_select_models(window, cx);
+        app.refresh_versions_and_backends();
+        app.load_active_model_config(window, cx);
+        app.detect_hardware_async(cx);
+        app.fetch_releases_async(window, cx);
+        app
+    }
+
+    pub fn push_toast(
+        &mut self,
+        kind: ToastKind,
+        title: impl Into<SharedString>,
+        message: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self.next_toast_id;
+        self.next_toast_id += 1;
+        self.toasts.push(ToastItem {
+            id,
+            kind,
+            title: title.into(),
+            message: message.into(),
+        });
+        if self.toasts.len() > 4 {
+            self.toasts.remove(0);
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(4))
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.toasts.retain(|t| t.id != id);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn push_log(&mut self, msg: impl Into<SharedString>) {
+        self.console_logs.push(msg.into());
+    }
+
+    fn nav_button(
+        &self,
+        id: &'static str,
+        tab: Tab,
+        icon: LucideIcon,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let active = self.active_tab == tab;
+        let theme = cx.theme();
+        let active_bg: gpui_kit::Hsla = gpui_kit::rgb(0x18181C).into();
+        let white: gpui_kit::Hsla = gpui_kit::rgb(0xFAFAFA).into();
+        let muted = theme.muted_foreground;
+
+        let item = h_flex()
+            .id(id)
+            .w_full()
+            .px(px(10.))
+            .py(px(6.))
+            .gap(px(8.))
+            .items_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .bg(if active {
+                active_bg
+            } else {
+                active_bg.opacity(0.0)
+            })
+            .border_1()
+            .border_color(if active {
+                border_subtle()
+            } else {
+                border_subtle().opacity(0.0)
+            })
+            .text_color(if active { white } else { muted })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.active_tab = tab;
+                cx.notify();
+            }))
+            .child(Icon::new(icon).xsmall())
+            .child(div().text_xs().font_medium().child(tab.title()));
+
+        if active {
+            item
+        } else {
+            item.hover(move |s| s.bg(active_bg.opacity(0.65)).text_color(white))
+        }
+    }
+}
+
+impl Render for LlamaManagerApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let active_title = self.active_tab.title();
+        let full_height_tab = matches!(self.active_tab, Tab::Logs);
+
+        let content: gpui_kit::AnyElement = match self.active_tab {
+            Tab::Overview => self.render_overview(window, cx).into_any_element(),
+            Tab::Models => self.render_models(window, cx).into_any_element(),
+            Tab::Configuration => self.render_config(window, cx).into_any_element(),
+            Tab::Logs => self.render_logs(window, cx).into_any_element(),
+            Tab::Releases => self.render_releases(window, cx).into_any_element(),
+            Tab::Settings => self.render_settings(window, cx).into_any_element(),
+        };
+
+        let running_endpoint = format!(
+            "{}:{}",
+            self.host_input.read(cx).value(),
+            self.port_input.read(cx).value()
+        );
+        let active_dl = self.active_download.clone();
+        let active_toasts = self.toasts.clone();
+
+        div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .child(
+                h_flex()
+                    .size_full()
+                    .overflow_hidden()
+                    .track_focus(&self.focus_handle)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.focus_handle.focus(window, cx);
+                        }),
+                    )
+                    .bg(bg_app())
+                    .text_color(theme.foreground)
+            // Left Sidebar (#0E0E11)
+            .child(
+                v_flex()
+                    .w(px(232.))
+                    .h_full()
+                    .p(px(14.))
+                    .justify_between()
+                    .border_r_1()
+                    .border_color(border_subtle())
+                    .bg(bg_sidebar())
+                    .child(
+                        v_flex()
+                            .gap(px(16.))
+                            .child(
+                                h_flex()
+                                    .px(px(6.))
+                                    .gap(px(10.))
+                                    .items_center()
+                                    .child(
+                                        Icon::new(LucideIcon::Cpu)
+                                            .text_color(sky_accent()),
+                                    )
+                                    .child(
+                                        v_flex()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_semibold()
+                                                    .child("Llama Manager"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(theme.muted_foreground)
+                                                    .child("llama.cpp runtime"),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                v_flex()
+                                    .gap(px(4.))
+                                    .child(self.nav_button(
+                                        "nav-overview",
+                                        Tab::Overview,
+                                        LucideIcon::LayoutDashboard,
+                                        window,
+                                        cx,
+                                    ))
+                                    .child(self.nav_button(
+                                        "nav-models",
+                                        Tab::Models,
+                                        LucideIcon::Layers,
+                                        window,
+                                        cx,
+                                    ))
+                                    .child(self.nav_button(
+                                        "nav-config",
+                                        Tab::Configuration,
+                                        LucideIcon::SlidersHorizontal,
+                                        window,
+                                        cx,
+                                    ))
+                                    .child(self.nav_button(
+                                        "nav-logs",
+                                        Tab::Logs,
+                                        LucideIcon::Terminal,
+                                        window,
+                                        cx,
+                                    ))
+                                    .child(self.nav_button(
+                                        "nav-releases",
+                                        Tab::Releases,
+                                        LucideIcon::Boxes,
+                                        window,
+                                        cx,
+                                    ))
+                                    .child(self.nav_button(
+                                        "nav-settings",
+                                        Tab::Settings,
+                                        LucideIcon::Settings,
+                                        window,
+                                        cx,
+                                    )),
+                            ),
+                    )
+                    // Sidebar Hardware Footer
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .p(px(10.))
+                            .gap(px(6.))
+                            .rounded(px(8.))
+                            .bg(bg_card())
+                            .border_1()
+                            .border_color(border_subtle())
+                            .text_xs()
+                            .child(hw_row("Platform", self.hw_info.platform_display.clone(), theme.muted_foreground))
+                            .child(hw_row("GPU", self.hw_info.gpu_name.clone(), theme.muted_foreground))
+                            .child(hw_row("Backend", self.app_settings.active_backend.to_uppercase(), sky_accent()))
+                            .child(hw_row("VRAM", self.hw_info.vram.clone(), theme.muted_foreground)),
+                    ),
+            )
+            // Main Content Column (#09090B)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    // Topbar
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .min_w_0()
+                            .h(px(56.))
+                            .px(px(20.))
+                            .justify_between()
+                            .items_center()
+                            .gap(px(12.))
+                            .border_b_1()
+                            .border_color(border_subtle())
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_semibold()
+                                    .truncate()
+                                    .child(active_title),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap(px(10.))
+                                    .items_center()
+                                    .child(status_pill(self.server_running, Some(&running_endpoint)))
+                                    .child(if self.server_running {
+                                        btn("topbar-stop")
+                                            .small()
+                                            .px(px(12.))
+                                            .danger()
+                                            .icon(LucideIcon::Square)
+                                            .label("Stop Server")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.stop_server(cx);
+                                            }))
+                                    } else {
+                                        btn("topbar-start")
+                                            .small()
+                                            .px(px(12.))
+                                            .primary()
+                                            .icon(LucideIcon::Play)
+                                            .label("Start Server")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.start_server(cx);
+                                            }))
+                                    }),
+                            ),
+                    )
+                    // View Body
+                    .child(if full_height_tab {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .w_full()
+                            .p(px(20.))
+                            .overflow_hidden()
+                            .child(content)
+                            .into_any_element()
+                    } else {
+                        v_flex()
+                            .id("main-pane-scroll")
+                            .flex_1()
+                            .min_w_0()
+                            .w_full()
+                            .p(px(20.))
+                            .overflow_y_scrollbar()
+                            .child(content)
+                            .into_any_element()
+                    }),
+            )
+            )
+            // Bottom-Right Floating Toast Stack
+            .child(
+                v_flex()
+                    .absolute()
+                    .bottom(px(20.))
+                    .right(px(20.))
+                    .w(px(360.))
+                    .gap(px(8.))
+                    .children(active_toasts.into_iter().map(|t| {
+                        let tid = t.id;
+                        ui::status_toast(
+                            &t,
+                            cx.listener(move |this, _, _, cx| {
+                                this.toasts.retain(|x| x.id != tid);
+                                cx.notify();
+                            }),
+                            cx,
+                        )
+                    }))
+                    .children(active_dl.map(|prog| {
+                        ui::download_progress_toast(
+                            &prog,
+                            cx.listener(|this, _, _, cx| {
+                                this.download_cancel
+                                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                                this.push_toast(
+                                    ToastKind::Info,
+                                    "Cancelling",
+                                    "Stopping active download...",
+                                    cx,
+                                );
+                                cx.notify();
+                            }),
+                            cx,
+                        )
+                    })),
+            )
+    }
+}
+
+fn hw_row(
+    label: &'static str,
+    value: impl Into<SharedString>,
+    val_color: gpui_kit::Hsla,
+) -> gpui_kit::Div {
+    h_flex()
+        .w_full()
+        .gap(px(8.))
+        .justify_between()
+        .items_center()
+        .child(div().text_color(val_color.opacity(0.8)).child(label))
+        .child(div().flex_1().truncate().text_right().font_medium().text_color(val_color).child(value.into()))
+}
+
+fn main() {
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(|cx| {
+            gpui_kit::init(cx);
+            apply_llama_dark_theme(cx);
+            let bounds = Bounds::centered(None, size(px(1160.), px(760.)), cx);
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(size(px(960.), px(640.))),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("Llama Manager".into()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LlamaManagerApp::new(window, cx)),
+            )
+            .expect("failed to open Llama Manager window");
+        });
+}
