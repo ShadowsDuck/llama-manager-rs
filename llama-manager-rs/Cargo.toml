@@ -12,6 +12,16 @@ zip = "2"
 rfd = "0.15"
 directories = "5"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [profile.dev.package."*"]
 opt-level = 2
 

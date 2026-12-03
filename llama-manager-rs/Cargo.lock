@@ -3538,10 +3538,12 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "gpui-kit",
+ "libc",
  "rfd",
  "serde",
  "serde_json",
  "ureq",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

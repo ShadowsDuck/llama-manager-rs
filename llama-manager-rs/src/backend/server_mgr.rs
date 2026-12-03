@@ -8,9 +8,11 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::cmd_exec::{hidden_command, kill_zombie_servers};
+#[cfg(windows)]
+use super::job_object::JobHandle;
 use super::release_mgr::server_exe_name;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -380,8 +382,62 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
     args
 }
 
+/// A spawned llama-server plus everything needed to tear it down safely.
+struct RunningChild {
+    child: Child,
+    pid: u32,
+    #[cfg(windows)]
+    job: Option<JobHandle>,
+}
+
+impl RunningChild {
+    /// Hard-kills the child (and its job object contents on Windows).
+    fn force_terminate(&mut self) {
+        #[cfg(windows)]
+        {
+            if let Some(job) = self.job.take() {
+                job.terminate();
+                let _ = self.child.wait();
+                return;
+            }
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    /// Requests a graceful stop, then falls back to a hard kill after `timeout`.
+    #[cfg(unix)]
+    fn graceful_stop(&mut self, timeout: Duration) {
+        // The child is spawned with `process_group(0)`, so its pid is also the
+        // process-group id; signal the whole group.
+        unsafe {
+            libc::kill(-(self.pid as i32), libc::SIGTERM);
+        }
+
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                _ => break,
+            }
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    #[cfg(not(unix))]
+    fn graceful_stop(&mut self, _timeout: Duration) {
+        // A hidden console process on Windows has no usable graceful shutdown
+        // path (no window to close, no console for CTRL_BREAK), so terminate now.
+        self.force_terminate();
+    }
+}
+
 pub struct ServerRuntime {
-    child: Mutex<Option<Child>>,
+    child: Mutex<Option<RunningChild>>,
     pub running: Arc<AtomicBool>,
     pub logs: Arc<Mutex<VecDeque<String>>>,
     pub started_at: Mutex<Option<Instant>>,
@@ -441,6 +497,11 @@ impl ServerRuntime {
         ));
 
         let mut cmd = hidden_command(&exe.to_string_lossy());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            cmd.process_group(0);
+        }
         cmd.args(&args)
             .current_dir(bin_dir)
             .stdout(Stdio::piped())
@@ -485,28 +546,61 @@ impl ServerRuntime {
             });
         }
 
-        *self.child.lock().unwrap() = Some(child);
+        let pid = child.id();
+        self.append_log(format!("[llama-manager] llama-server pid {pid}"));
+
+        #[cfg(windows)]
+        let job = match JobHandle::create() {
+            Some(job) => {
+                if job.assign(&child) {
+                    Some(job)
+                } else {
+                    self.append_log(
+                        "[warn] Could not assign llama-server to a Job Object; falling back to a hard kill on exit."
+                            .into(),
+                    );
+                    None
+                }
+            }
+            None => {
+                self.append_log(
+                    "[warn] Could not create a Job Object; falling back to a hard kill on exit."
+                        .into(),
+                );
+                None
+            }
+        };
+
+        *self.child.lock().unwrap() = Some(RunningChild {
+            child,
+            pid,
+            #[cfg(windows)]
+            job,
+        });
         *self.started_at.lock().unwrap() = Some(Instant::now());
         self.running.store(true, Ordering::SeqCst);
         Ok(())
     }
 
     pub fn stop(&self) {
-        if let Ok(mut guard) = self.child.lock() {
-            if let Some(mut child) = guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
+        let running = self.child.lock().ok().and_then(|mut guard| guard.take());
+        // Flip the flag first so the log poller stops while we wait for exit.
         self.running.store(false, Ordering::SeqCst);
+        if let Some(mut running) = running {
+            self.append_log(format!(
+                "[llama-manager] Stopping llama-server (pid {})",
+                running.pid
+            ));
+            running.graceful_stop(Duration::from_millis(1500));
+        }
         *self.started_at.lock().unwrap() = None;
     }
 
     pub fn poll_alive(&self) -> bool {
         let mut alive = false;
         if let Ok(mut guard) = self.child.lock() {
-            if let Some(child) = guard.as_mut() {
-                match child.try_wait() {
+            if let Some(running) = guard.as_mut() {
+                match running.child.try_wait() {
                     Ok(None) => alive = true,
                     Ok(Some(status)) => {
                         self.append_log(format!(
@@ -527,7 +621,13 @@ impl ServerRuntime {
 
 impl Drop for ServerRuntime {
     fn drop(&mut self) {
-        self.stop();
+        // Shutdown must not wait for a graceful timeout.
+        if let Ok(guard) = self.child.get_mut() {
+            if let Some(mut running) = guard.take() {
+                running.force_terminate();
+            }
+        }
+        self.running.store(false, Ordering::SeqCst);
     }
 }
 

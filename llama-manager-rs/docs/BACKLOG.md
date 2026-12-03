@@ -101,7 +101,7 @@
 
 | ID | Severity | สถานะ | Priority | depends | effort | Acceptance (ย่อ) |
 |---|---|---|---|---|---|---|
-| C-01 | Critical | TODO | P0 | — | L | server ภายนอกไม่ถูกฆ่า; ปิดแอปไม่มี orphan; เปิดแอปซ้อนถูกปฏิเสธ |
+| C-01 | Critical | DOING | P0 | — | L | server ภายนอกไม่ถูกฆ่า; ปิดแอปไม่มี orphan; เปิดแอปซ้อนถูกปฏิเสธ |
 | C-02 | Critical | TODO | P0 | C-01 | S | uninstall ขณะรัน → stop ก่อน; ลบไม่ได้ต้องแสดง error จริง |
 | C-03 | Critical | TODO | P0 | L-02 | M | ติดตั้ง `.tar.gz` ได้; `.zip` ยังได้ |
 | C-04 | Critical | TODO | P0 | — | M | เลือก Vulkan/CPU แล้วใช้ binary จริง |
