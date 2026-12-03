@@ -65,3 +65,52 @@ impl Drop for JobHandle {
         unsafe { CloseHandle(self.0) };
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::cmd_exec::hidden_command;
+    use std::process::{Child, Stdio};
+    use std::time::{Duration, Instant};
+
+    fn spawn_sleeper() -> Child {
+        hidden_command("cmd")
+            .args(["/C", "ping", "-n", "30", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleeper")
+    }
+
+    #[test]
+    fn terminating_the_job_kills_the_assigned_child() {
+        let job = JobHandle::create().expect("create job");
+        let mut child = spawn_sleeper();
+        assert!(job.assign(&child), "assign child to job");
+
+        let started = Instant::now();
+        job.terminate();
+        let _ = child.wait().expect("wait for child");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "child should be terminated, not left running"
+        );
+    }
+
+    #[test]
+    fn dropping_the_job_kills_the_child() {
+        let job = JobHandle::create().expect("create job");
+        let mut child = spawn_sleeper();
+        assert!(job.assign(&child), "assign child to job");
+
+        // Closing the last handle must trigger KILL_ON_JOB_CLOSE.
+        let started = Instant::now();
+        drop(job);
+        let _ = child.wait().expect("wait for child");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "child should die with the job handle"
+        );
+    }
+}
