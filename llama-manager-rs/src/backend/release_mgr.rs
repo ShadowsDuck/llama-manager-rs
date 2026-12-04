@@ -271,27 +271,58 @@ pub fn resolve_active_bin_dir(app_data_dir: &Path, active_version: &str, active_
     let backends = app_data_dir.join("backends");
     let exe = server_exe_name();
 
-    if !active_version.is_empty() {
+    let active_dir = if active_version.is_empty() {
+        None
+    } else {
         let cand = backends.join(active_version);
-        if cand.join(exe).exists() {
-            return cand;
-        }
+        cand.join(exe).exists().then_some(cand)
+    };
+    let active_variant = active_version.rsplit_once('-').map(|(_, v)| v);
+
+    // The backend picked in Settings wins over a stale active version. Without
+    // this, switching CUDA -> Vulkan had no effect while an active version was
+    // still recorded (C-04).
+    if !active_backend.is_empty()
+        && active_variant != Some(active_backend)
+        && let Some(dir) = newest_bin_dir_for_variant(&backends, exe, Some(active_backend))
+    {
+        return dir;
+    }
+    if let Some(dir) = active_dir {
+        return dir;
     }
 
-    let variants = get_installed_versions(app_data_dir, active_version);
-    if let Some(m) = variants.iter().find(|v| v.variant == active_backend) {
-        return PathBuf::from(&m.executable_path)
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| app_data_dir.join("bin"));
-    }
-    if let Some(first) = variants.first() {
-        return PathBuf::from(&first.executable_path)
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| app_data_dir.join("bin"));
-    }
-    app_data_dir.join("bin")
+    let preferred = (!active_backend.is_empty()).then_some(active_backend);
+    newest_bin_dir_for_variant(&backends, exe, preferred)
+        .unwrap_or_else(|| app_data_dir.join("bin"))
+}
+
+/// Returns the bin directory of the newest installed backend (highest id),
+/// optionally restricted to one variant.
+fn newest_bin_dir_for_variant(
+    backends: &Path,
+    exe: &str,
+    variant: Option<&str>,
+) -> Option<PathBuf> {
+    let entries = fs::read_dir(backends).ok()?;
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.is_dir() || !path.join(exe).exists() {
+                return None;
+            }
+            let id = entry.file_name().to_string_lossy().to_string();
+            if let Some(wanted) = variant {
+                let dir_variant = id.rsplit_once('-').map(|(_, v)| v).unwrap_or(id.as_str());
+                if dir_variant != wanted {
+                    return None;
+                }
+            }
+            Some((id, path))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, path)| path)
 }
 
 pub fn uninstall_version(app_data_dir: &Path, id: &str) -> Result<(), String> {
@@ -610,5 +641,66 @@ mod tests {
         let s128 = score_primary_asset("llama-b11718-bin-win-cuda-12.8-x64.zip", "cuda");
         let s124 = score_primary_asset("llama-b11718-bin-win-cuda-12.4-x64.zip", "cuda");
         assert!(s134 > s128 && s128 > s124);
+    }
+
+    #[test]
+    fn backend_selection_overrides_stale_active_version() {
+        let root = temp_root("resolve-active-bin");
+        let backends = root.join("backends");
+        let exe = server_exe_name();
+        create_backend(&backends, "b11718-cuda", exe);
+        create_backend(&backends, "b11718-vulkan", exe);
+
+        // Stale active version (cuda) + newly selected backend (vulkan): vulkan wins.
+        assert_eq!(
+            resolve_active_bin_dir(&root, "b11718-cuda", "vulkan"),
+            backends.join("b11718-vulkan")
+        );
+        // Matching selection keeps the explicitly activated version.
+        assert_eq!(
+            resolve_active_bin_dir(&root, "b11718-cuda", "cuda"),
+            backends.join("b11718-cuda")
+        );
+
+        create_backend(&backends, "b12000-vulkan", exe);
+        // Missing version falls back to the newest dir of the chosen variant.
+        assert_eq!(
+            resolve_active_bin_dir(&root, "b99999-vulkan", "vulkan"),
+            backends.join("b12000-vulkan")
+        );
+        // Nothing selected -> newest installed backend.
+        assert_eq!(
+            resolve_active_bin_dir(&root, "", ""),
+            backends.join("b12000-vulkan")
+        );
+        // Nothing installed -> legacy bin fallback.
+        assert_eq!(
+            resolve_active_bin_dir(&root.join("empty"), "", ""),
+            root.join("empty").join("bin")
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn temp_root(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "llama-manager-{label}-{}-{nanos}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn create_backend(backends: &Path, id: &str, exe: &str) {
+        let dir = backends.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(exe), b"").unwrap();
     }
 }

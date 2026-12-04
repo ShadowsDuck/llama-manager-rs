@@ -69,6 +69,7 @@ Warnings เดิม (ไม่เกี่ยวกับงานใหม่
 | `builds_gpu_and_cpu_args_accurately` | `backend/server_mgr.rs` | การสร้าง CLI args GPU/CPU |
 | `reasoning_off_disables_thinking` | `backend/server_mgr.rs` | `reasoningEffort = "off"` → `--reasoning off` (CR-04) |
 | `matches_cuda_versions_and_rejects_specialized_cpu` | `backend/release_mgr.rs` | การให้คะแนน/กรอง asset |
+| `backend_selection_overrides_stale_active_version` | `backend/release_mgr.rs` | `active_backend` ชนะ `active_version` ที่ค้าง + fallback variant ใหม่สุด (C-04) |
 | `parses_synthetic_gguf_v3_header` | `backend/gguf_parser.rs` | parse GGUF header |
 | `terminating_the_job_kills_the_assigned_child` | `backend/job_object.rs` | Job Object terminate ฆ่า child จริง (C-01) |
 | `dropping_the_job_kills_the_child` | `backend/job_object.rs` | `KILL_ON_JOB_CLOSE` ฆ่า child เมื่อปิด handle (C-01) |
@@ -95,7 +96,6 @@ Warnings เดิม (ไม่เกี่ยวกับงานใหม่
 ### `release_mgr`
 
 ```text
-- resolve_active_bin_dir: active_backend vs active_version priority (C-04)
 - asset selection: cuda / vulkan / cpu / metal / rocm
 - extract .zip และ .tar.gz ไป temp dir (C-03)
 - uninstall: ลบ dir จริง / error เมื่อไม่มีสิทธิ์ (C-02)
@@ -170,7 +170,7 @@ tests/settings_persist.rs
 | Uninstall backend ขณะ server รัน (C-02) | ☑ | ☐ | ☐ |
 | Uninstall All backends (toast + refresh) | ☑ | ☐ | ☐ |
 | Uninstall ตอน `.exe` ถูก process อื่นล็อก → error จริง + path | ☑ | ☐ | ☐ |
-| สลับ CUDA/Vulkan/CPU | ☐ | ☐ | — |
+| สลับ CUDA/Vulkan/CPU (C-04) | ☐ | ☐ | — |
 | ดาวน์โหลดโมเดล + resume | ☐ | ☐ | ☐ |
 | Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |
 | ปุ่ม `Open WebUI` (server รัน / ไม่รัน) | ☐ | ☐ | ☐ |

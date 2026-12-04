@@ -111,13 +111,12 @@ impl LlamaManagerApp {
                                                         .primary()
                                                         .label("Use Backend")
                                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                                            if let Some(item) = this.backends.get(idx) {
-                                                                this.app_settings.active_backend = item.id.to_string();
-                                                                let _ = crate::backend::settings::save_settings(
-                                                                    &this.app_data_dir,
-                                                                    &this.app_settings,
-                                                                );
-                                                                this.refresh_versions_and_backends();
+                                                            let variant = this
+                                                                .backends
+                                                                .get(idx)
+                                                                .map(|b| b.id.clone());
+                                                            if let Some(variant) = variant {
+                                                                this.activate_backend_variant(&variant);
                                                             }
                                                             cx.notify();
                                                         })),

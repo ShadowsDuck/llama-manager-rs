@@ -163,6 +163,22 @@ impl LlamaManagerApp {
         self.backends = opts;
     }
 
+    /// Activates the newest installed backend for `variant` and persists both
+    /// the variant and its version id, so the next start launches that binary
+    /// (C-04).
+    pub fn activate_backend_variant(&mut self, variant: &str) {
+        let newest = self
+            .installed_versions
+            .iter()
+            .filter(|v| v.variant == variant)
+            .max_by(|a, b| a.id.cmp(&b.id))
+            .map(|v| v.id.clone());
+        self.app_settings.active_backend = variant.to_string();
+        self.app_settings.active_version = newest.unwrap_or_default();
+        let _ = settings::save_settings(&self.app_data_dir, &self.app_settings);
+        self.refresh_versions_and_backends();
+    }
+
     pub fn collect_server_config(&self, cx: &App) -> ServerConfig {
         let mut cfg = ServerConfig::default();
         cfg.model_path = self.active_model_path(cx).unwrap_or_default();
