@@ -146,12 +146,12 @@ impl LlamaManagerApp {
             "DeepSeek (reasoning_content)".into(),
         ];
         let reasoning_efforts: Vec<SharedString> = vec![
-            "Default / Auto".into(),
+            "Default".into(),
+            "Off".into(),
             "Low".into(),
             "Medium".into(),
             "High".into(),
             "Max".into(),
-            "Off".into(),
         ];
 
         let threads_max = hw_info.threads.max(16) as f32;

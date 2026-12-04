@@ -459,11 +459,11 @@ impl LlamaManagerApp {
             sel.set_selected_index(Some(IndexPath::default().row(rf_row)), window, cx)
         });
         let re_row = match cfg.reasoning_effort.as_str() {
-            "low" => 1,
-            "medium" => 2,
-            "high" => 3,
-            "max" => 4,
-            "off" => 5,
+            "off" => 1,
+            "low" => 2,
+            "medium" => 3,
+            "high" => 4,
+            "max" => 5,
             _ => 0,
         };
         self.reasoning_effort_select.update(cx, |sel, cx| {
