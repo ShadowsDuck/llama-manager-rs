@@ -8,8 +8,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::LlamaManagerApp;
@@ -174,6 +174,13 @@ impl LlamaManagerApp {
             );
 
         let is_compact = window.viewport_size().width < px(1140.);
+        let mmproj_linked = !self.mmproj_input.read(cx).value().trim().is_empty();
+        let draft_linked = !self.draft_model_input.read(cx).value().trim().is_empty();
+        let linked_summary = format!(
+            "Vision: {} · Draft: {} · LoRA: 0",
+            if mmproj_linked { "linked" } else { "none" },
+            if draft_linked { "linked" } else { "none" },
+        );
 
         v_flex()
             .w_full()
@@ -323,142 +330,56 @@ impl LlamaManagerApp {
                                     ),
                             ),
                     )
-                    // Collapsible Linked Models Drawer
+                    // Linked assets summary; edit in Configuration
                     .child(
-                        v_flex()
+                        h_flex()
                             .w_full()
+                            .justify_between()
+                            .items_center()
+                            .gap(px(9.))
+                            .px(px(12.))
+                            .py(px(8.))
                             .rounded(px(8.))
                             .bg(bg_input())
                             .border_1()
                             .border_color(border_subtle())
                             .child(
                                 h_flex()
-                                    .id("linked-models-toggle")
-                                    .w_full()
-                                    .px(px(12.))
-                                    .py(px(8.))
-                                    .justify_between()
                                     .items_center()
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.overview_linked_open = !this.overview_linked_open;
-                                        cx.notify();
-                                    }))
+                                    .gap(px(8.))
                                     .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap(px(8.))
-                                            .child(
-                                                gpui_kit::component::Icon::new(
-                                                    if self.overview_linked_open {
-                                                        LucideIcon::ChevronDown
-                                                    } else {
-                                                        LucideIcon::ChevronRight
-                                                    },
-                                                )
-                                                .small(),
-                                            )
-                                            .child(
-                                                gpui_kit::component::Icon::new(LucideIcon::Layers)
-                                                    .small()
-                                                    .text_color(sky_accent()),
-                                            )
+                                        gpui_kit::component::Icon::new(LucideIcon::Layers)
+                                            .small()
+                                            .text_color(sky_accent()),
+                                    )
+                                    .child(
+                                        v_flex()
+                                            .gap(px(1.))
                                             .child(
                                                 div()
                                                     .text_xs()
                                                     .font_medium()
                                                     .text_color(app_theme.foreground)
-                                                    .child("Vision Projector, Drafter (MTP), & LoRA Adapters"),
+                                                    .child("Linked Assets"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(app_theme.muted_foreground)
+                                                    .child(linked_summary),
                                             ),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(app_theme.muted_foreground)
-                                            .child("None active"),
                                     ),
                             )
-                            .when(self.overview_linked_open, |container| {
-                                container.child(
-                                    v_flex()
-                                        .w_full()
-                                        .p(px(12.))
-                                        .gap(px(10.))
-                                        .border_t_1()
-                                        .border_color(border_subtle())
-                                        .child(
-                                            h_flex()
-                                                .w_full()
-                                                .gap(px(8.))
-                                                .items_center()
-                                                .child(
-                                                    div()
-                                                        .w(px(170.))
-                                                        .text_xs()
-                                                        .text_color(app_theme.muted_foreground)
-                                                        .child("Vision (--mmproj)"),
-                                                )
-                                                .child(div().flex_1().child(crate::ui::clean_input(&self.mmproj_input, window, cx)))
-                                                .child(
-                                                    crate::ui::btn("browse-mmproj")
-                                                        .label("Link...")
-                                                        .icon(LucideIcon::FolderInput)
-                                                        .on_click(cx.listener(|this, _, window, cx| {
-                                                            let target = this.mmproj_input.clone();
-                                                            this.link_file_dialog("Select Vision Projector (mmproj)", target, window, cx);
-                                                        })),
-                                                ),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .w_full()
-                                                .gap(px(8.))
-                                                .items_center()
-                                                .child(
-                                                    div()
-                                                        .w(px(170.))
-                                                        .text_xs()
-                                                        .text_color(app_theme.muted_foreground)
-                                                        .child("Drafter (--model-draft)"),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .child(crate::ui::clean_input(&self.draft_model_input, window, cx)),
-                                                )
-                                                .child(
-                                                    crate::ui::btn("browse-draft")
-                                                        .label("Link...")
-                                                        .icon(LucideIcon::FolderInput)
-                                                        .on_click(cx.listener(|this, _, window, cx| {
-                                                            let target = this.draft_model_input.clone();
-                                                            this.link_file_dialog("Select Drafter GGUF", target, window, cx);
-                                                        })),
-                                                ),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .w_full()
-                                                .justify_between()
-                                                .items_center()
-                                                .pt(px(6.))
-                                                .border_t_1()
-                                                .border_color(border_subtle())
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(app_theme.muted_foreground)
-                                                        .child("LoRA Adapters (--lora): None attached"),
-                                                )
-                                                .child(
-                                                    crate::ui::btn("add-lora-overview")
-                                                        .small()
-                                                        .label("Add LoRA")
-                                                        .icon(LucideIcon::Plus),
-                                                ),
-                                        ),
-                                )
-                            }),
+                            .child(
+                                crate::ui::btn("dash-linked-edit")
+                                    .small()
+                                    .label("Edit in Configuration")
+                                    .icon(LucideIcon::Wrench)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_tab = Tab::Configuration;
+                                        cx.notify();
+                                    })),
+                            ),
                     ),
             )
             // llama.cpp WebUI Launcher Card

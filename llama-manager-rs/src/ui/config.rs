@@ -350,6 +350,153 @@ impl LlamaManagerApp {
                         cx,
                     ),
                 )
+                // Linked Assets: per-model projector, draft model, and LoRA adapters
+                .child(
+                    v_flex()
+                        .w_full()
+                        .min_w_0()
+                        .gap(px(8.))
+                        .p(px(12.))
+                        .rounded(px(8.))
+                        .bg(bg_input())
+                        .border_1()
+                        .border_color(border_subtle())
+                        .child(section_title(
+                            "LINKED ASSETS (--MMPROJ, -MD, --LORA)",
+                            theme.muted_foreground,
+                        ))
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .gap(px(8.))
+                                .items_center()
+                                .child(
+                                    div()
+                                        .w(px(170.))
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("Vision Projector (--mmproj)"),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(crate::ui::clean_input(&self.mmproj_input, window, cx)),
+                                )
+                                .child(
+                                    crate::ui::btn("cfg-browse-mmproj")
+                                        .small()
+                                        .label("Link...")
+                                        .icon(LucideIcon::FolderInput)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            let target = this.mmproj_input.clone();
+                                            this.link_file_dialog(
+                                                "Select Vision Projector (mmproj)",
+                                                target,
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                )
+                                .child(
+                                    crate::ui::btn("cfg-clear-mmproj")
+                                        .small()
+                                        .label("Clear")
+                                        .icon(LucideIcon::X)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.mmproj_input.update(cx, |inp, cx| {
+                                                inp.set_value("", window, cx);
+                                            });
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(
+                                    "Auto-detected from the model's folder. Clear, then Save Configuration to keep it empty for this model.",
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .gap(px(8.))
+                                .items_center()
+                                .child(
+                                    div()
+                                        .w(px(170.))
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("Draft Model (-md)"),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(crate::ui::clean_input(&self.draft_model_input, window, cx)),
+                                )
+                                .child(
+                                    crate::ui::btn("cfg-browse-draft")
+                                        .small()
+                                        .label("Link...")
+                                        .icon(LucideIcon::FolderInput)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            let target = this.draft_model_input.clone();
+                                            this.link_file_dialog(
+                                                "Select Draft Model (GGUF)",
+                                                target,
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                )
+                                .child(
+                                    crate::ui::btn("cfg-clear-draft")
+                                        .small()
+                                        .label("Clear")
+                                        .icon(LucideIcon::X)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.draft_model_input.update(cx, |inp, cx| {
+                                                inp.set_value("", window, cx);
+                                            });
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .justify_between()
+                                .items_center()
+                                .pt(px(6.))
+                                .border_t_1()
+                                .border_color(border_subtle())
+                                .child(
+                                    v_flex()
+                                        .gap(px(2.))
+                                        .child(section_title(
+                                            "LORA ADAPTERS (--LORA)",
+                                            theme.muted_foreground,
+                                        ))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.muted_foreground)
+                                                .child(
+                                                    "Attach fine-tuned LoRA adapters in GGUF format (0.00 - 2.00x).",
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    crate::ui::btn("add-lora-cfg")
+                                        .small()
+                                        .label("Add LoRA Adapter...")
+                                        .icon(LucideIcon::Plus),
+                                ),
+                        ),
+                )
                 // Collapsible Advanced Parameters Accordion (ALL 6 SECTIONS)
                 .child(
                     v_flex()
@@ -539,33 +686,6 @@ impl LlamaManagerApp {
                                                 ),
                                             ),
                                     )
-                                    // 6. LoRA Adapters
-                                    .child(
-                                        h_flex()
-                                            .w_full()
-                                            .justify_between()
-                                            .items_center()
-                                            .pt(px(8.))
-                                            .border_t_1()
-                                            .border_color(border_subtle())
-                                            .child(
-                                                v_flex()
-                                                    .gap(px(2.))
-                                                    .child(section_title("LORA ADAPTERS (--LORA)", theme.muted_foreground))
-                                                    .child(
-                                                        div()
-                                                            .text_xs()
-                                                            .text_color(theme.muted_foreground)
-                                                            .child("Attach fine-tuned LoRA adapters in GGUF format (0.00 - 2.00x)."),
-                                                    ),
-                                            )
-                                            .child(
-                                                crate::ui::btn("add-lora-cfg")
-                                                    .small()
-                                                    .label("Add LoRA Adapter...")
-                                                    .icon(LucideIcon::Plus),
-                                            ),
-                                    ),
                             )
                         }),
                 )

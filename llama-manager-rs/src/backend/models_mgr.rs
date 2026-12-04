@@ -90,6 +90,15 @@ pub fn save_registered_paths(app_data_dir: &Path, paths: &[String]) {
     }
 }
 
+/// Vision projectors (`*mmproj*.gguf`) cannot run as a main model, so they are
+/// excluded from the selectable model list. The GGUF parser still finds them in
+/// the model's folder for auto-detect.
+pub fn is_projector_file(path: &Path) -> bool {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_lowercase().contains("mmproj"))
+        .unwrap_or(false)
+}
+
 pub fn list_local_models(models_dir: &Path, app_data_dir: &Path) -> Vec<ModelInfo> {
     let mut models = Vec::new();
     let mut seen = HashSet::new();
@@ -101,6 +110,9 @@ pub fn list_local_models(models_dir: &Path, app_data_dir: &Path) -> Vec<ModelInf
     for ext_path_str in load_registered_paths(app_data_dir) {
         let ext_path = PathBuf::from(&ext_path_str);
         if !ext_path.exists() {
+            continue;
+        }
+        if is_projector_file(&ext_path) {
             continue;
         }
         let canon = fs::canonicalize(&ext_path).unwrap_or_else(|_| ext_path.clone());
@@ -156,6 +168,9 @@ fn walk_models_dir(
             continue;
         }
         if !file_name.to_lowercase().ends_with(".gguf") {
+            continue;
+        }
+        if is_projector_file(&path) {
             continue;
         }
         let Ok(meta) = fs::metadata(&path) else {
@@ -393,4 +408,52 @@ pub fn download_model_with_progress(
         status: format!("Completed {clean_name}"),
     });
     Ok(dest_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn projector_files_are_not_listed_as_models() {
+        let root = temp_root("list-models");
+        let models = root.join("models");
+        fs::create_dir_all(&models).unwrap();
+        write_gguf(&models.join("Index-Translate-9B.Q4_K_M.gguf"));
+        write_gguf(&models.join("Index-Translate-9B.mmproj-f16.gguf"));
+        write_gguf(&models.join("MODEL.MMPROJ.gguf"));
+
+        let listed = list_local_models(&models, &root);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "Index-Translate-9B.Q4_K_M.gguf");
+        assert!(is_projector_file(Path::new(
+            "x/Index-Translate-9B.mmproj-f16.gguf"
+        )));
+        assert!(is_projector_file(Path::new("x/MODEL.MMPROJ.gguf")));
+        assert!(!is_projector_file(Path::new(
+            "x/Index-Translate-9B.Q4_K_M.gguf"
+        )));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn write_gguf(path: &Path) {
+        fs::write(path, vec![0u8; 1024 * 1024 + 1]).unwrap();
+    }
+
+    fn temp_root(label: &str) -> PathBuf {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "llama-manager-{label}-{}-{nanos}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
 }

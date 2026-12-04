@@ -64,7 +64,6 @@ pub struct LlamaManagerApp {
     pub enable_embedding: bool,
     pub enable_metrics: bool,
     pub enable_jinja: bool,
-    pub overview_linked_open: bool,
     pub config_adv_open: bool,
 
     // Data collections
@@ -207,7 +206,6 @@ impl LlamaManagerApp {
             enable_embedding: false,
             enable_metrics: false,
             enable_jinja: true,
-            overview_linked_open: false,
             config_adv_open: false,
 
             local_models,

@@ -118,6 +118,7 @@
 | H-11 | High | TODO | P1 | — | S | ตั้ง temp 0 → greedy จริง |
 | H-12 | High | TODO | P1 | — | M | ชื่อซ้ำคนละ dir → config แยก + migrate ของเก่า |
 | H-13 | High | TODO | P1 | — | S | `0.0.0.0` → warning + ยืนยัน; API key ทำงาน |
+| H-14 | High | DOING | P1 | — | S | ไฟล์ mmproj เลือกเป็น main model ไม่ได้; ลิงก์ผ่าน Vision Projector เท่านั้น |
 
 > **ID ที่ถูกตัดออก (ไม่นำกลับมาใช้):** `H-08`, `M-05`, `M-16`, `M-17`
 > เพราะหน้า Playground และ backend chat ถูกลบตาม CR-03
@@ -528,6 +529,42 @@ refresh releases หลายครั้ง → subscription เก่าไม
 
 ---
 
+#### H-14 — ไฟล์ mmproj ถูกเลือกเป็น main model ได้
+
+**อาการ**
+เลือก `*.mmproj*.gguf` เป็นโมเดลหลักแล้ว Start → server ออกทันที:
+`CLIP cannot be used as main model, use it with --mmproj instead`
+
+**ตำแหน่ง**
+- `src/backend/models_mgr.rs` — `list_local_models()`, `walk_models_dir()`
+- `src/backend_actions.rs` — `start_server()`
+- `src/ui/overview.rs` / `src/ui/config.rs` — ตำแหน่ง input ของ linked assets
+
+**สาเหตุ**
+model list ไม่กรองไฟล์ projector ออก จึงเลือกเป็น `-m` ได้
+
+**แนวทางแก้**
+1. กรอง `mmproj` (case-insensitive) ออกจาก model list ทั้ง scan และ registered external
+2. คง `gguf_parser` ที่สแกนโฟลเดอร์ข้างโมเดลไว้ เพื่อ auto-detect projector
+3. Guard ใน `start_server()`: ถ้า path เป็น projector → toast error ไม่ spawn
+4. ย้าย Vision Projector / Draft Model / LoRA Adapters ไปหน้า Configuration
+   (per-model launch args ที่ต้อง Save) — Overview เหลือ summary + `Edit in Configuration`
+5. อย่าเรียก "Drafter (MTP)" — field นี้คือ draft model (`-md`); MTP เป็น `--spec-type` แยก
+
+**Acceptance criteria**
+- model list ไม่มีไฟล์ mmproj
+- เลือกโมเดลปกติ + Vision ที่ auto-detect → start สำเร็จและ args มี `--mmproj`
+- ล้าง Vision แล้ว Save → เลือกโมเดลเดิมใหม่ยังว่าง
+- start ด้วย path ที่เป็น mmproj (เช่น จาก config เก่า) → toast error ไม่ spawn
+
+> **สถานะ 2026-12-04 — DOING (รอ user verify):** กรอง mmproj ใน `list_local_models()` +
+> `start_server()` guard; ย้าย Vision/Draft/LoRA ไป Config section "LINKED ASSETS" พร้อมปุ่ม Clear
+> และ hint เรื่อง Save; Overview เหลือ summary + `Edit in Configuration`; เพิ่ม unit test
+> `projector_files_are_not_listed_as_models`
+> **ยังไม่ verified บน GUI**
+
+---
+
 ### 2.3 ตาราง M/L
 
 | ID | Severity | Priority | depends | effort | ตำแหน่ง | ปัญหา | แนวทาง |
@@ -605,7 +642,7 @@ refresh releases หลายครั้ง → subscription เก่าไม
 | `SetModelsDir` | ✅ | `backend/settings.rs` | — | |
 | `FetchHFRepo` | ⚠️ | `models_mgr::fetch_hf_repo_ggufs` | P1 | ไม่ใส่ `?blobs=true` → M-14 |
 | `DownloadModel` (progress/resume/cancel) | ⚠️ | `models_mgr::download_model_with_progress` | P0 | ไม่ตรวจ integrity → H-03 |
-| `AutoDetectMMProj` | ⚠️ | `gguf_parser::extract_model_parameters` | P1 | Rust หา mmproj ในโฟลเดอร์เดียวกับโมเดล |
+| `AutoDetectMMProj` | ⚠️ | `gguf_parser::extract_model_parameters` | P1 | Rust หา mmproj ในโฟลเดอร์เดียวกับโมเดล; projector ถูกกรองออกจาก model list (H-14) |
 | `OpenFolderInExplorer` | ⚠️ | `ui/settings.rs` | P2 | Windows only → M-09 |
 | `SelectFolderDialog` / `SelectFileDialog` | ✅ | `rfd` | — | |
 | **`SaveSnippetDialog`** | ❌ | — | P2 | FP-SaveSnippet |
@@ -628,7 +665,7 @@ refresh releases หลายครั้ง → subscription เก่าไม
 | Speculative decoding (draft model) | ✅ | `server_mgr::build_server_args` | — | |
 | Vision projector (`--mmproj`) | ✅ | `server_mgr::build_server_args` | — | |
 | **LoRA config** (`--lora`) | ✅ | `server_mgr::build_server_args` | — | |
-| **LoRA UI** (เพิ่ม/ลบ adapter + scale) | ❌ | `ui/config.rs` ปุ่มไม่มี handler | P1 | FP-LoRA-UI / M-04 |
+| **LoRA UI** (เพิ่ม/ลบ adapter + scale) | ❌ | `ui/config.rs` Linked Assets | P1 | FP-LoRA-UI / M-04 (ย้ายจาก Overview แล้ว, H-14) |
 | **Runtime LoRA hot-swap** (`/lora-adapters`) | ❌ | — | P2 | FP-LoRA-Hotswap |
 | Parallel / rope / cache / threads | ✅ | `server_mgr::build_server_args` | — | |
 | Sampling ค่า 0 (greedy) | ⚠️ | `server_mgr::build_server_args` | P1 | ค่า 0 ถูก omit → H-11 |

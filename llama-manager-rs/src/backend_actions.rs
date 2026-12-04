@@ -581,6 +581,14 @@ impl LlamaManagerApp {
 
     pub fn start_server(&mut self, cx: &mut Context<Self>) {
         let cfg = self.collect_server_config(cx);
+        if models_mgr::is_projector_file(Path::new(&cfg.model_path)) {
+            let msg = "Selected file is a vision projector (mmproj), not a main model. Choose a .gguf model and put the projector in Configuration → Vision (--mmproj).";
+            self.status_message = msg.into();
+            self.push_log(format!("[error] {msg}"));
+            self.push_toast(ToastKind::Error, "Invalid Model", msg.to_string(), cx);
+            cx.notify();
+            return;
+        }
         if !cfg.model_path.is_empty() {
             let _ = server_mgr::save_model_config(
                 &self.app_data_dir,

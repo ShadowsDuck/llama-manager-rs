@@ -70,6 +70,7 @@ Warnings เดิม (ไม่เกี่ยวกับงานใหม่
 | `reasoning_off_disables_thinking` | `backend/server_mgr.rs` | `reasoningEffort = "off"` → `--reasoning off` (CR-04) |
 | `matches_cuda_versions_and_rejects_specialized_cpu` | `backend/release_mgr.rs` | การให้คะแนน/กรอง asset |
 | `backend_selection_overrides_stale_active_version` | `backend/release_mgr.rs` | `active_backend` ชนะ `active_version` ที่ค้าง + fallback variant ใหม่สุด (C-04) |
+| `projector_files_are_not_listed_as_models` | `backend/models_mgr.rs` | mmproj ถูกกรองออกจาก model list (H-14) |
 | `parses_synthetic_gguf_v3_header` | `backend/gguf_parser.rs` | parse GGUF header |
 | `terminating_the_job_kills_the_assigned_child` | `backend/job_object.rs` | Job Object terminate ฆ่า child จริง (C-01) |
 | `dropping_the_job_kills_the_child` | `backend/job_object.rs` | `KILL_ON_JOB_CLOSE` ฆ่า child เมื่อปิด handle (C-01) |
@@ -171,6 +172,7 @@ tests/settings_persist.rs
 | Uninstall All backends (toast + refresh) | ☑ | ☐ | ☐ |
 | Uninstall ตอน `.exe` ถูก process อื่นล็อก → error จริง + path | ☑ | ☐ | ☐ |
 | สลับ CUDA/Vulkan/CPU (C-04) | ☑ | ☐ | — |
+| Vision/Draft/LoRA อยู่หน้า Config + Overview summary (H-14) | ☐ | ☐ | ☐ |
 | ดาวน์โหลดโมเดล + resume | ☐ | ☐ | ☐ |
 | Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |
 | ปุ่ม `Open WebUI` (server รัน / ไม่รัน) | ☐ | ☐ | ☐ |
