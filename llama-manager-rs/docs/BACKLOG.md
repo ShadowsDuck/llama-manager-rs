@@ -104,7 +104,7 @@
 | C-01 | Critical | DONE | P0 | — | L | server ภายนอกไม่ถูกฆ่า; ปิดแอปไม่มี orphan; เปิดแอปซ้อนถูกปฏิเสธ |
 | C-02 | Critical | DONE | P0 | C-01 | S | uninstall ขณะรัน → stop ก่อน; ลบไม่ได้ต้องแสดง error จริง |
 | C-03 | Critical | TODO | P0 | L-02 | M | ติดตั้ง `.tar.gz` ได้; `.zip` ยังได้ |
-| C-04 | Critical | DOING | P0 | — | M | เลือก Vulkan/CPU แล้วใช้ binary จริง |
+| C-04 | Critical | DONE | P0 | — | M | เลือก Vulkan/CPU แล้วใช้ binary จริง |
 | C-05 | Critical | TODO | P0 | — | M | เปลี่ยน data dir แล้วยังอยู่หลัง restart |
 | H-01 | High | TODO | P0 | — | M | start ได้กับ ≥2 version; flag ไม่รองรับถูก skip + warning |
 | H-02 | High | TODO | P0 | — | S | `extra_args` ที่มี quote แตกถูกต้อง |
@@ -251,12 +251,15 @@ implementation แตกไฟล์เฉพาะ zip
 - เลือก Vulkan → start server ใช้ binary ของ Vulkan จริง (ตรวจ log/version)
 - สลับไป CPU → ใช้ binary CPU จริง
 
-> **สถานะ 2026-12-04 — DOING (รอ user verify):** `resolve_active_bin_dir()` ให้ `active_backend`
+> **สถานะ 2026-12-04 — DONE (Windows):** `resolve_active_bin_dir()` ให้ `active_backend`
 > ชนะ `active_version` ที่ค้าง และ fallback ไป backend variant ใหม่สุดที่ติดตั้ง; ปุ่ม Use Backend
 > ใน Settings เรียก `activate_backend_variant()` เขียนทั้ง `active_version` (id ใหม่สุดของ variant)
-> และ `active_backend` ลง settings แล้ว refresh; เพิ่ม unit test
-> `backend_selection_overrides_stale_active_version`
-> **ยังไม่ verified บน GUI:** ต้องกด Use Backend จริงแล้วตรวจว่า process ใช้ `.exe` ของ variant นั้น
+> และ `active_backend` ลง settings แล้ว refresh; unit test
+> `backend_selection_overrides_stale_active_version` ผ่าน
+> **Manual verified บน Windows (2026-12-04, user กดเอง):** Use Backend → Vulkan → Start
+> → process ชี้ `backends\b12974-vulkan\llama-server.exe`; สลับไป CPU → Start
+> → process ชี้ `backends\b12974-cpu\llama-server.exe`; ปิด/เปิดแอปใหม่ `settings.json`
+> ยังเป็น `activeBackend: cpu`, `activeVersion: b12974-cpu` · Linux/macOS ยังไม่ทดสอบ
 
 ---
 
@@ -579,7 +582,7 @@ refresh releases หลายครั้ง → subscription เก่าไม
 | `CheckReleases` — ดึง release จาก GitHub | ✅ | `release_mgr::fetch_github_releases` | — | |
 | `DownloadBackend(tag, variant)` | ✅ | `release_mgr::download_and_install_release` | — | รองรับแค่ `.zip` → C-03 |
 | `GetInstalledBackends` | ✅ | `backend_actions::refresh_versions_and_backends` | — | |
-| `SetActiveBackend` / `SwitchBackend` | ⚠️ | `release_mgr::resolve_active_bin_dir` | P0 | สลับแล้วไม่มีผล → C-04 (แก้ resolver + Use Backend แล้ว, รอ GUI verify) |
+| `SetActiveBackend` / `SwitchBackend` | ✅ | `release_mgr::resolve_active_bin_dir` | — | `active_backend` ชนะ stale version + Use Backend persist (C-04) |
 | `GetInstalledVersions` | ✅ | `release_mgr::get_installed_versions` | — | |
 | `ActivateVersion(id)` | ⚠️ | `AppSettings.active_version` | P1 | มี field แต่ไม่มีฟังก์ชัน activate ชัดเจน (FP-ActivateVersion) |
 | `UninstallBackend(variant)` | ✅ | `backend_actions::uninstall_backend_version` | — | stop ก่อนลบ + toast error จริง (C-02) |
