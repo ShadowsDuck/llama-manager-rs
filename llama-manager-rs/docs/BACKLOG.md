@@ -118,7 +118,7 @@
 | H-11 | High | TODO | P1 | — | S | ตั้ง temp 0 → greedy จริง |
 | H-12 | High | TODO | P1 | — | M | ชื่อซ้ำคนละ dir → config แยก + migrate ของเก่า |
 | H-13 | High | TODO | P1 | — | S | `0.0.0.0` → warning + ยืนยัน; API key ทำงาน |
-| H-14 | High | DOING | P1 | — | S | ไฟล์ mmproj เลือกเป็น main model ไม่ได้; ลิงก์ผ่าน Vision Projector เท่านั้น |
+| H-14 | High | DONE | P1 | — | S | ไฟล์ mmproj เลือกเป็น main model ไม่ได้; ลิงก์ผ่าน Vision Projector เท่านั้น |
 
 > **ID ที่ถูกตัดออก (ไม่นำกลับมาใช้):** `H-08`, `M-05`, `M-16`, `M-17`
 > เพราะหน้า Playground และ backend chat ถูกลบตาม CR-03
@@ -557,11 +557,14 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 - ล้าง Vision แล้ว Save → เลือกโมเดลเดิมใหม่ยังว่าง
 - start ด้วย path ที่เป็น mmproj (เช่น จาก config เก่า) → toast error ไม่ spawn
 
-> **สถานะ 2026-12-04 — DOING (รอ user verify):** กรอง mmproj ใน `list_local_models()` +
+> **สถานะ 2026-12-04 — DONE (Windows, reported by user):** กรอง mmproj ใน `list_local_models()` +
 > `start_server()` guard; ย้าย Vision/Draft/LoRA ไป Config section "LINKED ASSETS" พร้อมปุ่ม Clear
-> และ hint เรื่อง Save; Overview เหลือ summary + `Edit in Configuration`; เพิ่ม unit test
-> `projector_files_are_not_listed_as_models`
-> **ยังไม่ verified บน GUI**
+> และ hint เรื่อง Save; Overview เหลือ summary + `Edit in Configuration`; unit test
+> `projector_files_are_not_listed_as_models` ผ่าน
+> **Manual verified (2026-12-04, reported by user):** model list ไม่มี mmproj, Linked Assets
+> อยู่หน้า Configuration, Clear Vision + Save แล้วเลือกโมเดลเดิมใหม่ค่ายังว่าง, Overview summary
+> และปุ่ม Edit in Configuration ใช้งานได้, Start ใส่ `--mmproj` ตามค่า Vision
+> · Linux/macOS ยังไม่ทดสอบ
 
 ---
 
