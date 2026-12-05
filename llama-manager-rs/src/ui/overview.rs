@@ -181,18 +181,16 @@ impl LlamaManagerApp {
             if mmproj_linked { "linked" } else { "none" },
             if draft_linked { "linked" } else { "none" },
         );
-
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap(px(16.))
-            .child(if !self.backend_installed {
+        let status_banner = if !self.backend_installed {
+            Some(
                 Alert::warning(
                     "missing-backend",
                     "No llama.cpp runtime binary detected. Go to Releases to install CUDA or CPU builds.",
                 )
-                .into_any_element()
-            } else if self.server_running {
+                .into_any_element(),
+            )
+        } else if self.server_running {
+            Some(
                 Alert::success(
                     "server-online",
                     format!(
@@ -205,21 +203,17 @@ impl LlamaManagerApp {
                             .unwrap_or("None")
                     ),
                 )
-                .into_any_element()
-            } else {
-                let ver_label = self
-                    .installed_versions
-                    .iter()
-                    .find(|v| v.active)
-                    .or_else(|| self.installed_versions.first())
-                    .map(|v| format!("{} {}", v.version, v.variant.to_uppercase()))
-                    .unwrap_or_else(|| self.app_settings.active_backend.to_uppercase());
-                Alert::info(
-                    "server-ready",
-                    format!("Runtime ready ({ver_label}). Select a model below and click Start."),
-                )
-                .into_any_element()
-            })
+                .into_any_element(),
+            )
+        } else {
+            None
+        };
+
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(16.))
+            .when_some(status_banner, |this, banner| this.child(banner))
             // 4 Metric Boxes (4 in a row on wide screens, 2x2 grid on narrow screens)
             .child(if is_compact {
                 v_flex()
