@@ -410,8 +410,10 @@ impl LlamaManagerApp {
     ) -> impl IntoElement {
         let active = self.active_tab == tab;
         let theme = cx.theme();
-        let active_bg: gpui_kit::Hsla = gpui_kit::rgb(0x18181C).into();
-        let white: gpui_kit::Hsla = gpui_kit::rgb(0xFAFAFA).into();
+        let accent = sky_accent();
+        let active_bg = accent.opacity(0.16);
+        let hover_bg: gpui_kit::Hsla = theme.list_hover;
+        let foreground = theme.foreground;
         let muted = theme.muted_foreground;
 
         let item = h_flex()
@@ -430,22 +432,26 @@ impl LlamaManagerApp {
             })
             .border_1()
             .border_color(if active {
-                border_subtle()
+                accent.opacity(0.4)
             } else {
-                border_subtle().opacity(0.0)
+                accent.opacity(0.0)
             })
-            .text_color(if active { white } else { muted })
+            .text_color(if active { foreground } else { muted })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.active_tab = tab;
                 cx.notify();
             }))
-            .child(Icon::new(icon).xsmall())
+            .child(
+                Icon::new(icon)
+                    .xsmall()
+                    .text_color(if active { accent } else { muted }),
+            )
             .child(div().text_xs().font_medium().child(tab.title()));
 
         if active {
             item
         } else {
-            item.hover(move |s| s.bg(active_bg.opacity(0.65)).text_color(white))
+            item.hover(move |s| s.bg(hover_bg).text_color(foreground))
         }
     }
 }
@@ -490,7 +496,7 @@ impl Render for LlamaManagerApp {
                     )
                     .bg(bg_app())
                     .text_color(theme.foreground)
-            // Left Sidebar (#0E0E11)
+            // Left Sidebar (#272727)
             .child(
                 v_flex()
                     .w(px(232.))
@@ -592,7 +598,7 @@ impl Render for LlamaManagerApp {
                             .child(hw_row("VRAM", self.hw_info.vram.clone(), theme.muted_foreground)),
                     ),
             )
-            // Main Content Column (#09090B)
+            // Main Content Column (#181818)
             .child(
                 v_flex()
                     .flex_1()

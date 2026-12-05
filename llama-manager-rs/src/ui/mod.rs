@@ -124,13 +124,10 @@ pub fn metric_box(
 }
 
 pub fn accent_badge(label: impl Into<SharedString>) -> Tag {
-    Tag::custom(
-        rgb(0x27272A).into(),
-        rgb(0xFAFAFA).into(),
-        rgb(0x3F3F46).into(),
-    )
-    .small()
-    .child(label.into())
+    let accent = theme::sky_accent();
+    Tag::custom(accent.opacity(0.14), accent, accent.opacity(0.4))
+        .small()
+        .child(label.into())
 }
 
 pub fn success_badge(label: impl Into<SharedString>) -> Tag {
@@ -142,8 +139,8 @@ pub fn success_badge(label: impl Into<SharedString>) -> Tag {
 
 pub fn neutral_badge(label: impl Into<SharedString>) -> Tag {
     Tag::custom(
-        rgb(0x27272A).into(),
-        rgb(0xD4D4D8).into(),
+        rgb(0x333333).into(),
+        rgb(0xE4E4E4).into(),
         rgb(0x3F3F46).into(),
     )
     .small()
@@ -168,10 +165,10 @@ pub fn status_pill(running: bool, host_port: Option<&str>) -> Div {
         )
     } else {
         (
-            rgb(0x18181B).into(),
-            rgb(0x27272A).into(),
-            rgb(0x71717A).into(),
-            rgb(0xA1A1AA).into(),
+            rgb(0x202020).into(),
+            rgb(0x3A3A3A).into(),
+            rgb(0x8A8A8A).into(),
+            rgb(0xA3A3A3).into(),
             "Stopped".into(),
         )
     };
@@ -215,13 +212,13 @@ fn focused_field_frame(focused: bool) -> Div {
         .bg(theme::bg_input())
         .border_1()
         .border_color(if focused {
-            rgb(0x71717A).into()
+            theme::sky_accent()
         } else {
             theme::border_input()
         })
         .when(focused, |el| {
             el.shadow(vec![BoxShadow {
-                color: rgb(0x71717A).opacity(0.28).into(),
+                color: theme::sky_accent().opacity(0.28),
                 offset: point(px(0.), px(0.)),
                 blur_radius: px(0.),
                 spread_radius: px(1.5),
@@ -272,12 +269,12 @@ pub fn clean_switch(
         window,
         cx,
     );
-    let checked_bg: gpui_kit::Background = rgb(0xFAFAFA).into();
+    let checked_bg: gpui_kit::Background = theme::sky_accent().into();
     let unchecked_bg: gpui_kit::Background = cx.theme().tokens.switch.into();
     let thumb_bg = if checked {
-        rgb(0x09090B)
+        rgb(0x101010)
     } else {
-        rgb(0x71717A)
+        rgb(0x8A8A8A)
     };
 
     BaseSwitch::new(id.clone())
