@@ -18,7 +18,7 @@ pub fn bg_input() -> Hsla {
 }
 
 pub fn sky_accent() -> Hsla {
-    rgb(0x17B88B).into()
+    rgb(0xFAFAFA).into()
 }
 
 pub fn border_subtle() -> Hsla {
@@ -54,8 +54,8 @@ pub fn apply_llama_dark_theme(cx: &mut App) {
         theme.colors.input = input_border;
         theme.colors.primary = accent;
         theme.colors.primary_foreground = dark_fg;
-        theme.colors.primary_hover = rgb(0x2FC79C).into();
-        theme.colors.primary_active = rgb(0x12A37B).into();
+        theme.colors.primary_hover = rgb(0xE4E4E7).into();
+        theme.colors.primary_active = rgb(0xD4D4D8).into();
         theme.colors.accent = rgb(0x303030).into();
         theme.colors.accent_foreground = text_high;
         theme.tokens.accent = Hsla::from(rgb(0x333333)).into();
