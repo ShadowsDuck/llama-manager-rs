@@ -56,6 +56,7 @@ pub struct LlamaManagerApp {
     pub selected_instance: Option<u64>,
     pub next_instance_id: u64,
     pub show_launcher: bool,
+    pub stats_open: bool,
     pub launcher_gpu: Option<usize>,
     pub gpu_devices: Vec<backend::instance::GpuDevice>,
     pub gpu_devices_loading: bool,
@@ -213,6 +214,7 @@ impl LlamaManagerApp {
             selected_instance: None,
             next_instance_id: 1,
             show_launcher: true,
+            stats_open: false,
             launcher_gpu: None,
             gpu_devices: Vec::new(),
             gpu_devices_loading: true,
@@ -493,6 +495,7 @@ impl LlamaManagerApp {
             .text_color(if active { foreground } else { muted })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.active_tab = tab;
+                this.stats_open = false;
                 cx.notify();
             }))
             .child(

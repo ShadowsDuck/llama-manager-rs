@@ -1,12 +1,13 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Disableable as _, Sizable as _, button::ButtonVariants as _, chart::LineChart,
-    h_flex, popover::Popover, v_flex,
+    ActiveTheme, Disableable as _, Sizable as _, ThemeStyled as _, button::ButtonVariants as _,
+    chart::LineChart, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    AnyElement, App, Bounds, Context, Element, GlobalElementId, InspectorElementId,
+    InteractiveElement as _, IntoElement, LayoutId, ParentElement as _, Pixels, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 
@@ -575,7 +576,7 @@ impl LlamaManagerApp {
             .child(memory)
     }
 
-    fn render_chart(&mut self, _cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn render_chart(&mut self, cx: &mut Context<Self>) -> gpui_kit::Div {
         let selected = if self.show_launcher {
             None
         } else {
@@ -665,13 +666,36 @@ impl LlamaManagerApp {
         }
         let chart_body: gpui_kit::AnyElement = chart_body.into_any_element();
 
-        let popover = Popover::new("overview-stats-popover")
-            .anchor(Anchor::TopRight)
-            .trigger(crate::ui::btn("overview-stats-btn").small().label("Stats"))
-            .content(move |_, _, cx| {
-                let muted = theme::text_muted();
-                let secondary = theme::text_secondary();
-                let mut column = v_flex().w(px(300.)).gap(px(2.)).child(
+        let stats_open = self.stats_open;
+        let stats_button = crate::ui::btn("overview-stats-btn")
+            .small()
+            .label("Stats")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                // An outside click already closed the panel before this click
+                // fires; only toggle when the state matches the rendered one.
+                if this.stats_open == stats_open {
+                    this.stats_open = !stats_open;
+                }
+                cx.notify();
+            }));
+
+        let stats_panel = stats_open.then(|| {
+            let muted = theme::text_muted();
+            let secondary = theme::text_secondary();
+            let mut column = v_flex()
+                .id("overview-stats-panel")
+                .absolute()
+                .top(px(48.))
+                .right(px(20.))
+                .w(px(300.))
+                .gap(px(2.))
+                .p(px(12.))
+                .popover_style(cx)
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.stats_open = false;
+                    cx.notify();
+                }))
+                .child(
                     h_flex()
                         .w_full()
                         .justify_between()
@@ -679,55 +703,54 @@ impl LlamaManagerApp {
                         .child(div().text_sm().font_medium().child("Statistics"))
                         .child(div().text_xs().text_color(muted).child(stats_name.clone())),
                 );
-                for (section, label, value) in &stats {
-                    if *section {
-                        column = column.child(
-                            div()
-                                .pt(px(10.))
-                                .pb(px(2.))
-                                .text_xs()
-                                .text_color(muted)
-                                .child(label.clone()),
-                        );
-                    } else {
-                        column = column.child(
-                            h_flex()
-                                .w_full()
-                                .h(px(26.))
-                                .justify_between()
-                                .items_center()
-                                .text_xs()
-                                .text_color(secondary)
-                                .child(label.clone())
-                                .child(
-                                    div()
-                                        .font_family("Consolas")
-                                        .text_color(if value.is_some() {
-                                            cx.theme().foreground
-                                        } else {
-                                            muted
-                                        })
-                                        .child(value.clone().unwrap_or_else(|| "N/A".into())),
-                                ),
-                        );
-                    }
-                }
-                column
-                    .child(
+            for (section, label, value) in &stats {
+                if *section {
+                    column = column.child(
                         div()
                             .pt(px(10.))
+                            .pb(px(2.))
                             .text_xs()
                             .text_color(muted)
-                            .child("Read from llama-server /metrics"),
-                    )
-                    .into_any_element()
-            });
+                            .child(label.clone()),
+                    );
+                } else {
+                    column = column.child(
+                        h_flex()
+                            .w_full()
+                            .h(px(26.))
+                            .justify_between()
+                            .items_center()
+                            .text_xs()
+                            .text_color(secondary)
+                            .child(label.clone())
+                            .child(
+                                div()
+                                    .font_family("Consolas")
+                                    .text_color(if value.is_some() {
+                                        cx.theme().foreground
+                                    } else {
+                                        muted
+                                    })
+                                    .child(value.clone().unwrap_or_else(|| "N/A".into())),
+                            ),
+                    );
+                }
+            }
+            column.child(
+                div()
+                    .pt(px(10.))
+                    .text_xs()
+                    .text_color(muted)
+                    .child("Read from llama-server /metrics"),
+            )
+        });
 
-        v_flex()
+        let mut card = v_flex()
             .flex_1()
             .min_w(px(420.))
             .p(px(20.))
             .gap(px(4.))
+            .relative()
             .rounded(px(12.))
             .bg(theme::bg_card())
             .border_1()
@@ -766,7 +789,7 @@ impl LlamaManagerApp {
                                         None => "N/A".to_string(),
                                     }),
                             )
-                            .child(popover),
+                            .child(stats_button),
                     ),
             )
             .child(
@@ -809,7 +832,12 @@ impl LlamaManagerApp {
                     .text_color(theme::text_muted())
                     .child("2 min ago")
                     .child("now"),
-            )
+            );
+
+        if let Some(panel) = stats_panel {
+            card = card.child(clipped_deferred(panel));
+        }
+        card
     }
 
     fn render_memory_card(
@@ -1387,6 +1415,79 @@ fn legend_row(
                 .child(label.to_string()),
         )
         .child(div().font_family("Consolas").text_color(muted).child(value))
+}
+
+/// Paints its child on top of the surrounding tree like [`gpui_kit::deferred`],
+/// but keeps the content mask of the element's ancestors. A popover built this
+/// way stays clipped by the scroll container it belongs to instead of escaping
+/// to a window-level layer.
+struct ClippedDeferred {
+    child: Option<AnyElement>,
+}
+
+fn clipped_deferred(child: impl IntoElement) -> ClippedDeferred {
+    ClippedDeferred {
+        child: Some(child.into_any_element()),
+    }
+}
+
+impl Element for ClippedDeferred {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui_kit::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let layout_id = self.child.as_mut().unwrap().request_layout(window, cx);
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        _cx: &mut App,
+    ) {
+        let child = self.child.take().unwrap();
+        let element_offset = window.element_offset();
+        let content_mask = window.content_mask();
+        window.defer_draw(child, element_offset, 0, Some(content_mask));
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
+}
+
+impl IntoElement for ClippedDeferred {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
 }
 
 type StatRow = (bool, String, Option<String>);
