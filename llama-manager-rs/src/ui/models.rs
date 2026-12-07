@@ -154,7 +154,7 @@ impl LlamaManagerApp {
                                                     .danger()
                                                     .icon(LucideIcon::Trash)
                                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                                        if this.server_running {
+                                                        if !this.instances.is_empty() {
                                                             this.push_toast(
                                                                 crate::models::ToastKind::Warning,
                                                                 "Server Running",

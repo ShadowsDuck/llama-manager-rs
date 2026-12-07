@@ -660,8 +660,14 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | `GetModelConfig` / `SaveModelConfig` | ⚠️ | `server_mgr::model_config_path` | P1 | key ชนเมื่อชื่อไฟล์ซ้ำ → H-12 |
 | `DetectModelParameters` (GGUF) | ✅ | `gguf_parser::extract_model_parameters` | — | |
 | `AutoDetectAndApplyModelConfig` | ✅ | `backend_actions::auto_detect_active_gguf` | — | |
-| `StartServer` / `StopServer` / `GetServerStatus` | ✅ | `server_mgr::ServerRuntime` | — | C-01/L-05 แก้แล้ว (Job Object + graceful/force stop) |
-| `GetRecentLogs` | ⚠️ | `backend_actions::sync_runtime_state` | P1 | log แอปหาย → H-05 |
+| `StartServer` / `StopServer` / `GetServerStatus` | ⚠️ | `backend_actions::start_instance` / `stop_instance` / `stop_all_instances` | P1 | multi-instance แล้ว; unit test ผ่าน แต่รอผู้ใช้ตรวจ GUI |
+| **Overview v10 multi-instance** (tabs, launcher/detail, Stop per instance, Stop all) | ⚠️ | `ui/overview.rs`, `backend/instance.rs` | P1 | รอผู้ใช้ตรวจ GUI |
+| **GPU selection** (`--device` / `--main-gpu`) | ⚠️ | `instance::list_devices`, `backend_actions::start_instance` | P1 | เครื่องนี้มี GPU เดียว → multi-GPU ยังไม่ทดสอบ |
+| **VRAM estimate + guard** | ⚠️ | `log_parse::estimate_memory` | P1 | เตือนอย่างเดียว ไม่บล็อก Start; รอตรวจค่าเทียบของจริง |
+| **Stats popover + live metrics** (`/metrics`, `/slots`, `/props`) | ⚠️ | `runtime_metrics::sample`, `ui/overview.rs` | P1 | ต้องมี `--metrics`; รอผู้ใช้ตรวจ GUI |
+| **Send test request** | ⚠️ | `runtime_metrics::test_request` | P1 | ยิง `/v1/chat/completions` จริง; รอผู้ใช้ตรวจ GUI |
+| **Per-instance console logs** | ⚠️ | `ui/logs.rs` | P1 | ตาม instance ที่เลือก; รอผู้ใช้ตรวจ GUI |
+| `GetRecentLogs` | ⚠️ | `ServerRuntime::logs`, `ui/logs.rs` | P1 | per-instance แล้ว; log แอปหาย → H-05 |
 | **Router Mode** (`--models-path`) | ✅ | `server_mgr::build_server_args` | — | |
 | Reasoning format (`--reasoning-format`) | ✅ | `server_mgr::build_server_args` | — | |
 | Reasoning effort (`--reasoning-effort`) | ✅ | `server_mgr::build_server_args` | — | ต้องตรวจ flag กับ version จริง → H-01 |

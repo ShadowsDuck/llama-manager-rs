@@ -12,13 +12,12 @@ use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window};
 
 use crate::LlamaManagerApp;
 use crate::backend::{
-    gguf_parser, hardware, models_mgr, release_mgr,
+    gguf_parser, hardware, instance, log_parse, models_mgr, release_mgr, runtime_metrics,
     server_mgr::{self, ServerConfig},
     settings,
 };
 use crate::models::{
-    BackendOption, ExecMode, HfModelFile, InstalledVersion, LocalModel, ReleaseEntry,
-    ToastKind,
+    BackendOption, ExecMode, HfModelFile, InstalledVersion, LocalModel, ReleaseEntry, ToastKind,
 };
 
 /// Compares two paths, tolerating separators/case and missing directories
@@ -45,14 +44,491 @@ impl LlamaManagerApp {
         self.local_models.first().map(|m| m.path.clone())
     }
 
-    pub fn sync_runtime_state(&mut self) {
-        self.server_running = self.server_runtime.poll_alive();
-        if let Ok(logs) = self.server_runtime.logs.lock() {
-            self.console_logs = logs
-                .iter()
-                .map(|l| SharedString::from(l.clone()))
-                .collect();
+    pub fn instance(&self, id: u64) -> Option<&instance::ServerInstance> {
+        self.instances.iter().find(|i| i.id == id)
+    }
+
+    pub fn instance_mut(&mut self, id: u64) -> Option<&mut instance::ServerInstance> {
+        self.instances.iter_mut().find(|i| i.id == id)
+    }
+
+    pub fn selected(&self) -> Option<&instance::ServerInstance> {
+        self.selected_instance.and_then(|id| self.instance(id))
+    }
+
+    pub fn selected_mut(&mut self) -> Option<&mut instance::ServerInstance> {
+        self.selected_instance
+            .and_then(move |id| self.instance_mut(id))
+    }
+
+    pub fn used_ports(&self) -> Vec<u16> {
+        self.instances.iter().map(|i| i.port).collect()
+    }
+
+    pub fn launcher_profile(&self, cx: &App) -> instance::Profile {
+        instance::Profile::from_label(
+            self.profile_select
+                .read(cx)
+                .selected_value()
+                .map(|s| s.as_str())
+                .unwrap_or("Default"),
+        )
+    }
+
+    /// Chooses the GPU for a new instance. `None` means the backend default
+    /// (single-GPU machines never pass `--device`).
+    pub fn pick_gpu(&self) -> Option<usize> {
+        if self.gpu_devices.len() <= 1 {
+            return None;
         }
+        if let Some(index) = self.launcher_gpu {
+            return Some(index.min(self.gpu_devices.len() - 1));
+        }
+        self.gpu_devices
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, device)| device.free_bytes)
+            .map(|(index, _)| index)
+    }
+
+    pub fn gpu_index_from_label(&self, label: &str) -> Option<usize> {
+        if label.trim().eq_ignore_ascii_case("auto") {
+            return None;
+        }
+        self.gpu_devices
+            .iter()
+            .position(|device| label.contains(&device.name))
+    }
+
+    pub fn free_vram_for(&self, gpu: Option<usize>) -> Option<u64> {
+        let list_free = match gpu {
+            Some(index) => self.gpu_devices.get(index).map(|d| d.free_bytes),
+            None => self.gpu_devices.first().map(|d| d.free_bytes),
+        };
+        if self.gpu_devices.len() <= 1
+            && let Some(device) = self.gpu_devices.first()
+            && let Ok(live) = self.hw_live.lock()
+            && let Some(used) = live.vram_used
+        {
+            return Some(device.total_bytes.saturating_sub(used));
+        }
+        list_free.or(self.hw_info.vram_bytes)
+    }
+
+    /// Pre-start preview used by the launcher chips and the GPU memory card.
+    pub fn launcher_plan(&self, cx: &App) -> instance::LauncherPlan {
+        let profile = self.launcher_profile(cx);
+        let mut cfg = self.collect_server_config(cx);
+        cfg.context_size = profile.context() as i32;
+        cfg.cache_type_k = profile.cache_type().to_string();
+        cfg.cache_type_v = profile.cache_type().to_string();
+        let gpu = self.pick_gpu();
+        let estimate = log_parse::estimate_memory(
+            self.launcher_model_size,
+            self.launcher_model_params.as_ref(),
+            &cfg,
+        );
+        let free = self.free_vram_for(gpu);
+        let fits = match (estimate.total, free) {
+            (Some(total), Some(free)) => Some(total <= free),
+            _ => None,
+        };
+        instance::LauncherPlan {
+            profile,
+            gpu,
+            port: instance::next_port_candidate(cfg.port, &self.used_ports()),
+            estimate,
+            free,
+            fits,
+        }
+    }
+
+    /// Pushes the current llama-server PIDs to the hardware sampler so PDH can
+    /// attribute dedicated VRAM to this app only.
+    fn sync_instance_pids(&self) {
+        let pids: Vec<u32> = self
+            .instances
+            .iter()
+            .filter_map(|i| i.runtime.pid())
+            .collect();
+        if let Ok(mut slot) = self.llama_pids.lock() {
+            *slot = pids;
+        }
+    }
+
+    /// UI-thread tick: refreshes logs, parsed memory, health phase, metrics and
+    /// chart history for every instance.
+    pub fn sync_instances(&mut self) {
+        let mut pids = Vec::new();
+        for inst in &mut self.instances {
+            let alive = inst.runtime.poll_alive();
+            if let Some(pid) = inst.runtime.pid() {
+                inst.gpu_pid = pid;
+                pids.push(pid);
+            }
+            let lines: Option<Vec<String>> = inst
+                .runtime
+                .logs
+                .lock()
+                .ok()
+                .map(|logs| logs.iter().cloned().collect());
+            if let Some(lines) = lines {
+                inst.log_memory = log_parse::parse_logs(&lines);
+                inst.refresh_memory();
+            }
+            if let Ok(live) = inst.live.lock() {
+                if live.seq != inst.sample_seq {
+                    inst.sample_seq = live.seq;
+                    inst.metrics = live.snapshot.clone();
+                    let value = inst.metrics.predicted_tps.unwrap_or(0.0);
+                    inst.history.push_back(value);
+                    if inst.history.len() > 60 {
+                        inst.history.pop_front();
+                    }
+                }
+                let elapsed = inst.uptime().as_secs();
+                let next = match live.health {
+                    runtime_metrics::HealthState::Ready => crate::models::RuntimePhase::Ready,
+                    runtime_metrics::HealthState::Loading => crate::models::RuntimePhase::Loading,
+                    runtime_metrics::HealthState::Unreachable if elapsed < 12 => {
+                        crate::models::RuntimePhase::Starting
+                    }
+                    runtime_metrics::HealthState::Unreachable if alive => {
+                        crate::models::RuntimePhase::Loading
+                    }
+                    runtime_metrics::HealthState::Unreachable => crate::models::RuntimePhase::Error,
+                };
+                if next != inst.state {
+                    inst.state = next;
+                }
+                if inst.state == crate::models::RuntimePhase::Ready && !inst.ready_logged {
+                    inst.ready_logged = true;
+                    inst.runtime.append_log(format!(
+                        "[llama-manager] {} is ready on port {}",
+                        inst.short_name, inst.port
+                    ));
+                }
+            }
+            if !alive
+                && matches!(
+                    inst.state,
+                    crate::models::RuntimePhase::Starting
+                        | crate::models::RuntimePhase::Loading
+                        | crate::models::RuntimePhase::Ready
+                )
+            {
+                inst.state = crate::models::RuntimePhase::Error;
+            }
+        }
+        if let Ok(mut slot) = self.llama_pids.lock() {
+            *slot = pids;
+        }
+    }
+
+    pub fn spawn_ui_poller(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1000))
+                    .await;
+                let _ = this.update(cx, |app, cx| {
+                    app.sync_instances();
+                    if !app.instances.is_empty() {
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn spawn_instance_poller(
+        &self,
+        host: String,
+        port: u16,
+        runtime: Arc<server_mgr::ServerRuntime>,
+        live: Arc<Mutex<instance::InstanceLive>>,
+    ) {
+        std::thread::spawn(move || {
+            let mut tick = 0u32;
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                if !runtime.poll_alive() {
+                    break;
+                }
+                let health = runtime_metrics::fetch_health(&host, port);
+                if health == runtime_metrics::HealthState::Ready && tick.is_multiple_of(4) {
+                    let snapshot = runtime_metrics::sample(&host, port);
+                    if let Ok(mut slot) = live.lock() {
+                        slot.snapshot = snapshot;
+                        slot.seq = slot.seq.wrapping_add(1);
+                    }
+                }
+                if let Ok(mut slot) = live.lock() {
+                    slot.health = health;
+                }
+                tick = tick.wrapping_add(1);
+                if tick > 172_800 {
+                    break;
+                }
+            }
+        });
+    }
+
+    pub fn load_gpu_devices_async(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let bin_dir = release_mgr::resolve_active_bin_dir(
+            &self.app_data_dir,
+            &self.app_settings.active_version,
+            &self.app_settings.active_backend,
+        );
+        self.gpu_devices_loading = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let devices = cx
+                .background_executor()
+                .spawn(async move { instance::list_devices(&bin_dir) })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                app.apply_gpu_devices(devices, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn apply_gpu_devices(
+        &mut self,
+        devices: Vec<instance::GpuDevice>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.gpu_devices = devices;
+        self.gpu_devices_loading = false;
+        if self.gpu_devices.len() <= 1 {
+            self.launcher_gpu = None;
+        }
+        let mut labels: Vec<SharedString> = vec!["Auto".into()];
+        for (index, device) in self.gpu_devices.iter().enumerate() {
+            labels.push(format!("GPU {index} · {}", device.name).into());
+        }
+        self.gpu_select.update(cx, |select, cx| {
+            select.set_items(SearchableVec::new(labels), window, cx);
+            select.set_selected_index(Some(IndexPath::default()), window, cx);
+        });
+        self.push_log(format!(
+            "[gpu] Detected {} device(s){}",
+            self.gpu_devices.len(),
+            self.gpu_devices
+                .first()
+                .map(|d| format!(" · {}", d.name))
+                .unwrap_or_default()
+        ));
+        cx.notify();
+    }
+
+    pub fn start_instance(&mut self, cx: &mut Context<Self>) {
+        let profile = self.launcher_profile(cx);
+        let mut cfg = self.collect_server_config(cx);
+        if models_mgr::is_projector_file(Path::new(&cfg.model_path)) {
+            let msg = "Selected file is a vision projector (mmproj), not a main model. Choose a .gguf model and put the projector in Configuration → Vision (--mmproj).";
+            self.status_message = msg.into();
+            self.push_log(format!("[error] {msg}"));
+            self.push_toast(ToastKind::Error, "Invalid Model", msg.to_string(), cx);
+            cx.notify();
+            return;
+        }
+        if cfg.model_path.is_empty() {
+            self.push_toast(
+                ToastKind::Warning,
+                "No Model Selected",
+                "Choose a model before starting a server.",
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        let _ = server_mgr::save_model_config(
+            &self.app_data_dir,
+            Path::new(&cfg.model_path),
+            &cfg,
+        );
+
+        cfg.context_size = profile.context() as i32;
+        cfg.cache_type_k = profile.cache_type().to_string();
+        cfg.cache_type_v = profile.cache_type().to_string();
+        let gpu = self.pick_gpu();
+        if let Some((index, device)) = gpu.and_then(|index| {
+            self.gpu_devices
+                .get(index)
+                .map(|device| (index, device))
+        }) {
+            cfg.device = device.id.clone();
+            cfg.main_gpu = index as i32;
+        }
+        cfg.port = instance::reserve_port(&cfg.host, cfg.port, &self.used_ports());
+
+        let model_size = self.launcher_model_size;
+        let params = self.launcher_model_params.clone();
+        let plan = log_parse::estimate_memory(model_size, params.as_ref(), &cfg);
+        if let (Some(total), Some(free)) = (plan.total, self.free_vram_for(gpu))
+            && total > free
+        {
+            self.push_toast(
+                ToastKind::Warning,
+                "VRAM Estimate Exceeds Free Memory",
+                format!(
+                    "Needs about {} but only {} free. The server will still start.",
+                    log_parse::format_bytes(total),
+                    log_parse::format_bytes(free)
+                ),
+                cx,
+            );
+        }
+
+        let bin_dir = release_mgr::resolve_active_bin_dir(
+            &self.app_data_dir,
+            &self.app_settings.active_version,
+            &self.app_settings.active_backend,
+        );
+        let runtime = Arc::new(server_mgr::ServerRuntime::new());
+        match runtime.start(&bin_dir, &cfg) {
+            Ok(()) => {
+                let id = self.next_instance_id;
+                self.next_instance_id += 1;
+                let pid = runtime.pid().unwrap_or(0);
+                let live = Arc::new(Mutex::new(instance::InstanceLive::default()));
+                let server = instance::ServerInstance::new(instance::InstanceLaunch {
+                    id,
+                    config: cfg.clone(),
+                    profile,
+                    gpu,
+                    params,
+                    size: model_size,
+                    plan,
+                    runtime: runtime.clone(),
+                    gpu_pid: pid,
+                    live: live.clone(),
+                });
+                self.push_log(format!(
+                    "[runtime] Started {} on {}:{}",
+                    server.short_name, cfg.host, cfg.port
+                ));
+                self.instances.push(server);
+                self.selected_instance = Some(id);
+                self.show_launcher = false;
+                self.status_message =
+                    format!("{} running on port {}", cfg.model_path, cfg.port).into();
+                self.spawn_instance_poller(cfg.host.clone(), cfg.port, runtime, live);
+                self.sync_instance_pids();
+                self.push_toast(
+                    ToastKind::Success,
+                    "Server Starting",
+                    format!("Loading model on port {}.", cfg.port),
+                    cx,
+                );
+            }
+            Err(e) => {
+                self.status_message = e.clone().into();
+                self.push_log(format!("[error] {e}"));
+                self.push_toast(ToastKind::Error, "Start Server Failed", e, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn stop_instance(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(pos) = self.instances.iter().position(|i| i.id == id) else {
+            return;
+        };
+        let server = self.instances.remove(pos);
+        server.runtime.stop();
+        self.push_log(format!(
+            "[runtime] Stopped {} (port {})",
+            server.short_name, server.port
+        ));
+        if self.selected_instance == Some(id) {
+            self.selected_instance = self.instances.last().map(|i| i.id);
+        }
+        if self.instances.is_empty() {
+            self.selected_instance = None;
+            self.show_launcher = true;
+        }
+        self.sync_instance_pids();
+        self.push_toast(
+            ToastKind::Info,
+            "Server Stopped",
+            format!("{} stopped.", server.short_name),
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub fn stop_all_instances(&mut self, cx: &mut Context<Self>) {
+        let count = self.instances.len();
+        for server in self.instances.drain(..) {
+            server.runtime.stop();
+        }
+        self.selected_instance = None;
+        self.show_launcher = true;
+        self.sync_instance_pids();
+        if count > 0 {
+            self.push_log(format!("[runtime] Stopped {count} server(s)"));
+            self.push_toast(
+                ToastKind::Info,
+                "All Servers Stopped",
+                format!("Stopped {count} server(s)."),
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
+    pub fn send_test_request(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(server) = self.instance(id) else {
+            return;
+        };
+        let host = server.host.clone();
+        let port = server.port;
+        if let Some(server) = self.instance_mut(id) {
+            server.test_pending = true;
+            server
+                .runtime
+                .append_log("[llama-manager] Sending test request".into());
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { runtime_metrics::test_request(&host, port) })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                if let Some(server) = app.instance_mut(id) {
+                    server.test_pending = false;
+                    match &result {
+                        Ok(text) => server
+                            .runtime
+                            .append_log(format!("[llama-manager] Test response: {text}")),
+                        Err(error) => server
+                            .runtime
+                            .append_log(format!("[error] Test request failed: {error}")),
+                    }
+                }
+                match result {
+                    Ok(text) => app.push_toast(
+                        ToastKind::Success,
+                        "Test Request OK",
+                        format!("Model replied: {text}"),
+                        cx,
+                    ),
+                    Err(error) => app.push_toast(
+                        ToastKind::Error,
+                        "Test Request Failed",
+                        error,
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn refresh_models_from_disk(&mut self, _cx: &mut Context<Self>) {
@@ -280,7 +756,8 @@ impl LlamaManagerApp {
             .parse()
             .unwrap_or(0);
         cfg.embedding = self.enable_embedding;
-        cfg.metrics = self.enable_metrics;
+        // Overview always needs the Prometheus endpoint for live tok/s.
+        cfg.metrics = true;
 
         cfg.main_gpu = self.main_gpu_input.read(cx).value().trim().parse().unwrap_or(0);
         cfg.split_mode = self
@@ -356,7 +833,7 @@ impl LlamaManagerApp {
         self.no_mmap = cfg.no_mmap;
         self.cont_batching = cfg.cont_batching;
         self.enable_embedding = cfg.embedding;
-        self.enable_metrics = cfg.metrics;
+        self.enable_metrics = true;
         self.enable_jinja = cfg.enable_jinja;
 
         self.host_input
@@ -495,6 +972,9 @@ impl LlamaManagerApp {
         if cfg.threads <= 0 {
             cfg.threads = self.hw_info.cores.max(1) as i32;
         }
+        self.launcher_model_size = std::fs::metadata(&model_path).ok().map(|m| m.len());
+        self.launcher_model_params =
+            gguf_parser::extract_model_parameters(Path::new(&model_path)).ok();
         self.apply_server_config_to_ui(&cfg, window, cx);
         self.push_log(format!(
             "[config] Loaded profile for {}",
@@ -579,84 +1059,17 @@ impl LlamaManagerApp {
         .detach();
     }
 
-    pub fn start_server(&mut self, cx: &mut Context<Self>) {
-        let cfg = self.collect_server_config(cx);
-        if models_mgr::is_projector_file(Path::new(&cfg.model_path)) {
-            let msg = "Selected file is a vision projector (mmproj), not a main model. Choose a .gguf model and put the projector in Configuration → Vision (--mmproj).";
-            self.status_message = msg.into();
-            self.push_log(format!("[error] {msg}"));
-            self.push_toast(ToastKind::Error, "Invalid Model", msg.to_string(), cx);
-            cx.notify();
-            return;
-        }
-        if !cfg.model_path.is_empty() {
-            let _ = server_mgr::save_model_config(
-                &self.app_data_dir,
-                Path::new(&cfg.model_path),
-                &cfg,
-            );
-        }
-        let bin_dir = release_mgr::resolve_active_bin_dir(
-            &self.app_data_dir,
-            &self.app_settings.active_version,
-            &self.app_settings.active_backend,
-        );
-        match self.server_runtime.start(&bin_dir, &cfg) {
-            Ok(()) => {
-                self.server_running = true;
-                self.status_message =
-                    format!("Server running on {}:{}", cfg.host, cfg.port).into();
-                let model_name = Path::new(&cfg.model_path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("model");
-                self.push_toast(
-                    ToastKind::Success,
-                    "Server Running",
-                    format!("llama-server started with model {model_name}"),
-                    cx,
-                );
-                self.spawn_log_poller(cx);
-            }
-            Err(e) => {
-                self.server_running = false;
-                self.status_message = e.clone().into();
-                self.server_runtime.append_log(format!("[error] {e}"));
-                self.push_toast(ToastKind::Error, "Start Server Failed", e, cx);
-            }
-        }
-        self.sync_runtime_state();
-        cx.notify();
-    }
-
-    pub fn stop_server(&mut self, cx: &mut Context<Self>) {
-        let was_running = self.server_running;
-        self.server_runtime.stop();
-        self.server_running = false;
-        self.server_runtime
-            .append_log("[llama-manager] Server stopped.".into());
-        self.status_message = "Server stopped".into();
-        if was_running {
-            self.push_toast(
-                ToastKind::Info,
-                "Server Stopped",
-                "llama-server process stopped.",
-                cx,
-            );
-        }
-        self.sync_runtime_state();
-        cx.notify();
-    }
-
     /// True when the given installed backend directory is the one the running
     /// server was launched from.
     fn is_backend_in_use(&self, target_dir: &Path) -> bool {
-        // Prefer the directory the live child was actually launched from; it is
-        // authoritative even if `active_version` was already cleared.
-        if let Some(bin_dir) = self.server_runtime.running_bin_dir() {
+        if let Some(bin_dir) = self
+            .instances
+            .iter()
+            .find_map(|i| i.runtime.running_bin_dir())
+        {
             return same_dir(&bin_dir, target_dir);
         }
-        if self.server_running {
+        if !self.instances.is_empty() {
             let resolved = release_mgr::resolve_active_bin_dir(
                 &self.app_data_dir,
                 &self.app_settings.active_version,
@@ -693,7 +1106,7 @@ impl LlamaManagerApp {
             self.push_log(format!(
                 "[release] Stopping server before uninstalling {id}"
             ));
-            self.stop_server(cx);
+            self.stop_all_instances(cx);
         }
 
         match release_mgr::uninstall_version(&self.app_data_dir, id) {
@@ -732,8 +1145,8 @@ impl LlamaManagerApp {
     /// Stops the server (if running), then removes every installed backend and
     /// reports which ones could not be deleted.
     pub fn uninstall_all_backends(&mut self, cx: &mut Context<Self>) {
-        if self.server_running {
-            self.stop_server(cx);
+        if !self.instances.is_empty() {
+            self.stop_all_instances(cx);
         }
         let ids: Vec<String> = self
             .installed_versions
@@ -771,33 +1184,6 @@ impl LlamaManagerApp {
             );
         }
         cx.notify();
-    }
-
-    pub fn restart_server(&mut self, cx: &mut Context<Self>) {
-        self.stop_server(cx);
-        self.start_server(cx);
-    }
-
-    fn spawn_log_poller(&self, cx: &mut Context<Self>) {
-        let runtime = self.server_runtime.clone();
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(300))
-                    .await;
-                let alive = runtime.poll_alive();
-                let mut keep_going = alive;
-                let _ = this.update(cx, |app, cx| {
-                    app.sync_runtime_state();
-                    keep_going = app.server_running;
-                    cx.notify();
-                });
-                if !keep_going {
-                    break;
-                }
-            }
-        })
-        .detach();
     }
 
     pub fn auto_detect_active_gguf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1334,8 +1720,8 @@ impl LlamaManagerApp {
         .detach();
     }
 
-    pub fn open_webui(&mut self, cx: &mut Context<Self>) {
-        if !self.server_running {
+    pub fn open_webui(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(server) = self.instance(id) else {
             self.push_toast(
                 ToastKind::Warning,
                 "Server Not Running",
@@ -1343,16 +1729,10 @@ impl LlamaManagerApp {
                 cx,
             );
             return;
-        }
-
-        let host = self.host_input.read(cx).value().to_string();
-        let connect_host = if host.trim().is_empty() || host == "0.0.0.0" {
-            "127.0.0.1"
-        } else {
-            host.as_str()
         };
-        let port: u16 = self.port_input.read(cx).value().trim().parse().unwrap_or(8080);
-        let url = format!("http://{connect_host}:{port}");
+        let host = instance::connect_host(&server.host).to_string();
+        let port = server.port;
+        let url = format!("http://{host}:{port}");
 
         match open_url_in_browser(&url) {
             Ok(()) => {

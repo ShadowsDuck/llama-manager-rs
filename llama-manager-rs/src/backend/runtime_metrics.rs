@@ -1,0 +1,247 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use serde_json::Value;
+
+#[derive(Clone, Debug, Default)]
+pub struct RuntimeSnapshot {
+    pub predicted_tps: Option<f32>,
+    pub prompt_tps: Option<f32>,
+    pub avg_tps: Option<f32>,
+    pub avg_prompt_tps: Option<f32>,
+    pub prompt_tokens_total: Option<f64>,
+    pub predicted_tokens_total: Option<f64>,
+    pub prompt_seconds_total: Option<f64>,
+    pub predicted_seconds_total: Option<f64>,
+    pub requests_processing: Option<u32>,
+    pub requests_deferred: Option<u32>,
+    pub busy_slots: Option<u32>,
+    pub total_slots: Option<u32>,
+    pub ctx_total: Option<u32>,
+    pub ctx_used: Option<u32>,
+    pub vision: Option<bool>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HealthState {
+    Loading,
+    Ready,
+    Unreachable,
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_millis(700))
+        .build()
+}
+
+pub fn connect_host(host: &str) -> &str {
+    let trimmed = host.trim();
+    if trimmed.is_empty() || trimmed == "0.0.0.0" || trimmed == "::" {
+        "127.0.0.1"
+    } else {
+        trimmed
+    }
+}
+
+pub fn base_url(host: &str, port: u16) -> String {
+    format!("http://{}:{port}", connect_host(host))
+}
+
+pub fn fetch_health(host: &str, port: u16) -> HealthState {
+    let url = format!("{}/health", base_url(host, port));
+    match agent().get(&url).call() {
+        Ok(resp) => {
+            let status = resp.status();
+            if status == 200 {
+                HealthState::Ready
+            } else if status == 503 {
+                HealthState::Loading
+            } else {
+                HealthState::Unreachable
+            }
+        }
+        Err(ureq::Error::Status(503, _)) => HealthState::Loading,
+        Err(ureq::Error::Status(_, _)) => HealthState::Unreachable,
+        Err(_) => HealthState::Unreachable,
+    }
+}
+
+pub fn sample(host: &str, port: u16) -> RuntimeSnapshot {
+    let mut snapshot = RuntimeSnapshot::default();
+    let agent = agent();
+
+    match get_text(&agent, &format!("{}/metrics", base_url(host, port))) {
+        Ok(text) => apply_metrics(&mut snapshot, &text),
+        Err(e) => snapshot.error = Some(e),
+    }
+
+    match get_json(&agent, &format!("{}/slots", base_url(host, port))) {
+        Ok(json) => apply_slots(&mut snapshot, &json),
+        Err(e) => {
+            if snapshot.error.is_none() {
+                snapshot.error = Some(e);
+            }
+        }
+    }
+
+    match get_json(&agent, &format!("{}/props", base_url(host, port))) {
+        Ok(json) => apply_props(&mut snapshot, &json),
+        Err(e) => {
+            if snapshot.error.is_none() {
+                snapshot.error = Some(e);
+            }
+        }
+    }
+
+    snapshot
+}
+
+fn get_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
+    match agent.get(url).call() {
+        Ok(resp) => resp.into_string().map_err(|e| format!("{url}: {e}")),
+        Err(ureq::Error::Status(code, _)) => Err(format!("{url}: HTTP {code}")),
+        Err(e) => Err(format!("{url}: {e}")),
+    }
+}
+
+fn get_json(agent: &ureq::Agent, url: &str) -> Result<Value, String> {
+    match agent.get(url).call() {
+        Ok(resp) => resp.into_json::<Value>().map_err(|e| format!("{url}: {e}")),
+        Err(ureq::Error::Status(code, _)) => Err(format!("{url}: HTTP {code}")),
+        Err(e) => Err(format!("{url}: {e}")),
+    }
+}
+
+pub fn parse_prometheus(text: &str) -> HashMap<String, f64> {
+    let mut out = HashMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((name, value)) = line.split_once(char::is_whitespace) else {
+            continue;
+        };
+        let Some(name) = name.strip_prefix("llamacpp:") else {
+            continue;
+        };
+        if let Ok(value) = value.trim().parse::<f64>() {
+            out.insert(name.to_string(), value);
+        }
+    }
+    out
+}
+
+fn apply_metrics(snapshot: &mut RuntimeSnapshot, text: &str) {
+    let metrics = parse_prometheus(text);
+    let get = |name: &str| metrics.get(name).copied();
+
+    snapshot.predicted_tps = get("predicted_tokens_seconds").map(|v| v as f32);
+    snapshot.prompt_tps = get("prompt_tokens_seconds").map(|v| v as f32);
+    snapshot.prompt_tokens_total = get("prompt_tokens_total");
+    snapshot.predicted_tokens_total = get("tokens_predicted_total");
+    snapshot.prompt_seconds_total = get("prompt_seconds_total");
+    snapshot.predicted_seconds_total = get("tokens_predicted_seconds_total");
+    snapshot.requests_processing = get("requests_processing").map(|v| v.max(0.0) as u32);
+    snapshot.requests_deferred = get("requests_deferred").map(|v| v.max(0.0) as u32);
+
+    let predicted_total = get("tokens_predicted_total");
+    let predicted_seconds = get("tokens_predicted_seconds_total");
+    if let (Some(total), Some(seconds)) = (predicted_total, predicted_seconds)
+        && seconds > 0.0
+    {
+        snapshot.avg_tps = Some((total / seconds) as f32);
+    }
+    let prompt_total = get("prompt_tokens_total");
+    let prompt_seconds = get("prompt_seconds_total");
+    if let (Some(total), Some(seconds)) = (prompt_total, prompt_seconds)
+        && seconds > 0.0
+    {
+        snapshot.avg_prompt_tps = Some((total / seconds) as f32);
+    }
+}
+
+fn apply_slots(snapshot: &mut RuntimeSnapshot, json: &Value) {
+    let Some(slots) = json.as_array() else {
+        return;
+    };
+    let mut busy = 0u32;
+    let mut used = 0u32;
+    for slot in slots {
+        if slot
+            .get("is_processing")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            busy += 1;
+        }
+        let prompt = slot
+            .get("n_prompt_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
+        let decoded = slot
+            .get("next_token")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+            .and_then(|item| item.get("n_decoded"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
+        used = used.saturating_add(prompt).saturating_add(decoded);
+    }
+    snapshot.busy_slots = Some(busy);
+    snapshot.ctx_used = Some(used);
+}
+
+fn apply_props(snapshot: &mut RuntimeSnapshot, json: &Value) {
+    if let Some(total) = json.get("total_slots").and_then(Value::as_u64) {
+        snapshot.total_slots = Some(total as u32);
+    }
+    if let Some(vision) = json
+        .get("modalities")
+        .and_then(|m| m.get("vision"))
+        .and_then(Value::as_bool)
+    {
+        snapshot.vision = Some(vision);
+    }
+    let n_ctx = json
+        .get("default_generation_settings")
+        .and_then(|s| s.get("n_ctx"))
+        .and_then(Value::as_u64)
+        .map(|v| v as u32);
+    if let Some(n_ctx) = n_ctx {
+        let slots = snapshot.total_slots.unwrap_or(1).max(1);
+        snapshot.ctx_total = Some(n_ctx.saturating_mul(slots));
+    }
+}
+
+/// Send a tiny OpenAI-compatible chat request so the user can verify that the
+/// instance really answers, not just that its HTTP port is open.
+pub fn test_request(host: &str, port: u16) -> Result<String, String> {
+    let url = format!("{}/v1/chat/completions", base_url(host, port));
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(60))
+        .build();
+    let body = serde_json::json!({
+        "model": "local",
+        "messages": [{"role": "user", "content": "Reply with exactly: OK"}],
+        "max_tokens": 8,
+        "temperature": 0
+    });
+    let response = match agent.post(&url).send_json(body) {
+        Ok(response) => response,
+        Err(ureq::Error::Status(code, _)) => return Err(format!("{url}: HTTP {code}")),
+        Err(error) => return Err(format!("{url}: {error}")),
+    };
+    let json: Value = response
+        .into_json()
+        .map_err(|error| format!("{url}: {error}"))?;
+    let text = json
+        .pointer("/choices/0/message/content")
+        .and_then(Value::as_str)
+        .unwrap_or("(empty response)")
+        .trim()
+        .to_string();
+    Ok(text)
+}

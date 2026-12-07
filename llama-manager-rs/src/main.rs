@@ -6,12 +6,15 @@ mod models;
 mod ui;
 
 use std::path::PathBuf;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{
+    Arc, Mutex,
+    atomic::AtomicBool,
+};
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, IndexPath, Sizable as _,
+    ActiveTheme, Disableable as _, Icon, IndexPath, Sizable as _,
     button::ButtonVariants as _,
     h_flex,
     input::InputState,
@@ -19,8 +22,7 @@ use gpui_kit::component::{
     select::{SearchableVec, SelectEvent, SelectState},
     slider::{SliderEvent, SliderState},
     v_flex,
-};
-use gpui_kit::{
+};use gpui_kit::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, div, px,
@@ -29,8 +31,8 @@ use gpui_kit::{
 
 use models::{
     BackendOption, CuratedModel, ExecMode, HfModelFile, InstalledVersion,
-    LocalModel, ReleaseEntry, Tab, ToastItem, ToastKind, default_backends, default_curated_models,
-    default_installed_versions, default_local_models, default_releases,
+    LocalModel, ReleaseEntry, Tab, ToastItem, ToastKind, default_backends,
+    default_curated_models, default_installed_versions, default_local_models, default_releases,
 };
 use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle, sky_accent};
 use ui::{btn, status_pill};
@@ -39,7 +41,6 @@ pub struct LlamaManagerApp {
     pub app_data_dir: PathBuf,
     pub hw_info: backend::hardware::HardwareInfo,
     pub app_settings: backend::settings::AppSettings,
-    pub server_runtime: Arc<backend::server_mgr::ServerRuntime>,
     pub download_cancel: Arc<AtomicBool>,
     pub active_download: Option<backend::models_mgr::DownloadProgress>,
     pub toasts: Vec<ToastItem>,
@@ -51,7 +52,17 @@ pub struct LlamaManagerApp {
 
     pub focus_handle: FocusHandle,
     pub active_tab: Tab,
-    pub server_running: bool,
+    pub instances: Vec<backend::instance::ServerInstance>,
+    pub selected_instance: Option<u64>,
+    pub next_instance_id: u64,
+    pub show_launcher: bool,
+    pub launcher_gpu: Option<usize>,
+    pub gpu_devices: Vec<backend::instance::GpuDevice>,
+    pub gpu_devices_loading: bool,
+    pub launcher_model_size: Option<u64>,
+    pub launcher_model_params: Option<backend::gguf_parser::DetectedModelParams>,
+    pub hw_live: Arc<Mutex<backend::hardware_monitor::HardwareLive>>,
+    pub llama_pids: Arc<Mutex<Vec<u32>>>,
     pub backend_installed: bool,
     pub exec_mode: ExecMode,
     pub gpu_layers: u32,
@@ -111,6 +122,7 @@ pub struct LlamaManagerApp {
 
     // Select states
     pub model_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub gpu_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub cache_k_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub cache_v_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub rope_scaling_select: Entity<SelectState<SearchableVec<SharedString>>>,
@@ -118,6 +130,7 @@ pub struct LlamaManagerApp {
     pub reasoning_format_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub reasoning_effort_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub default_model_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub profile_select: Entity<SelectState<SearchableVec<SharedString>>>,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -127,7 +140,8 @@ impl LlamaManagerApp {
         let app_data_dir = backend::settings::get_app_data_dir();
         let app_settings = backend::settings::load_settings(&app_data_dir);
         let hw_info = backend::hardware::fast_hardware_placeholder();
-        let server_runtime = Arc::new(backend::server_mgr::ServerRuntime::new());
+        let llama_pids = Arc::new(Mutex::new(Vec::new()));
+        let hw_live = backend::hardware_monitor::start(llama_pids.clone());
         let local_models = default_local_models();
         let model_names: Vec<SharedString> = vec!["No models installed".into()];
         let kv_options: Vec<SharedString> = vec![
@@ -144,6 +158,9 @@ impl LlamaManagerApp {
             "DeepSeek Legacy (<think>)".into(),
             "DeepSeek (reasoning_content)".into(),
         ];
+        let profile_options: Vec<SharedString> =
+            vec!["Default".into(), "Long context".into(), "Fast".into()];
+        let gpu_options: Vec<SharedString> = vec!["Auto".into()];
         let reasoning_efforts: Vec<SharedString> = vec![
             "Default".into(),
             "Off".into(),
@@ -181,7 +198,6 @@ impl LlamaManagerApp {
             app_data_dir: app_data_dir.clone(),
             hw_info: hw_info.clone(),
             app_settings: app_settings.clone(),
-            server_runtime,
             download_cancel: Arc::new(AtomicBool::new(false)),
             active_download: None,
             toasts: Vec::new(),
@@ -193,7 +209,17 @@ impl LlamaManagerApp {
 
             focus_handle: cx.focus_handle(),
             active_tab: Tab::Overview,
-            server_running: false,
+            instances: Vec::new(),
+            selected_instance: None,
+            next_instance_id: 1,
+            show_launcher: true,
+            launcher_gpu: None,
+            gpu_devices: Vec::new(),
+            gpu_devices_loading: true,
+            launcher_model_size: None,
+            launcher_model_params: None,
+            hw_live,
+            llama_pids,
             backend_installed: false,
             exec_mode: ExecMode::GpuOnly,
             gpu_layers: 99,
@@ -204,7 +230,7 @@ impl LlamaManagerApp {
             no_mmap: false,
             cont_batching: true,
             enable_embedding: false,
-            enable_metrics: false,
+            enable_metrics: true,
             enable_jinja: true,
             config_adv_open: false,
 
@@ -272,6 +298,14 @@ impl LlamaManagerApp {
                     cx,
                 )
             }),
+            gpu_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(gpu_options),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
             cache_k_select: cx.new(|cx| {
                 SelectState::new(
                     SearchableVec::new(kv_options.clone()),
@@ -328,6 +362,14 @@ impl LlamaManagerApp {
                     cx,
                 )
             }),
+            profile_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(profile_options),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
 
             _subscriptions: vec![sub_ngl, sub_threads],
         };
@@ -356,12 +398,24 @@ impl LlamaManagerApp {
         );
         app._subscriptions.push(sub_model);
         app._subscriptions.push(sub_default_model);
+        let sub_gpu = cx.subscribe(
+            &app.gpu_select,
+            |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
+                if let SelectEvent::Confirm(Some(label)) = event {
+                    this.launcher_gpu = this.gpu_index_from_label(label);
+                    cx.notify();
+                }
+            },
+        );
+        app._subscriptions.push(sub_gpu);
 
         app.refresh_models_from_disk(cx);
         app.sync_select_models(window, cx);
         app.refresh_versions_and_backends();
         app.load_active_model_config(window, cx);
         app.detect_hardware_async(cx);
+        app.load_gpu_devices_async(window, cx);
+        app.spawn_ui_poller(cx);
         app.fetch_releases_async(window, cx);
         app
     }
@@ -471,11 +525,21 @@ impl Render for LlamaManagerApp {
             Tab::Settings => self.render_settings(window, cx).into_any_element(),
         };
 
-        let running_endpoint = format!(
-            "{}:{}",
-            self.host_input.read(cx).value(),
-            self.port_input.read(cx).value()
-        );
+        let pill_label = if self.instances.is_empty() {
+            "No server running".to_string()
+        } else {
+            let loading = self
+                .instances
+                .iter()
+                .filter(|i| !i.is_ready())
+                .count();
+            if loading > 0 {
+                format!("{} running · {} loading", self.instances.len(), loading)
+            } else {
+                format!("{} running", self.instances.len())
+            }
+        };
+        let pill_active = !self.instances.is_empty();
         let active_dl = self.active_download.clone();
         let active_toasts = self.toasts.clone();
 
@@ -628,28 +692,19 @@ impl Render for LlamaManagerApp {
                                 h_flex()
                                     .gap(px(10.))
                                     .items_center()
-                                    .child(status_pill(self.server_running, Some(&running_endpoint)))
-                                    .child(if self.server_running {
-                                        btn("topbar-stop")
+                                    .child(status_pill(pill_label, pill_active))
+                                    .child(
+                                        btn("topbar-stop-all")
                                             .small()
                                             .px(px(12.))
                                             .danger()
                                             .icon(LucideIcon::Square)
-                                            .label("Stop Server")
+                                            .label("Stop all")
+                                            .disabled(!pill_active)
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.stop_server(cx);
-                                            }))
-                                    } else {
-                                        btn("topbar-start")
-                                            .small()
-                                            .px(px(12.))
-                                            .primary()
-                                            .icon(LucideIcon::Play)
-                                            .label("Start Server")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.start_server(cx);
-                                            }))
-                                    }),
+                                                this.stop_all_instances(cx);
+                                            })),
+                                    ),
                             ),
                     )
                     // View Body

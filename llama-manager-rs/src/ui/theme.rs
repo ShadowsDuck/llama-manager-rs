@@ -17,8 +17,50 @@ pub fn bg_input() -> Hsla {
     rgb(0x1F1F1F).into()
 }
 
+/// Kept for source compatibility with older call sites. It now returns the
+/// green accent from the Overview v10 design.
 pub fn sky_accent() -> Hsla {
-    rgb(0xFAFAFA).into()
+    rgb(0x17B88B).into()
+}
+
+pub fn accent() -> Hsla {
+    sky_accent()
+}
+
+pub fn on_accent() -> Hsla {
+    rgb(0x04130D).into()
+}
+
+pub fn accent_hover() -> Hsla {
+    rgb(0x1AC79A).into()
+}
+
+pub fn accent_active() -> Hsla {
+    rgb(0x13A67D).into()
+}
+
+pub fn raised() -> Hsla {
+    rgb(0x323232).into()
+}
+
+pub fn step() -> Hsla {
+    rgb(0x3F3F3F).into()
+}
+
+pub fn warning() -> Hsla {
+    rgb(0xE0A84E).into()
+}
+
+pub fn negative() -> Hsla {
+    rgb(0xE5484D).into()
+}
+
+pub fn text_secondary() -> Hsla {
+    rgb(0xB8B8B8).into()
+}
+
+pub fn text_muted() -> Hsla {
+    rgb(0x949494).into()
 }
 
 pub fn border_subtle() -> Hsla {
@@ -39,8 +81,8 @@ pub fn apply_llama_dark_theme(cx: &mut App) {
         let border = border_subtle();
         let input_border = border_input();
         let text_high: Hsla = rgb(0xFCFCFC).into();
-        let text_muted: Hsla = rgb(0xA3A3A3).into();
-        let dark_fg: Hsla = rgb(0x101010).into();
+        let text_muted: Hsla = rgb(0xB8B8B8).into();
+        let dark_fg: Hsla = on_accent();
 
         theme.colors.background = app_bg;
         theme.colors.foreground = text_high;
@@ -54,8 +96,8 @@ pub fn apply_llama_dark_theme(cx: &mut App) {
         theme.colors.input = input_border;
         theme.colors.primary = accent;
         theme.colors.primary_foreground = dark_fg;
-        theme.colors.primary_hover = rgb(0xE4E4E7).into();
-        theme.colors.primary_active = rgb(0xD4D4D8).into();
+        theme.colors.primary_hover = accent_hover();
+        theme.colors.primary_active = accent_active();
         theme.colors.accent = rgb(0x303030).into();
         theme.colors.accent_foreground = text_high;
         theme.tokens.accent = Hsla::from(rgb(0x333333)).into();

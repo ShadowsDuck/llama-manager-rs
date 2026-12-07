@@ -39,6 +39,37 @@ impl Tab {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum RuntimePhase {
+    #[default]
+    Stopped,
+    Starting,
+    Loading,
+    Ready,
+    Stopping,
+    Error,
+}
+
+impl RuntimePhase {
+    pub fn label(self) -> &'static str {
+        match self {
+            RuntimePhase::Stopped => "Stopped",
+            RuntimePhase::Starting => "Starting",
+            RuntimePhase::Loading => "Loading model",
+            RuntimePhase::Ready => "Ready",
+            RuntimePhase::Stopping => "Stopping",
+            RuntimePhase::Error => "Error",
+        }
+    }
+
+    pub fn is_busy(self) -> bool {
+        matches!(
+            self,
+            RuntimePhase::Starting | RuntimePhase::Loading | RuntimePhase::Ready
+        )
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ExecMode {
     GpuOnly,

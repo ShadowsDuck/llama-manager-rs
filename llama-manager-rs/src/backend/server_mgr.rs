@@ -64,6 +64,8 @@ pub struct ServerConfig {
     pub metrics: bool,
 
     pub main_gpu: i32,
+    #[serde(default)]
+    pub device: String,
     pub split_mode: String,
     pub rope_scaling: String,
     pub rope_scale: f64,
@@ -123,6 +125,7 @@ impl Default for ServerConfig {
             embedding: false,
             metrics: false,
             main_gpu: 0,
+            device: String::new(),
             split_mode: "none".into(),
             rope_scaling: "none".into(),
             rope_scale: 1.0,
@@ -196,6 +199,10 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
         args.extend(["-ngl".into(), ngl.to_string()]);
     } else {
         args.extend(["-ngl".into(), cfg.gpu_layers.max(0).to_string()]);
+    }
+
+    if !is_cpu_only && !cfg.device.trim().is_empty() {
+        args.extend(["--device".into(), cfg.device.clone()]);
     }
 
     if cfg.router_mode {
@@ -484,6 +491,9 @@ impl ServerRuntime {
 
     pub fn start(&self, bin_dir: &Path, cfg: &ServerConfig) -> Result<(), String> {
         self.stop();
+        if let Ok(mut logs) = self.logs.lock() {
+            logs.clear();
+        }
 
         let exe = bin_dir.join(server_exe_name());
         if !exe.exists() {
@@ -640,6 +650,22 @@ impl ServerRuntime {
         }
         self.running.store(alive, Ordering::SeqCst);
         alive
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        let mut guard = self.child.lock().ok()?;
+        let running = guard.as_mut()?;
+        match running.child.try_wait() {
+            Ok(None) => Some(running.pid),
+            _ => None,
+        }
+    }
+
+    pub fn started_at_elapsed(&self) -> Option<Duration> {
+        self.started_at
+            .lock()
+            .ok()
+            .and_then(|started| started.map(|instant| instant.elapsed()))
     }
 
     /// Returns the directory of the executable currently running, if any.

@@ -147,36 +147,32 @@ pub fn neutral_badge(label: impl Into<SharedString>) -> Tag {
     .child(label.into())
 }
 
-pub fn status_pill(running: bool, host_port: Option<&str>) -> Div {
-    let (bg, border, dot, text_col, label): (
+pub fn status_pill(label: impl Into<SharedString>, active: bool) -> Div {
+    let (bg, border, dot, text_col): (
         gpui_kit::Hsla,
         gpui_kit::Hsla,
         gpui_kit::Hsla,
         gpui_kit::Hsla,
-        String,
-    ) = if running {
-        let ep = host_port.unwrap_or("127.0.0.1:8080");
+    ) = if active {
         (
-            rgb(0x101C17).into(),
-            rgb(0x22C55E).opacity(0.35).into(),
-            rgb(0x22C55E).into(),
-            rgb(0x22C55E).into(),
-            format!("Running ({ep})"),
+            theme::accent().opacity(0.12),
+            theme::accent().opacity(0.35),
+            theme::accent(),
+            theme::accent(),
         )
     } else {
         (
-            rgb(0x202020).into(),
-            rgb(0x3A3A3A).into(),
-            rgb(0x8A8A8A).into(),
-            rgb(0xA3A3A3).into(),
-            "Stopped".into(),
+            theme::raised(),
+            theme::border_subtle(),
+            theme::text_muted(),
+            theme::text_secondary(),
         )
     };
 
     h_flex()
-        .px(px(9.))
-        .py(px(2.))
-        .gap(px(5.))
+        .px(px(12.))
+        .py(px(3.))
+        .gap(px(6.))
         .items_center()
         .rounded_full()
         .bg(bg)
@@ -188,7 +184,7 @@ pub fn status_pill(running: bool, host_port: Option<&str>) -> Div {
                 .text_xs()
                 .font_medium()
                 .text_color(text_col)
-                .child(label),
+                .child(label.into()),
         )
 }
 

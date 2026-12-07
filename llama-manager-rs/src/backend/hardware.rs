@@ -14,6 +14,7 @@ pub struct HardwareInfo {
     pub threads: usize,
     pub gpu_name: String,
     pub vram: String,
+    pub vram_bytes: Option<u64>,
     pub has_nvidia: bool,
     pub has_vulkan: bool,
     pub has_metal: bool,
@@ -56,6 +57,7 @@ pub fn fast_hardware_placeholder() -> HardwareInfo {
         threads,
         gpu_name: "Detecting GPU...".into(),
         vram: "Scanning...".into(),
+        vram_bytes: None,
         has_nvidia: false,
         has_vulkan: false,
         has_metal: os == "macos",
@@ -86,6 +88,7 @@ fn detect_hardware_uncached() -> HardwareInfo {
         threads,
         gpu_name: "Default Display Adapter".to_string(),
         vram: "Shared / System".to_string(),
+        vram_bytes: None,
         has_nvidia: false,
         has_vulkan: false,
         has_metal: false,
@@ -158,7 +161,7 @@ fn detect_windows(info: &mut HardwareInfo) {
                 info.has_vulkan = true;
                 info.recommended_backend = "cuda".to_string();
                 info.gpu_name = extracted_name.unwrap_or_else(|| "NVIDIA GPU".to_string());
-                info.vram = "12 GB".to_string();
+                info.vram = "Unknown".to_string();
                 info.available_backends = vec!["cuda".into(), "vulkan".into(), "cpu".into()];
             } else if lower.contains("amd") || lower.contains("radeon") || lower.contains("intel") {
                 info.has_vulkan = true;
@@ -193,6 +196,53 @@ fn detect_windows(info: &mut HardwareInfo) {
             }
         }
     }
+
+    if let Some(bytes) = detect_windows_vram_total(&info.gpu_name) {
+        info.vram_bytes = Some(bytes);
+        info.vram = format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0));
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn detect_windows_vram_total(gpu_name: &str) -> Option<u64> {
+    let script = "$items = Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\*' -ErrorAction SilentlyContinue | Where-Object { $_.'HardwareInformation.qwMemorySize' -gt 0 }; $items | Select-Object DriverDesc, @{n='Vram';e={$_.'HardwareInformation.qwMemorySize'}} | ConvertTo-Json -Compress";
+    let out = hidden_command("powershell")
+        .args(["-NoProfile", "-Command", script])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let items: Vec<&serde_json::Value> = match &value {
+        serde_json::Value::Array(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    let gpu_lower = gpu_name.to_ascii_lowercase();
+    let mut best: Option<u64> = None;
+    let mut matched: Option<u64> = None;
+    for item in items {
+        let Some(vram) = item
+            .get("Vram")
+            .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+        else {
+            continue;
+        };
+        if vram == 0 {
+            continue;
+        }
+        best = Some(best.map_or(vram, |current| current.max(vram)));
+        if let Some(desc) = item.get("DriverDesc").and_then(|v| v.as_str()) {
+            let desc_lower = desc.to_ascii_lowercase();
+            let family = ["nvidia", "geforce", "rtx", "amd", "radeon", "intel"]
+                .into_iter()
+                .find(|token| gpu_lower.contains(token) && desc_lower.contains(token));
+            if family.is_some() {
+                matched = Some(matched.map_or(vram, |current| current.max(vram)));
+            }
+        }
+    }
+    matched.or(best)
 }
 
 #[cfg(target_os = "linux")]

@@ -163,6 +163,17 @@ tests/settings_persist.rs
 | Scenario | Windows | Linux | macOS |
 |---|---|---|---|
 | Start/Stop/Restart server | ☑ | ☐ | ☐ |
+| Overview v10: เพิ่มโมเดลที่ 2 → tabs 2 อัน, Start พร้อมกันได้ | ☐ | ☐ | ☐ |
+| Overview v10: Stop ราย instance + Stop all | ☐ | ☐ | ☐ |
+| Overview v10: port ชน → เลื่อนไป port ถัดไปอัตโนมัติ | ☐ | ☐ | ☐ |
+| Overview v10: Profile Default/Long context/Fast เปลี่ยน context + KV ตอน Start | ☐ | ☐ | ☐ |
+| Overview v10: VRAM เกิน → warning แต่ Start ยังได้ | ☐ | ☐ | ☐ |
+| Overview v10: Stats popover แสดงค่าจริงจาก `/metrics` | ☐ | ☐ | ☐ |
+| Overview v10: Send test request ได้คำตอบจริง | ☐ | ☐ | ☐ |
+| Overview v10: Console logs เปลี่ยนตาม instance ที่เลือก | ☐ | ☐ | ☐ |
+| Overview v10: ไม่มี instance → การ์ด/สถิติยังแสดง, ค่าขาดเป็น `N/A` | ☐ | ☐ | ☐ |
+| Overview v10: หน้าต่างกว้าง < 1000px → sidebar ยังอยู่ | ☐ | ☐ | ☐ |
+| Multi-GPU: เลือก GPU + `Runs on` chip + memory bar ต่อ GPU | ☐ | — | — |
 | Server ภายนอกไม่ถูกฆ่า | ☑ | ☐ | ☐ |
 | ปิดแอประหว่างรัน → ไม่มี orphan | ☑ | ☐ | ☐ |
 | เปิดแอปซ้อน → ถูกปฏิเสธ | ☑ | ☐ | ☐ |

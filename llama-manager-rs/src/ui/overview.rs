@@ -1,419 +1,1403 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Sizable as _,
-    alert::Alert,
-    button::ButtonVariants as _,
-    h_flex,
-    v_flex,
+    ActiveTheme, Disableable as _, Sizable as _, button::ButtonVariants as _, chart::LineChart,
+    h_flex, popover::Popover, v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 
 use crate::LlamaManagerApp;
-use crate::models::{ExecMode, Tab};
-use crate::ui::theme::{bg_card, bg_input, border_subtle, sky_accent};
-use crate::ui::{accent_badge, metric_box, surface_card, surface_header};
+use crate::backend::instance::{self, ServerInstance};
+use crate::backend::log_parse::{self, format_bytes};
+use crate::ui::theme;
 
 impl LlamaManagerApp {
-    pub fn render_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let app_theme = cx.theme();
-        let active_model_label: SharedString = self
-            .local_models
-            .iter()
-            .find(|m| m.is_active)
-            .map(|m| m.filename.clone())
-            .unwrap_or_else(|| "None".into());
-        let active_quant: SharedString = self
-            .local_models
-            .iter()
-            .find(|m| m.is_active)
-            .map(|m| m.quant.clone())
-            .unwrap_or_else(|| "Select below".into());
-
-        let port_text = self.port_input.read(cx).value().clone();
-        let host_text = self.host_input.read(cx).value().clone();
-        let endpoint = format!("{}:{}", host_text, port_text);
-        let webui_host = if host_text.trim().is_empty() || host_text == "0.0.0.0" {
-            "127.0.0.1".to_string()
+    pub fn render_overview(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let tabs = self.render_instance_tabs(cx);
+        let hero = if self.show_launcher || self.instances.is_empty() {
+            self.render_launcher(window, cx).into_any_element()
         } else {
-            host_text.to_string()
+            self.render_detail(cx).into_any_element()
         };
-        let webui_url = format!("http://{}:{}", webui_host, port_text);
+        let stats = self.render_stats_strip(cx);
+        let lower = self.render_chart_and_memory(cx);
+        let logs = self.render_recent_logs(cx);
 
-        let gpu_layers_label: SharedString = match self.exec_mode {
-            ExecMode::GpuOnly => "99 Layers".into(),
-            ExecMode::CpuOnly => "0 Layers (CPU)".into(),
-            ExecMode::Custom => format!("{} Layers", self.gpu_layers).into(),
-        };
+        v_flex()
+            .w_full()
+            .gap(px(16.))
+            .child(tabs)
+            .child(hero)
+            .child(stats)
+            .child(lower)
+            .child(logs)
+    }
 
-        let process_card = metric_box(
-            "PROCESS STATE",
-            if self.server_running { "Running" } else { "Idle" },
-            if self.server_running {
-                "llama-server active"
+    fn render_instance_tabs(&mut self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let mut row = h_flex().w_full().gap(px(8.)).flex_wrap().items_stretch();
+        let accent = theme::accent();
+        let muted = theme::text_muted();
+
+        for server in &self.instances {
+            let id = server.id;
+            let selected = self.selected_instance == Some(id) && !self.show_launcher;
+            let ready = server.is_ready();
+            let busy = server.is_generating();
+            let short = server.short_name.clone();
+            let port = server.port;
+            let status = if ready {
+                format!("{:.1} tok/s", server.metrics.predicted_tps.unwrap_or(0.0))
             } else {
-                "Not running"
-            },
-            cx,
+                server.state_label().to_string()
+            };
+            row = row.child(
+                v_flex()
+                    .id(("inst-tab", id as usize))
+                    .w(px(240.))
+                    .p(px(12.))
+                    .gap(px(4.))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(if selected {
+                        theme::border_subtle()
+                    } else {
+                        theme::border_subtle().opacity(0.0)
+                    })
+                    .bg(if selected {
+                        theme::bg_card()
+                    } else {
+                        theme::bg_card().opacity(0.0)
+                    })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected_instance = Some(id);
+                        this.show_launcher = false;
+                        cx.notify();
+                    }))
+                    .child(
+                        h_flex()
+                            .gap(px(8.))
+                            .items_center()
+                            .child(live_dot(ready, busy, accent, theme::step()))
+                            .child(div().text_sm().font_medium().child(short)),
+                    )
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .text_xs()
+                            .text_color(muted)
+                            .font_family("Consolas")
+                            .child(format!(":{port}"))
+                            .child(status),
+                    ),
+            );
+        }
+
+        row.child(
+            div()
+                .id("add-instance")
+                .px(px(20.))
+                .py(px(14.))
+                .rounded(px(12.))
+                .border_1()
+                .border_color(theme::step())
+                .text_color(theme::text_secondary())
+                .cursor_pointer()
+                .hover(move |style| style.border_color(muted).text_color(accent))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.show_launcher = true;
+                    cx.notify();
+                }))
+                .child("+ Add model"),
+        )
+    }
+
+    fn render_launcher(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let plan = self.launcher_plan(cx);
+        let multi = self.gpu_devices.len() > 1;
+        let has_instances = !self.instances.is_empty();
+        let muted = theme::text_muted();
+        let secondary = theme::text_secondary();
+        let accent = theme::accent();
+        let warn = theme::warning();
+
+        let gpu_label = match plan.gpu {
+            Some(index) => format!("GPU {index}"),
+            None if multi => "Auto".to_string(),
+            None => self
+                .gpu_devices
+                .first()
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| "Auto".to_string()),
+        };
+
+        let message: (SharedString, gpui_kit::Hsla) =
+            match (plan.estimate.total, plan.free, plan.fits) {
+                (Some(total), Some(free), Some(true)) => (
+                    format!(
+                        "Needs about {} · {} free",
+                        format_bytes(total),
+                        format_bytes(free)
+                    )
+                    .into(),
+                    muted,
+                ),
+                (Some(total), Some(free), Some(false)) => (
+                    format!(
+                        "Needs about {} but only {} free. Pick a lighter profile or stop a model.",
+                        format_bytes(total),
+                        format_bytes(free)
+                    )
+                    .into(),
+                    warn,
+                ),
+                _ => ("Memory estimate unavailable for this model.".into(), muted),
+            };
+
+        v_flex()
+            .w_full()
+            .gap(px(12.))
+            .when(has_instances, |el| {
+                el.child(div().text_xs().text_color(muted).child("Add model"))
+            })
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap(px(16.))
+                    .flex_wrap()
+                    .items_end()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(px(240.))
+                            .gap(px(4.))
+                            .child(field_label("Model", muted))
+                            .child(crate::ui::clean_select(
+                                &self.model_select,
+                                false,
+                                window,
+                                cx,
+                            )),
+                    )
+                    .child(
+                        v_flex()
+                            .w(px(170.))
+                            .gap(px(4.))
+                            .child(field_label("Profile", muted))
+                            .child(crate::ui::clean_select(
+                                &self.profile_select,
+                                false,
+                                window,
+                                cx,
+                            )),
+                    )
+                    .when(multi, |el| {
+                        el.child(
+                            v_flex()
+                                .w(px(220.))
+                                .gap(px(4.))
+                                .child(field_label("GPU", muted))
+                                .child(crate::ui::clean_select(
+                                    &self.gpu_select,
+                                    false,
+                                    window,
+                                    cx,
+                                )),
+                        )
+                    })
+                    .child(
+                        crate::ui::btn("launcher-start")
+                            .primary()
+                            .label("Start server")
+                            .icon(LucideIcon::Play)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.start_instance(cx);
+                            })),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap(px(8.))
+                    .flex_wrap()
+                    .items_center()
+                    .child(chip(
+                        "Context",
+                        format!("{}K", plan.profile.context() / 1024),
+                    ))
+                    .child(chip("KV cache", plan.profile.cache_type()))
+                    .when(multi, |el| el.child(chip("Runs on", gpu_label)))
+                    .child(chip("Port", plan.port.to_string()))
+                    .child(
+                        div()
+                            .id("launcher-edit-model")
+                            .text_xs()
+                            .text_color(secondary)
+                            .cursor_pointer()
+                            .hover(move |style| style.text_color(accent))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.active_tab = crate::models::Tab::Configuration;
+                                cx.notify();
+                            }))
+                            .child("Edit in Model"),
+                    ),
+            )
+            .child(div().text_xs().text_color(message.1).child(message.0))
+    }
+
+    fn render_detail(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(server) = self.selected() else {
+            return div().into_any_element();
+        };
+        let theme = cx.theme();
+        let id = server.id;
+        let name = server.short_name.clone();
+        let ready = server.is_ready();
+        let busy = server.is_generating();
+        let state = server.state_label().to_string();
+        let uptime = format_duration(server.uptime());
+        let endpoint = format!(
+            "http://{}:{}/v1",
+            instance::connect_host(&server.host),
+            server.port
         );
-        let model_card = metric_box("ACTIVE MODEL", active_model_label, active_quant, cx);
-        let endpoint_card = metric_box(
-            "ENDPOINT & PORT",
-            endpoint.clone(),
-            "OpenAI compatible API",
-            cx,
-        );
-        let exec_card = v_flex()
-            .flex_1()
-            .w_0()
-            .min_w_0()
-            .min_h(px(148.))
-            .p(px(14.))
-            .gap(px(6.))
-            .rounded(px(8.))
-            .bg(bg_card())
-            .border_1()
-            .border_color(border_subtle())
+        let port = server.port;
+        let context = server.context;
+        let layers = server.layers;
+        let kv = server.kv_type.clone();
+        let profile = server.profile.label();
+        let gpu = server.gpu;
+        let multi = self.gpu_devices.len() > 1;
+        let test_pending = server.test_pending;
+        let muted = theme::text_muted();
+        let secondary = theme::text_secondary();
+        let accent = theme::accent();
+        let warning = theme::warning();
+        let negative = theme::negative();
+        let endpoint_for_copy = endpoint.clone();
+
+        v_flex()
+            .w_full()
+            .gap(px(12.))
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .items_start()
+                    .gap(px(16.))
+                    .flex_wrap()
+                    .child(
+                        v_flex()
+                            .gap(px(4.))
+                            .child(
+                                h_flex()
+                                    .gap(px(12.))
+                                    .items_center()
+                                    .child(live_dot(ready, busy, accent, theme::step()))
+                                    .child(
+                                        div()
+                                            .text_2xl()
+                                            .font_medium()
+                                            .text_color(theme.foreground)
+                                            .child(name),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap(px(16.))
+                                    .text_sm()
+                                    .text_color(secondary)
+                                    .child(state)
+                                    .child(div().font_family("Consolas").child(uptime)),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(px(8.))
+                            .items_center()
+                            .child(
+                                crate::ui::btn(("test-request", id as usize))
+                                    .small()
+                                    .label(if test_pending {
+                                        "Testing…"
+                                    } else {
+                                        "Send test request"
+                                    })
+                                    .disabled(!ready || test_pending)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.send_test_request(id, cx);
+                                    })),
+                            )
+                            .child(
+                                crate::ui::btn(("stop-instance", id as usize))
+                                    .small()
+                                    .danger()
+                                    .label("Stop")
+                                    .icon(LucideIcon::Square)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.stop_instance(id, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap(px(8.))
+                    .flex_wrap()
+                    .items_center()
+                    .child(chip("Context", format!("{context}K")))
+                    .child(chip("Layers", layers.to_string()))
+                    .child(chip("KV", kv))
+                    .child(chip("Profile", profile))
+                    .when(multi, |el| {
+                        el.child(chip(
+                            "Runs on",
+                            gpu.map(|index| format!("GPU {index}"))
+                                .unwrap_or_else(|| "Auto".to_string()),
+                        ))
+                    })
+                    .child(
+                        div()
+                            .id("detail-edit-model")
+                            .text_xs()
+                            .text_color(secondary)
+                            .cursor_pointer()
+                            .hover(move |style| style.text_color(accent))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.active_tab = crate::models::Tab::Configuration;
+                                cx.notify();
+                            }))
+                            .child("Edit in Model"),
+                    ),
+            )
             .child(
                 h_flex()
                     .w_full()
                     .justify_between()
                     .items_center()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(app_theme.muted_foreground)
-                            .child("EXECUTION MODE"),
-                    )
-                    .child(accent_badge(self.exec_mode.label())),
-            )
-            .child(
-                div()
+                    .gap(px(12.))
+                    .p(px(4.))
+                    .pl(px(12.))
+                    .rounded(px(8.))
+                    .bg(theme::raised())
+                    .font_family("Consolas")
                     .text_sm()
-                    .font_semibold()
-                    .text_color(app_theme.foreground)
-                    .child(gpu_layers_label),
+                    .child(endpoint)
+                    .child(
+                        h_flex()
+                            .gap(px(6.))
+                            .child(
+                                crate::ui::btn(("copy-endpoint", id as usize))
+                                    .xsmall()
+                                    .label("Copy")
+                                    .icon(LucideIcon::Copy)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                            endpoint_for_copy.clone(),
+                                        ));
+                                        this.push_toast(
+                                            crate::models::ToastKind::Info,
+                                            "Endpoint Copied",
+                                            endpoint_for_copy.clone(),
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(
+                                crate::ui::btn(("open-webui", id as usize))
+                                    .xsmall()
+                                    .label("Open WebUI")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_webui(id, cx);
+                                    })),
+                            ),
+                    ),
             )
             .child(
                 div()
                     .text_xs()
-                    .text_color(app_theme.muted_foreground)
-                    .child(
-                        crate::backend::release_mgr::variant_display_name(
-                            &self.app_settings.active_backend,
-                        )
-                        .to_string(),
-                    ),
+                    .text_color(if ready { muted } else { warning })
+                    .child(if ready {
+                        format!("Listening on port {port}")
+                    } else {
+                        format!("Waiting for llama-server on port {port}…")
+                    }),
             )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap(px(4.))
-                    .mt(px(4.))
-                    .child(
-                        crate::ui::btn("quick-gpu")
-                            .small()
-                            .label("GPU")
-                            .icon(LucideIcon::Zap)
-                            .when(self.exec_mode == ExecMode::GpuOnly, |b| b.primary())
-                            .when(self.exec_mode != ExecMode::GpuOnly, |b| b.ghost())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.exec_mode = ExecMode::GpuOnly;
-                                this.gpu_layers = 99;
-                                this.ngl_slider.update(cx, |s, cx| s.set_value(99.0, window, cx));
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        crate::ui::btn("quick-cpu")
-                            .small()
-                            .label("CPU")
-                            .icon(LucideIcon::Cpu)
-                            .when(self.exec_mode == ExecMode::CpuOnly, |b| b.primary())
-                            .when(self.exec_mode != ExecMode::CpuOnly, |b| b.ghost())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.exec_mode = ExecMode::CpuOnly;
-                                this.gpu_layers = 0;
-                                this.ngl_slider.update(cx, |s, cx| s.set_value(0.0, window, cx));
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        crate::ui::btn("quick-custom")
-                            .small()
-                            .label("Custom")
-                            .icon(LucideIcon::SlidersHorizontal)
-                            .when(self.exec_mode == ExecMode::Custom, |b| b.primary())
-                            .when(self.exec_mode != ExecMode::Custom, |b| b.ghost())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.exec_mode = ExecMode::Custom;
-                                cx.notify();
-                            })),
+            .when(server.state == crate::models::RuntimePhase::Error, |el| {
+                el.child(
+                    div().text_xs().text_color(negative).child(
+                        "The server process exited. Check Console Logs, then start it again.",
                     ),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap(px(6.))
-                    .mt(px(2.))
-                    .child(
-                        crate::ui::btn("dash-config-backend")
-                            .small()
-                            .label("Config")
-                            .icon(LucideIcon::Wrench)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.active_tab = Tab::Configuration;
-                                cx.notify();
-                            })),
-                    ),
-            );
+                )
+            })
+            .into_any_element()
+    }
 
-        let is_compact = window.viewport_size().width < px(1140.);
-        let mmproj_linked = !self.mmproj_input.read(cx).value().trim().is_empty();
-        let draft_linked = !self.draft_model_input.read(cx).value().trim().is_empty();
-        let linked_summary = format!(
-            "Vision: {} · Draft: {} · LoRA: 0",
-            if mmproj_linked { "linked" } else { "none" },
-            if draft_linked { "linked" } else { "none" },
-        );
-        let status_banner = if !self.backend_installed {
-            Some(
-                Alert::warning(
-                    "missing-backend",
-                    "No llama.cpp runtime binary detected. Go to Releases to install CUDA or CPU builds.",
-                )
-                .into_any_element(),
-            )
-        } else if self.server_running {
-            Some(
-                Alert::success(
-                    "server-online",
+    fn render_stats_strip(&mut self, _cx: &mut Context<Self>) -> gpui_kit::Div {
+        let live = self
+            .hw_live
+            .lock()
+            .map(|value| value.clone())
+            .unwrap_or_default();
+        let hw = self.hw_info.clone();
+        let devices = self.gpu_devices.clone();
+        let multi = devices.len() > 1;
+        let muted = theme::text_muted();
+        let secondary = theme::text_secondary();
+
+        let mut strip = h_flex()
+            .w_full()
+            .flex_wrap()
+            .rounded(px(12.))
+            .bg(theme::bg_card())
+            .border_1()
+            .border_color(theme::border_subtle());
+
+        let cpu_fraction = live
+            .cpu_percent
+            .map(|value| (value / 100.0).clamp(0.0, 1.0));
+        strip = strip.child(stat_cell(
+            "CPU",
+            format!("{} · {}C/{}T", hw.cpu_model, hw.cores, hw.threads),
+            live.cpu_percent
+                .map(|value| format!("{:.0}%", value))
+                .unwrap_or_else(|| "N/A".into()),
+            cpu_fraction,
+            false,
+            muted,
+            secondary,
+        ));
+
+        let ram_total = live.ram_total;
+        let ram_fraction = match (live.ram_used, ram_total) {
+            (Some(used), Some(total)) if total > 0 => {
+                Some((used as f32 / total as f32).clamp(0.0, 1.0))
+            }
+            _ => None,
+        };
+        strip = strip.child(stat_cell(
+            "RAM",
+            ram_total
+                .map(|total| format!("of {}", format_bytes(total)))
+                .unwrap_or_else(|| "N/A".into()),
+            live.ram_used
+                .map(format_bytes)
+                .unwrap_or_else(|| "N/A".into()),
+            ram_fraction,
+            false,
+            muted,
+            secondary,
+        ));
+
+        if multi {
+            for (index, device) in devices.iter().take(2).enumerate() {
+                let used = device.total_bytes.saturating_sub(device.free_bytes);
+                let fraction = (device.total_bytes > 0)
+                    .then(|| (used as f32 / device.total_bytes as f32).clamp(0.0, 1.0));
+                strip = strip.child(stat_cell(
+                    &format!("GPU {index}"),
+                    device.name.clone(),
                     format!(
-                        "llama-server is running on http://{} with {}",
-                        endpoint,
-                        self.local_models
-                            .iter()
-                            .find(|m| m.is_active)
-                            .map(|m| m.filename.as_ref())
-                            .unwrap_or("None")
+                        "{} / {}",
+                        format_bytes(used),
+                        format_bytes(device.total_bytes)
                     ),
-                )
-                .into_any_element(),
-            )
+                    fraction,
+                    true,
+                    muted,
+                    secondary,
+                ));
+            }
         } else {
-            None
+            let gpu_fraction = live
+                .gpu_percent
+                .map(|value| (value / 100.0).clamp(0.0, 1.0));
+            strip = strip.child(stat_cell(
+                "GPU",
+                if hw.gpu_name.is_empty() {
+                    "N/A".into()
+                } else {
+                    hw.gpu_name.clone()
+                },
+                live.gpu_percent
+                    .map(|value| format!("{:.0}%", value))
+                    .unwrap_or_else(|| "N/A".into()),
+                gpu_fraction,
+                false,
+                muted,
+                secondary,
+            ));
+
+            let vram_total = devices.first().map(|d| d.total_bytes).or(hw.vram_bytes);
+            let vram_used = devices
+                .first()
+                .map(|d| d.total_bytes.saturating_sub(d.free_bytes))
+                .or(live.vram_used);
+            let vram_fraction = match (vram_used, vram_total) {
+                (Some(used), Some(total)) if total > 0 => {
+                    Some((used as f32 / total as f32).clamp(0.0, 1.0))
+                }
+                _ => None,
+            };
+            strip = strip.child(stat_cell(
+                "VRAM",
+                vram_total
+                    .map(|total| format!("of {}", format_bytes(total)))
+                    .unwrap_or_else(|| "N/A".into()),
+                match vram_used {
+                    Some(used) => format_bytes(used),
+                    None => "N/A".into(),
+                },
+                vram_fraction,
+                true,
+                muted,
+                secondary,
+            ));
+        }
+
+        strip
+    }
+
+    fn render_chart_and_memory(&mut self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let plan = self.launcher_plan(cx);
+        let chart = self.render_chart(cx);
+        let memory = self.render_memory_card(plan, cx);
+        h_flex()
+            .w_full()
+            .gap(px(16.))
+            .items_start()
+            .flex_wrap()
+            .child(chart)
+            .child(memory)
+    }
+
+    fn render_chart(&mut self, _cx: &mut Context<Self>) -> gpui_kit::Div {
+        let selected = self.selected().cloned();
+        let ready = selected.as_ref().map(|s| s.is_ready()).unwrap_or(false);
+        let short = selected
+            .as_ref()
+            .map(|s| s.short_name.clone())
+            .unwrap_or_default();
+        let latest = selected
+            .as_ref()
+            .and_then(|s| s.metrics.predicted_tps)
+            .filter(|_| ready);
+        let average = selected.as_ref().and_then(|s| {
+            let values: Vec<f32> = s.history.iter().copied().filter(|v| *v > 0.0).collect();
+            if values.is_empty() {
+                None
+            } else {
+                Some(values.iter().sum::<f32>() / values.len() as f32)
+            }
+        });
+        let stats = selected.as_ref().map(stats_rows).unwrap_or_default();
+        let stats_name = if short.is_empty() {
+            "No model".to_string()
+        } else {
+            short.clone()
         };
 
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap(px(16.))
-            .when_some(status_banner, |this, banner| this.child(banner))
-            // 4 Metric Boxes (4 in a row on wide screens, 2x2 grid on narrow screens)
-            .child(if is_compact {
-                v_flex()
-                    .w_full()
-                    .min_w_0()
-                    .gap(px(12.))
-                    .child(h_flex().w_full().min_w_0().items_stretch().gap(px(12.)).child(process_card).child(model_card))
-                    .child(h_flex().w_full().min_w_0().items_stretch().gap(px(12.)).child(endpoint_card).child(exec_card))
+        let mut points: Vec<(String, f32)> = Vec::with_capacity(60);
+        let mut peak = 0.0f32;
+        if let Some(server) = &selected {
+            let history: Vec<f32> = server.history.iter().copied().collect();
+            peak = history.iter().copied().fold(0.0, f32::max);
+            let pad = 60usize.saturating_sub(history.len());
+            for index in 0..60 {
+                let value = if index < pad {
+                    0.0
+                } else {
+                    history.get(index - pad).copied().unwrap_or(0.0)
+                };
+                points.push((index.to_string(), value));
+            }
+        }
+        let y_max = (peak * 1.2).max(10.0).ceil();
+
+        let chart_body: gpui_kit::AnyElement = if ready {
+            let chart = LineChart::new(points)
+                .id("generation-speed-chart")
+                .x(|point: &(String, f32)| point.0.clone())
+                .y(|point: &(String, f32)| point.1)
+                .stroke(theme::accent())
+                .linear()
+                .interactive(false)
+                .x_axis(false)
+                .grid(true)
+                .y_domain(0.0, y_max)
+                .y_tick_count(3)
+                .y_axis(true);
+            div().w_full().h(px(190.)).child(chart).into_any_element()
+        } else {
+            v_flex()
+                .w_full()
+                .h(px(190.))
+                .items_center()
+                .justify_center()
+                .text_sm()
+                .text_color(theme::text_muted())
+                .child(if selected.is_some() {
+                    "Loading model…"
+                } else {
+                    "Start a model to measure speed"
+                })
+                .into_any_element()
+        };
+
+        let popover = Popover::new("overview-stats-popover")
+            .trigger(crate::ui::btn("overview-stats-btn").small().label("Stats"))
+            .content(move |_, _, cx| {
+                let muted = theme::text_muted();
+                let secondary = theme::text_secondary();
+                let mut column = v_flex().w(px(300.)).gap(px(2.)).child(
+                    h_flex()
+                        .w_full()
+                        .justify_between()
+                        .items_center()
+                        .child(div().text_sm().font_medium().child("Statistics"))
+                        .child(div().text_xs().text_color(muted).child(stats_name.clone())),
+                );
+                for (section, label, value) in &stats {
+                    if *section {
+                        column = column.child(
+                            div()
+                                .pt(px(10.))
+                                .pb(px(2.))
+                                .text_xs()
+                                .text_color(muted)
+                                .child(label.clone()),
+                        );
+                    } else {
+                        column = column.child(
+                            h_flex()
+                                .w_full()
+                                .h(px(26.))
+                                .justify_between()
+                                .items_center()
+                                .text_xs()
+                                .text_color(secondary)
+                                .child(label.clone())
+                                .child(
+                                    div()
+                                        .font_family("Consolas")
+                                        .text_color(if value.is_some() {
+                                            cx.theme().foreground
+                                        } else {
+                                            muted
+                                        })
+                                        .child(value.clone().unwrap_or_else(|| "N/A".into())),
+                                ),
+                        );
+                    }
+                }
+                column
+                    .child(
+                        div()
+                            .pt(px(10.))
+                            .text_xs()
+                            .text_color(muted)
+                            .child("Read from llama-server /metrics"),
+                    )
                     .into_any_element()
-            } else {
+            });
+
+        v_flex()
+            .flex_1()
+            .min_w(px(420.))
+            .p(px(20.))
+            .gap(px(4.))
+            .rounded(px(12.))
+            .bg(theme::bg_card())
+            .border_1()
+            .border_color(theme::border_subtle())
+            .child(
                 h_flex()
                     .w_full()
-                    .min_w_0()
-                    .items_stretch()
+                    .justify_between()
+                    .items_center()
                     .gap(px(12.))
-                    .child(process_card)
-                    .child(model_card)
-                    .child(endpoint_card)
-                    .child(exec_card)
-                    .into_any_element()
-            })
-            // Launch Controller Card
+                    .child(
+                        h_flex()
+                            .gap(px(8.))
+                            .items_center()
+                            .child(div().text_sm().font_medium().child("Generation speed"))
+                            .when(!short.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme::text_muted())
+                                        .child(format!("· {short}")),
+                                )
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(px(10.))
+                            .items_center()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_family("Consolas")
+                                    .text_color(theme::text_muted())
+                                    .child(match average {
+                                        Some(value) => format!("avg {value:.1} tok/s"),
+                                        None => "N/A".to_string(),
+                                    }),
+                            )
+                            .child(popover),
+                    ),
+            )
             .child(
-                surface_card(cx)
-                    .child(surface_header(
-                        "Launch Controller",
-                        "Select a local model and start the background llama-server process.",
-                        LucideIcon::Play,
-                        None,
-                        cx,
-                    ))
+                h_flex()
+                    .items_end()
+                    .gap(px(8.))
+                    .mt(px(8.))
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_medium()
+                            .font_family("Consolas")
+                            .text_color(if latest.is_some() {
+                                theme::text_secondary()
+                            } else {
+                                theme::text_muted()
+                            })
+                            .child(match latest {
+                                Some(value) => format!("{value:.1}"),
+                                None => "N/A".to_string(),
+                            }),
+                    )
+                    .when(latest.is_some(), |el| {
+                        el.child(
+                            div()
+                                .text_sm()
+                                .text_color(theme::text_muted())
+                                .child("tok/s"),
+                        )
+                    }),
+            )
+            .child(chart_body)
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .mt(px(8.))
+                    .font_family("Consolas")
+                    .text_xs()
+                    .text_color(theme::text_muted())
+                    .child("2 min ago")
+                    .child("now"),
+            )
+    }
+
+    fn render_memory_card(
+        &mut self,
+        plan: instance::LauncherPlan,
+        _cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let devices = self.gpu_devices.clone();
+        let multi = devices.len() > 1;
+        let selected_id = self.selected_instance;
+        let instances: Vec<ServerInstance> = self.instances.clone();
+        let show_ghost = self.show_launcher;
+        let live = self
+            .hw_live
+            .lock()
+            .map(|value| value.clone())
+            .unwrap_or_default();
+        let muted = theme::text_muted();
+        let secondary = theme::text_secondary();
+        let accent = theme::accent();
+
+        let mut card = v_flex()
+            .flex_1()
+            .min_w(px(300.))
+            .p(px(20.))
+            .gap(px(4.))
+            .rounded(px(12.))
+            .bg(theme::bg_card())
+            .border_1()
+            .border_color(theme::border_subtle())
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .child(div().text_sm().font_medium().child("GPU memory"))
+                    .child(div().text_xs().text_color(muted).child(if multi {
+                        format!("{} GPUs", devices.len())
+                    } else {
+                        String::new()
+                    })),
+            );
+
+        if devices.is_empty() {
+            card = card.child(
+                div()
+                    .mt(px(16.))
+                    .text_sm()
+                    .text_color(muted)
+                    .child("No GPU devices reported by the backend."),
+            );
+        }
+
+        for (index, device) in devices.iter().enumerate() {
+            let total = device.total_bytes.max(1);
+            let list_used = device.total_bytes.saturating_sub(device.free_bytes);
+            let used = if !multi {
+                live.vram_used.unwrap_or(list_used)
+            } else {
+                list_used
+            };
+            let on_device: Vec<&ServerInstance> = instances
+                .iter()
+                .filter(|server| match server.gpu {
+                    Some(gpu) => gpu == index,
+                    None => index == 0,
+                })
+                .collect();
+            let reserved: u64 = on_device
+                .iter()
+                .filter_map(|server| server.memory_total())
+                .fold(0u64, u64::saturating_add);
+
+            let mut bar = h_flex()
+                .w_full()
+                .h(px(8.))
+                .gap(px(2.))
+                .rounded(px(4.))
+                .overflow_hidden();
+            for server in &on_device {
+                if let Some(memory) = server.memory_total() {
+                    bar = bar.child(
+                        div()
+                            .h_full()
+                            .w(relative((memory as f32 / total as f32).clamp(0.0, 1.0)))
+                            .bg(if selected_id == Some(server.id) {
+                                accent
+                            } else {
+                                theme::text_secondary()
+                            }),
+                    );
+                }
+            }
+            if show_ghost && let Some(memory) = plan.estimate.total {
+                let fits = plan.fits.unwrap_or(true);
+                bar = bar.child(
+                    div()
+                        .h_full()
+                        .w(relative((memory as f32 / total as f32).clamp(0.0, 1.0)))
+                        .bg(if fits {
+                            accent.opacity(0.18)
+                        } else {
+                            theme::warning().opacity(0.18)
+                        })
+                        .border_1()
+                        .border_color(if fits { accent } else { theme::warning() }),
+                );
+            }
+            let other = used.saturating_sub(reserved);
+            bar = bar.child(
+                div()
+                    .h_full()
+                    .w(relative((other as f32 / total as f32).clamp(0.0, 1.0)))
+                    .bg(theme::step()),
+            );
+
+            card = card.child(
+                v_flex()
+                    .w_full()
+                    .mt(px(16.))
+                    .gap(px(8.))
                     .child(
                         h_flex()
                             .w_full()
-                            .min_w_0()
-                            .flex_wrap()
-                            .items_end()
-                            .gap(px(10.))
+                            .justify_between()
+                            .items_center()
                             .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w(px(220.))
-                                    .gap(px(6.))
-                                    .child(
-                                        h_flex()
-                                            .w_full()
-                                            .justify_between()
-                                            .items_center()
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_medium()
-                                                    .text_color(app_theme.foreground)
-                                                    .child("Model File (.gguf)"),
-                                            )
-                                            .child(
-                                                crate::ui::btn("import-gguf-dash")
-                                                    .small()
-                                                    .label("Import GGUF...")
-                                                    .icon(LucideIcon::FolderInput)
-                                                    .on_click(cx.listener(|this, _, window, cx| {
-                                                        this.import_gguf_async(window, cx);
-                                                    })),
-                                            ),
-                                    )
-                                    .child(crate::ui::clean_select(&self.model_select, false, window, cx)),
-                            )
-                            .child(
-                                v_flex()
-                                    .w(px(110.))
-                                    .gap(px(6.))
+                                h_flex()
+                                    .gap(px(8.))
+                                    .items_center()
+                                    .text_sm()
+                                    .text_color(secondary)
+                                    .child(if multi {
+                                        format!("GPU {index}")
+                                    } else {
+                                        "VRAM".to_string()
+                                    })
                                     .child(
                                         div()
                                             .text_xs()
-                                            .font_medium()
-                                            .text_color(app_theme.foreground)
-                                            .child("Port"),
-                                    )
-                                    .child(crate::ui::clean_input(&self.port_input, window, cx)),
-                            )
-                            .child(
-                                h_flex()
-                                    .gap(px(8.))
-                                    .child(if self.server_running {
-                                        crate::ui::btn("dash-stop-btn")
-                                            .danger()
-                                            .label("Stop")
-                                            .icon(LucideIcon::Square)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.stop_server(cx);
-                                            }))
-                                    } else {
-                                        crate::ui::btn("dash-start-btn")
-                                            .primary()
-                                            .label("Start")
-                                            .icon(LucideIcon::Play)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.start_server(cx);
-                                            }))
-                                    })
-                                    .child(
-                                        crate::ui::btn("dash-restart-btn")
-                                            .label("Restart")
-                                            .icon(LucideIcon::RotateCcw)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.restart_server(cx);
-                                            })),
-                                    ),
-                            ),
-                    )
-                    // Linked assets summary; edit in Configuration
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .justify_between()
-                            .items_center()
-                            .gap(px(9.))
-                            .px(px(12.))
-                            .py(px(8.))
-                            .rounded(px(8.))
-                            .bg(bg_input())
-                            .border_1()
-                            .border_color(border_subtle())
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(
-                                        gpui_kit::component::Icon::new(LucideIcon::Layers)
-                                            .small()
-                                            .text_color(sky_accent()),
-                                    )
-                                    .child(
-                                        v_flex()
-                                            .gap(px(1.))
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_medium()
-                                                    .text_color(app_theme.foreground)
-                                                    .child("Linked Assets"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(app_theme.muted_foreground)
-                                                    .child(linked_summary),
-                                            ),
+                                            .text_color(muted)
+                                            .child(device.name.clone()),
                                     ),
                             )
-                            .child(
-                                crate::ui::btn("dash-linked-edit")
-                                    .small()
-                                    .label("Edit in Configuration")
-                                    .icon(LucideIcon::Wrench)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_tab = Tab::Configuration;
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
-            // llama.cpp WebUI Launcher Card
-            .child(
-                surface_card(cx)
-                    .child(surface_header(
-                        "llama.cpp WebUI",
-                        "Open the built-in chat interface served by the running llama-server.",
-                        LucideIcon::Globe,
-                        None,
-                        cx,
-                    ))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(10.))
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
+                                    .font_family("Consolas")
                                     .text_xs()
-                                    .text_color(app_theme.muted_foreground)
-                                    .child(if self.server_running {
-                                        webui_url
-                                    } else {
-                                        "Start the server to enable this button.".to_string()
-                                    }),
+                                    .text_color(secondary)
+                                    .child(format!(
+                                        "{} / {}",
+                                        format_bytes(used),
+                                        format_bytes(device.total_bytes)
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .rounded(px(4.))
+                            .overflow_hidden()
+                            .bg(theme::raised())
+                            .child(bar),
+                    ),
+            );
+        }
+
+        let mut legend = v_flex().w_full().mt(px(16.)).gap(px(2.));
+        for server in &instances {
+            legend = legend.child(legend_row(
+                &server.short_name,
+                server
+                    .memory_total()
+                    .map(format_bytes)
+                    .unwrap_or_else(|| "N/A".into()),
+                if selected_id == Some(server.id) {
+                    accent
+                } else {
+                    theme::text_secondary()
+                },
+                muted,
+                secondary,
+            ));
+        }
+        if show_ghost {
+            legend = legend.child(legend_row(
+                "New model",
+                plan.estimate
+                    .total
+                    .map(format_bytes)
+                    .unwrap_or_else(|| "N/A".into()),
+                if plan.fits.unwrap_or(true) {
+                    accent
+                } else {
+                    theme::warning()
+                },
+                muted,
+                secondary,
+            ));
+        }
+        let reserved_first: u64 = instances
+            .iter()
+            .filter(|server| matches!(server.gpu, None | Some(0)))
+            .filter_map(|server| server.memory_total())
+            .fold(0u64, u64::saturating_add);
+        legend = legend.child(legend_row(
+            "Other apps",
+            devices
+                .first()
+                .map(|device| {
+                    let list_used = device.total_bytes.saturating_sub(device.free_bytes);
+                    let used = if multi {
+                        list_used
+                    } else {
+                        live.vram_used.unwrap_or(list_used)
+                    };
+                    format_bytes(used.saturating_sub(reserved_first))
+                })
+                .unwrap_or_else(|| "N/A".into()),
+            theme::step(),
+            muted,
+            secondary,
+        ));
+        card = card.child(legend);
+
+        card = card.child(
+            div()
+                .w_full()
+                .h(px(1.))
+                .my(px(16.))
+                .bg(theme::border_subtle()),
+        );
+
+        let selected = instances
+            .iter()
+            .find(|server| Some(server.id) == selected_id);
+        let context_body = match selected {
+            Some(server) if server.is_ready() => {
+                let percent = server.context_percent().unwrap_or(0.0);
+                let used = server.metrics.ctx_used.unwrap_or(0);
+                let total = server.metrics.ctx_total.unwrap_or(0);
+                let busy = server.metrics.busy_slots.unwrap_or(0);
+                let slots = server.metrics.total_slots.unwrap_or(0);
+                v_flex()
+                    .w_full()
+                    .gap(px(8.))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .justify_between()
+                            .items_center()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(secondary)
+                                    .child("Context in use"),
                             )
                             .child(
-                                crate::ui::btn_disableable("open-webui", !self.server_running)
-                                    .primary()
-                                    .label("Open WebUI")
-                                    .icon(LucideIcon::ExternalLink)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_webui(cx);
-                                    })),
+                                div()
+                                    .font_family("Consolas")
+                                    .text_sm()
+                                    .child(format!("{percent:.0}%")),
                             ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(6.))
+                            .rounded(px(3.))
+                            .bg(theme::raised())
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative((percent / 100.0).clamp(0.0, 1.0)))
+                                    .bg(if percent > 85.0 {
+                                        theme::warning()
+                                    } else {
+                                        theme::text_secondary()
+                                    }),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .justify_between()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(format!(
+                                "{} of {} tokens · approx",
+                                format_count(used as u64),
+                                format_count(total as u64)
+                            ))
+                            .child(format!("{busy} of {slots} slots busy")),
+                    )
+            }
+            _ => v_flex()
+                .w_full()
+                .gap(px(8.))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .justify_between()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(secondary)
+                                .child("Context in use"),
+                        )
+                        .child(
+                            div()
+                                .font_family("Consolas")
+                                .text_sm()
+                                .text_color(muted)
+                                .child("N/A"),
+                        ),
+                )
+                .child(div().w_full().h(px(6.)).rounded(px(3.)).bg(theme::raised()))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .justify_between()
+                        .text_xs()
+                        .text_color(muted)
+                        .child("No model ready")
+                        .child("N/A"),
+                ),
+        };
+        card.child(context_body)
+    }
+
+    fn render_recent_logs(&mut self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let selected = self.selected();
+        let name = selected
+            .map(|server| server.short_name.clone())
+            .unwrap_or_default();
+        let lines: Vec<SharedString> = selected
+            .and_then(|server| {
+                server.runtime.logs.lock().ok().map(|logs| {
+                    logs.iter()
+                        .rev()
+                        .take(6)
+                        .rev()
+                        .map(|line| SharedString::from(log_parse::strip_ansi(line)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .unwrap_or_default();
+        let muted = theme::text_muted();
+
+        v_flex()
+            .w_full()
+            .gap(px(12.))
+            .pt(px(16.))
+            .border_t_1()
+            .border_color(theme::border_subtle())
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .child(div().text_sm().font_medium().child(if name.is_empty() {
+                        "Recent logs".to_string()
+                    } else {
+                        format!("Recent logs · {name}")
+                    }))
+                    .child(
+                        crate::ui::btn("open-console")
+                            .xsmall()
+                            .label("Open console")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.active_tab = crate::models::Tab::Logs;
+                                cx.notify();
+                            })),
                     ),
             )
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap(px(2.))
+                    .font_family("Consolas")
+                    .text_xs()
+                    .text_color(muted)
+                    .children(if lines.is_empty() {
+                        vec![div().child("No runtime is loaded").into_any_element()]
+                    } else {
+                        lines
+                            .into_iter()
+                            .map(|line| div().truncate().child(line).into_any_element())
+                            .collect()
+                    }),
+            )
     }
+}
+
+fn field_label(label: &str, color: gpui_kit::Hsla) -> gpui_kit::Div {
+    div().text_xs().text_color(color).child(label.to_string())
+}
+
+fn chip(label: &str, value: impl Into<SharedString>) -> gpui_kit::Div {
+    h_flex()
+        .h(px(24.))
+        .px(px(8.))
+        .gap(px(4.))
+        .items_center()
+        .rounded(px(6.))
+        .bg(theme::raised())
+        .text_xs()
+        .text_color(theme::text_muted())
+        .child(label.to_string())
+        .child(
+            div()
+                .font_family("Consolas")
+                .text_color(theme::text_secondary())
+                .child(value.into()),
+        )
+}
+
+fn live_dot(
+    ready: bool,
+    busy: bool,
+    accent: gpui_kit::Hsla,
+    idle: gpui_kit::Hsla,
+) -> gpui_kit::Div {
+    div()
+        .size(px(8.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(if ready {
+            accent
+        } else if busy {
+            accent.opacity(0.5)
+        } else {
+            idle
+        })
+}
+
+fn stat_cell(
+    label: &str,
+    caption: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    fraction: Option<f32>,
+    warn_high: bool,
+    muted: gpui_kit::Hsla,
+    secondary: gpui_kit::Hsla,
+) -> gpui_kit::Div {
+    let fraction = fraction.unwrap_or(0.0).clamp(0.0, 1.0);
+    let bar_color = if warn_high && fraction > 0.9 {
+        theme::warning()
+    } else {
+        theme::text_secondary()
+    };
+    v_flex()
+        .flex_1()
+        .min_w(px(170.))
+        .p(px(18.))
+        .gap(px(8.))
+        .child(
+            h_flex()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .gap(px(8.))
+                .text_sm()
+                .text_color(secondary)
+                .child(label.to_string())
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .truncate()
+                        .child(caption.into()),
+                ),
+        )
+        .child(
+            div()
+                .font_family("Consolas")
+                .text_2xl()
+                .font_medium()
+                .child(value.into()),
+        )
+        .child(
+            div()
+                .w_full()
+                .h(px(4.))
+                .rounded(px(2.))
+                .bg(theme::raised())
+                .overflow_hidden()
+                .child(div().h_full().w(relative(fraction)).bg(bar_color)),
+        )
+}
+
+fn legend_row(
+    label: &str,
+    value: String,
+    swatch: gpui_kit::Hsla,
+    muted: gpui_kit::Hsla,
+    secondary: gpui_kit::Hsla,
+) -> gpui_kit::Div {
+    h_flex()
+        .w_full()
+        .h(px(26.))
+        .justify_between()
+        .items_center()
+        .text_xs()
+        .text_color(secondary)
+        .child(
+            h_flex()
+                .gap(px(8.))
+                .items_center()
+                .child(div().size(px(8.)).rounded(px(2.)).bg(swatch))
+                .child(label.to_string()),
+        )
+        .child(div().font_family("Consolas").text_color(muted).child(value))
+}
+
+type StatRow = (bool, String, Option<String>);
+
+fn stats_rows(server: &ServerInstance) -> Vec<StatRow> {
+    let ready = server.is_ready();
+    let decode = server.metrics.avg_tps.filter(|_| ready);
+    let prompt = server.metrics.avg_prompt_tps.filter(|_| ready);
+    let prompt_tokens = server.metrics.prompt_tokens_total.filter(|_| ready);
+    let predicted_tokens = server.metrics.predicted_tokens_total.filter(|_| ready);
+    let read_seconds = server.metrics.prompt_seconds_total.filter(|_| ready);
+    let generate_seconds = server.metrics.predicted_seconds_total.filter(|_| ready);
+
+    vec![
+        (true, "Average speed".to_string(), None),
+        (
+            false,
+            "Decode".to_string(),
+            decode.map(|value| format!("{value:.1} tok/s")),
+        ),
+        (
+            false,
+            "Prompt processing".to_string(),
+            prompt.map(|value| format!("{value:.0} tok/s")),
+        ),
+        (true, "Totals since start".to_string(), None),
+        (
+            false,
+            "Prompt tokens".to_string(),
+            prompt_tokens.map(|value| format_count(value as u64)),
+        ),
+        (
+            false,
+            "Tokens written".to_string(),
+            predicted_tokens.map(|value| format_count(value as u64)),
+        ),
+        (
+            false,
+            "Time reading".to_string(),
+            read_seconds.map(format_secs),
+        ),
+        (
+            false,
+            "Time generating".to_string(),
+            generate_seconds.map(format_secs),
+        ),
+        (
+            false,
+            "Uptime".to_string(),
+            ready.then(|| format_duration(server.uptime())),
+        ),
+    ]
+}
+
+fn format_duration(duration: std::time::Duration) -> String {
+    let secs = duration.as_secs();
+    if secs >= 3600 {
+        format!(
+            "{:02}:{:02}:{:02}",
+            secs / 3600,
+            (secs % 3600) / 60,
+            secs % 60
+        )
+    } else {
+        format!("{:02}:{:02}", secs / 60, secs % 60)
+    }
+}
+
+fn format_secs(seconds: f64) -> String {
+    if seconds < 60.0 {
+        format!("{seconds:.1} s")
+    } else if seconds < 3600.0 {
+        format!("{:.1} min", seconds / 60.0)
+    } else {
+        format!("{:.1} h", seconds / 3600.0)
+    }
+}
+
+fn format_count(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }

@@ -13,6 +13,10 @@ pub struct DetectedModelParams {
     pub context_length: usize,
     pub recommended_context: usize,
     pub embedding_length: usize,
+    pub head_count: usize,
+    pub head_count_kv: usize,
+    pub key_length: usize,
+    pub value_length: usize,
     pub has_sampling: bool,
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
@@ -349,6 +353,42 @@ pub fn extract_model_parameters(file_path: &Path) -> Result<DetectedModelParams,
     )
     .unwrap_or(0);
 
+    let head_count = get_meta_int(
+        &meta,
+        &[
+            format!("{arch}.attention.head_count"),
+            "general.attention.head_count".into(),
+        ],
+    )
+    .unwrap_or(0);
+
+    let head_count_kv = get_meta_int(
+        &meta,
+        &[
+            format!("{arch}.attention.head_count_kv"),
+            "general.attention.head_count_kv".into(),
+        ],
+    )
+    .unwrap_or(head_count);
+
+    let key_length = get_meta_int(
+        &meta,
+        &[
+            format!("{arch}.attention.key_length"),
+            "general.attention.key_length".into(),
+        ],
+    )
+    .unwrap_or(0);
+
+    let value_length = get_meta_int(
+        &meta,
+        &[
+            format!("{arch}.attention.value_length"),
+            "general.attention.value_length".into(),
+        ],
+    )
+    .unwrap_or(0);
+
     let rope_freq_base = get_meta_float(
         &meta,
         &[
@@ -523,6 +563,10 @@ pub fn extract_model_parameters(file_path: &Path) -> Result<DetectedModelParams,
         context_length,
         recommended_context,
         embedding_length,
+        head_count,
+        head_count_kv,
+        key_length,
+        value_length,
         has_sampling,
         temperature,
         top_p,

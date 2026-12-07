@@ -3542,6 +3542,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sysinfo",
  "ureq",
  "windows-sys 0.61.2",
  "zip",

@@ -1,7 +1,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _,
+    ActiveTheme, Disableable as _, Icon, Sizable as _,
     button::ButtonVariants as _,
     checkbox::Checkbox,
     h_flex,
@@ -642,12 +642,9 @@ impl LlamaManagerApp {
                                             )
                                             .child(
                                                 Checkbox::new("cfg-metrics")
-                                                    .label("Prometheus Metrics (--metrics)")
-                                                    .checked(self.enable_metrics)
-                                                    .on_click(cx.listener(|this, checked, _, cx| {
-                                                        this.enable_metrics = *checked;
-                                                        cx.notify();
-                                                    })),
+                                                    .label("Prometheus Metrics (--metrics) · required for live Overview stats")
+                                                    .checked(true)
+                                                    .disabled(true),
                                             ),
                                     )
                                     // 4. Context Scaling (RoPE) & Multi-GPU

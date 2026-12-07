@@ -107,7 +107,7 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
 
 | File | Tab / responsibility |
 |---|---|
-| `ui/overview.rs` | Overview, launch controller, WebUI launcher |
+| `ui/overview.rs` | Overview v10 (instance tabs, launcher/detail, live stats, GPU memory), WebUI launcher |
 | `ui/models.rs` | Installed/curated/Hugging Face models |
 | `ui/config.rs` | Server & model parameters |
 | `ui/logs.rs` | Console log viewer |
@@ -131,10 +131,11 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
 
 **State groups ใน `LlamaManagerApp`:**
 
-- App/runtime: `app_data_dir`, `hw_info`, `app_settings`, `server_runtime`, `download_cancel`, `active_download`
+- App/runtime: `app_data_dir`, `hw_info`, `app_settings`, `llama_pids`, `download_cancel`, `active_download`
 - UI feedback: `toasts`, `next_toast_id`, `troubleshoot_report`, `status_message`, `hf_loading`, `releases_loading`
 - Navigation: `active_tab`, `overview_linked_open`, `config_adv_open`
-- Server config: `server_running`, `backend_installed`, `exec_mode`, `gpu_layers`, `cpu_threads`, flags ต่าง ๆ
+- Instances: `instances`, `selected_instance`, `next_instance_id`, `show_launcher`, `launcher_gpu`, `gpu_devices`, `gpu_devices_loading`, `launcher_model_size`, `launcher_model_params`
+- Server config: `backend_installed`, `exec_mode`, `gpu_layers`, `cpu_threads`, flags ต่าง ๆ
 - Data: `local_models`, `curated_models`, `hf_results`, `installed_versions`, `releases`, `backends`, `console_logs`
 - Controls: sliders, input states, select states
 - Subscriptions: `_subscriptions`
@@ -144,14 +145,15 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
 เป็น “controller” หลักของแอป:
 
 - `active_model_path()`
-- `sync_runtime_state()`
+- `sync_instances()` / `spawn_ui_poller()`
+- `launcher_plan()` / `pick_gpu()` / `free_vram_for()`
 - `refresh_models_from_disk()`
 - `sync_select_models()`
 - `refresh_versions_and_backends()`
 - `collect_server_config()` / `apply_server_config_to_ui()`
 - `load_active_model_config()` / `save_current_model_config()`
-- `start_server()` / `stop_server()` / `restart_server()`
-- `spawn_log_poller()`
+- `start_instance()` / `stop_instance()` / `stop_all_instances()` / `send_test_request()`
+- `load_gpu_devices_async()` / `spawn_instance_poller()`
 - `auto_detect_active_gguf()`
 - `import_gguf_async()` / `link_file_dialog()`
 - `browse_models_dir_async()` / `browse_appdata_dir_async()`
@@ -159,7 +161,7 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
 - `download_model_async()` / `spawn_download_poller()`
 - `fetch_hf_repo_async()`
 - `fetch_releases_async()` / `install_release_async()`
-- `open_webui()`
+- `open_webui(id)`
 
 ### `src/backend/settings.rs`
 
@@ -214,6 +216,32 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
   - `poll_alive()`, `stop()`, `Drop`
 - `run_troubleshoot_checks()`
 
+### `src/backend/instance.rs`
+
+- `ServerInstance`: state ของ llama-server หนึ่งตัว (model, port, GPU, profile, metrics, logs, memory)
+- `InstanceLive` + `InstanceLaunch`: ค่าที่ poller เขียน และข้อมูลตอนสร้าง instance
+- `Profile`: preset `Default` (16K/f16), `Long context` (32K/q8_0), `Fast` (8K/f16)
+- `list_devices()` / `parse_devices()`: อ่าน GPU จาก `llama-server --list-devices`
+- `reserve_port()` / `next_port_candidate()`: เริ่มจาก port ที่ตั้งไว้ แล้วเลื่อนหา port ว่าง
+
+### `src/backend/runtime_metrics.rs`
+
+- `fetch_health()`: `/health` → `Ready` / `Loading` / `Unreachable`
+- `sample()`: รวม `/metrics` + `/slots` + `/props` เป็น `RuntimeSnapshot`
+- `parse_prometheus()`: อ่าน gauge `llamacpp:*`
+- `test_request()`: ยิง POST `/v1/chat/completions` จริง
+
+### `src/backend/log_parse.rs`
+
+- `parse_logs()`: ดึง model/KV/compute/output buffer และ offloaded layers จาก log
+- `estimate_memory()` / `build_model_memory()`: ประมาณและวัด VRAM ที่ใช้
+- `strip_ansi()`, `format_bytes()`
+
+### `src/backend/hardware_monitor.rs` / `gpu_monitor.rs`
+
+- sampler เบื้องหลังสำหรับ CPU/RAM และ PDH GPU counters
+- รับ `llama_pids` เพื่อแยก VRAM ของ process ที่แอปสร้างเอง
+
 ### `src/backend/gguf_parser.rs`
 
 - อ่าน GGUF v2/v3 header + metadata
@@ -225,7 +253,7 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
 ### `src/backend/cmd_exec.rs`
 
 - `hidden_command()`: Windows `CREATE_NO_WINDOW`
-- `kill_zombie_servers()`: `taskkill /F /IM llama-server.exe` หรือ `pkill -f llama-server`
+- `port_available()`: ตรวจว่า port ว่างก่อนจองให้ instance
 
 ---
 
@@ -242,31 +270,37 @@ main()
      → get_app_data_dir()
      → load_settings()
      → fast_hardware_placeholder()
-     → ServerRuntime::new()
+     → hardware_monitor::start(llama_pids)
      → refresh_models_from_disk()
      → sync_select_models()
      → refresh_versions_and_backends()
      → load_active_model_config()
      → detect_hardware_async()
+     → load_gpu_devices_async()
+     → spawn_ui_poller()
      → fetch_releases_async()
 ```
 
-### 5.2 Start server
+### 5.2 Start / stop instance
 
 ```
-UI Start
- → start_server()
+UI Start server
+ → start_instance()
+   → launcher_profile() (context + KV cache ของ instance นี้เท่านั้น)
    → collect_server_config()
    → save_model_config() (ถ้ามี model)
+   → pick_gpu() → --device / --main-gpu (multi-GPU เท่านั้น)
+   → reserve_port() (port ที่ตั้งไว้ก่อน แล้วเลื่อนถ้าชน)
+   → estimate_memory() → เตือนถ้าเกิน VRAM ว่าง (ไม่บล็อก Start)
    → resolve_active_bin_dir()
    → ServerRuntime::start()
-       → stop() + kill_zombie_servers()
-       → ตรวจ exe/model
-       → build_server_args()
-       → spawn child
-       → spawn stdout/stderr reader threads
-   → set server_running = true
-   → spawn_log_poller()
+   → push ServerInstance + selected_instance
+   → spawn_instance_poller() (health ทุก 500ms, metrics ทุก 2s)
+
+UI Stop / Stop all
+ → stop_instance(id) / stop_all_instances()
+   → ServerRuntime::stop() ต่อ instance
+   → เลือก instance ถัดไป หรือกลับไปหน้า launcher
 ```
 
 ### 5.3 Download model
@@ -304,9 +338,9 @@ UI Install
 ### 5.5 Open WebUI
 
 ```
-UI ปุ่ม Open WebUI (disabled เมื่อ server ไม่รัน)
- → open_webui()
-   → อ่าน host/port จาก input (0.0.0.0 → 127.0.0.1)
+UI ปุ่ม Open WebUI (ต่อ instance ที่เลือก)
+ → open_webui(id)
+   → อ่าน host/port ของ instance นั้น (0.0.0.0 → 127.0.0.1)
    → เปิด http://<host>:<port> ในเบราว์เซอร์เริ่มต้น
 ```
 
