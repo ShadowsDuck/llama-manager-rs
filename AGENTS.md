@@ -23,7 +23,12 @@ cargo build --release --offline
 
 - `cargo check` and `cargo test` do not produce a runnable executable. Build before runtime/UI verification.
 - Debug executable: `target/debug/llama-manager-rs.exe`.
-- Close the app before `cargo build` (Windows locks the running `.exe`). Check with `Get-Process llama-manager-rs -ErrorAction SilentlyContinue`. If running, ask the user to close it. Never kill it yourself. This applies to builds only, not to `check`, `test`, `clippy`, or `fmt`.
+- Close the app before `cargo build` (Windows locks the running `.exe`). Check with `Get-Process llama-manager-rs -ErrorAction SilentlyContinue`.
+  - If the agent started the process for this task, stop it by that exact PID.
+  - If the process belongs to the user, ask before stopping it. Never kill by process name.
+  - After a successful build, the agent may start `target/debug/llama-manager-rs.exe` and stop that same PID when done. Record the PID.
+  - The agent cannot see or click the GUI; GUI checks still need the user.
+  This applies to builds only, not to `check`, `test`, `clippy`, or `fmt`.
 - `--offline` is mandatory. If a command fails because a crate is missing from the local cache, stop and ask the user. Never drop `--offline` on your own.
 - Record existing Clippy warnings before changes. Do not introduce new warnings or fix unrelated baseline warnings. Use `-D warnings` only after the baseline is clean.
 
