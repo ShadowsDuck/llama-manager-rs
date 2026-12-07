@@ -883,19 +883,13 @@ impl LlamaManagerApp {
                 .filter_map(|server| server.memory_total())
                 .fold(0u64, u64::saturating_add);
 
-            let mut bar = h_flex()
-                .w_full()
-                .h(px(8.))
-                .gap(px(2.))
-                .rounded_full()
-                .overflow_hidden();
+            let mut segments: Vec<gpui_kit::Div> = Vec::new();
             for server in &on_device {
                 if let Some(memory) = server.memory_total() {
-                    bar = bar.child(
+                    segments.push(
                         div()
                             .h_full()
                             .w(relative((memory as f32 / total as f32).clamp(0.0, 1.0)))
-                            .rounded_full()
                             .bg(if selected_id == Some(server.id) {
                                 accent
                             } else {
@@ -906,11 +900,10 @@ impl LlamaManagerApp {
             }
             if show_ghost && let Some(memory) = plan.estimate.total {
                 let fits = plan.fits.unwrap_or(true);
-                bar = bar.child(
+                segments.push(
                     div()
                         .h_full()
                         .w(relative((memory as f32 / total as f32).clamp(0.0, 1.0)))
-                        .rounded_full()
                         .bg(if fits {
                             accent.opacity(0.18)
                         } else {
@@ -921,13 +914,23 @@ impl LlamaManagerApp {
                 );
             }
             let other = used.saturating_sub(reserved);
-            bar = bar.child(
+            segments.push(
                 div()
                     .h_full()
                     .w(relative((other as f32 / total as f32).clamp(0.0, 1.0)))
-                    .rounded_full()
                     .bg(theme::step()),
             );
+
+            // Only the outer ends follow the pill track; inner joints stay square.
+            let last = segments.len().saturating_sub(1);
+            let mut bar = h_flex().w_full().h(px(8.)).gap(px(2.));
+            for (index, segment) in segments.into_iter().enumerate() {
+                bar = bar.child(
+                    segment
+                        .when(index == 0, |el| el.rounded_l_full())
+                        .when(index == last, |el| el.rounded_r_full()),
+                );
+            }
 
             card = card.child(
                 v_flex()
