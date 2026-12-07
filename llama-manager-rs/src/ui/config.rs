@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use crate::LlamaManagerApp;
 use crate::models::ExecMode;
-use crate::ui::theme::{bg_input, border_subtle, sky_accent};
+use crate::ui::theme::{bg_input, border_subtle, primary, text_primary};
 use crate::ui::{accent_badge, surface_card, surface_header};
 
 impl LlamaManagerApp {
@@ -211,7 +211,7 @@ impl LlamaManagerApp {
                                                 .text_xs()
                                                 .font_family("Consolas")
                                                 .font_semibold()
-                                                .text_color(sky_accent())
+                                                .text_color(text_primary())
                                                 .child(if self.gpu_layers >= 99 {
                                                     "99 (All Layers)".to_string()
                                                 } else {
@@ -327,7 +327,7 @@ impl LlamaManagerApp {
                                         .text_xs()
                                         .font_family("Consolas")
                                         .font_semibold()
-                                        .text_color(sky_accent())
+                                        .text_color(text_primary())
                                         .child(self.cpu_threads.to_string()),
                                 ),
                         )
@@ -733,7 +733,7 @@ fn preset_pill(
     active: bool,
     cx: &gpui_kit::App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let sky = sky_accent();
+    let sky = primary();
     let theme = cx.theme();
     div()
         .id(id)
@@ -763,7 +763,7 @@ fn exec_mode_card(
     cx: &gpui_kit::App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let theme = cx.theme();
-    let sky = sky_accent();
+    let sky = primary();
     v_flex()
         .id(id)
         .flex_1()

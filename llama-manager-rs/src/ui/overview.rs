@@ -111,7 +111,7 @@ impl LlamaManagerApp {
                 .border_color(theme::step())
                 .text_color(theme::text_secondary())
                 .cursor_pointer()
-                .hover(move |style| style.border_color(muted).text_color(accent))
+                .hover(move |style| style.border_color(muted).text_color(theme::text_primary()))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.show_launcher = true;
                     cx.notify();
@@ -126,7 +126,6 @@ impl LlamaManagerApp {
         let has_instances = !self.instances.is_empty();
         let muted = theme::text_muted();
         let secondary = theme::text_secondary();
-        let accent = theme::accent();
         let warn = theme::warning();
 
         let gpu_label = match plan.gpu {
@@ -239,7 +238,7 @@ impl LlamaManagerApp {
                             .text_xs()
                             .text_color(secondary)
                             .cursor_pointer()
-                            .hover(move |style| style.text_color(accent))
+                            .hover(move |style| style.text_color(theme::text_primary()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.active_tab = crate::models::Tab::Configuration;
                                 cx.notify();
@@ -369,7 +368,7 @@ impl LlamaManagerApp {
                             .text_xs()
                             .text_color(secondary)
                             .cursor_pointer()
-                            .hover(move |style| style.text_color(accent))
+                            .hover(move |style| style.text_color(theme::text_primary()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.active_tab = crate::models::Tab::Configuration;
                                 cx.notify();

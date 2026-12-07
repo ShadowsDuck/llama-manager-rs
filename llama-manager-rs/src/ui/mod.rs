@@ -62,7 +62,7 @@ pub fn surface_header(
                     h_flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(Icon::new(icon).small().text_color(theme::sky_accent()))
+                        .child(Icon::new(icon).small().text_color(theme::text_primary()))
                         .child(
                             div()
                                 .text_sm()
@@ -124,8 +124,8 @@ pub fn metric_box(
 }
 
 pub fn accent_badge(label: impl Into<SharedString>) -> Tag {
-    let accent = theme::sky_accent();
-    Tag::custom(accent.opacity(0.14), accent, accent.opacity(0.4))
+    let solid = theme::primary();
+    Tag::custom(solid.opacity(0.12), solid, solid.opacity(0.28))
         .small()
         .child(label.into())
 }
@@ -208,13 +208,13 @@ fn focused_field_frame(focused: bool) -> Div {
         .bg(theme::bg_input())
         .border_1()
         .border_color(if focused {
-            theme::sky_accent()
+            theme::text_secondary()
         } else {
             theme::border_input()
         })
         .when(focused, |el| {
             el.shadow(vec![BoxShadow {
-                color: theme::sky_accent().opacity(0.28),
+                color: theme::primary().opacity(0.18),
                 offset: point(px(0.), px(0.)),
                 blur_radius: px(0.),
                 spread_radius: px(1.5),
@@ -265,7 +265,7 @@ pub fn clean_switch(
         window,
         cx,
     );
-    let checked_bg: gpui_kit::Background = theme::sky_accent().into();
+    let checked_bg: gpui_kit::Background = theme::primary().into();
     let unchecked_bg: gpui_kit::Background = cx.theme().tokens.switch.into();
     let thumb_bg = if checked {
         rgb(0x101010)

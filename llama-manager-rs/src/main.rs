@@ -34,7 +34,7 @@ use models::{
     LocalModel, ReleaseEntry, Tab, ToastItem, ToastKind, default_backends,
     default_curated_models, default_installed_versions, default_local_models, default_releases,
 };
-use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle, sky_accent};
+use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle};
 use ui::{btn, status_pill};
 
 pub struct LlamaManagerApp {
@@ -464,8 +464,8 @@ impl LlamaManagerApp {
     ) -> impl IntoElement {
         let active = self.active_tab == tab;
         let theme = cx.theme();
-        let accent = sky_accent();
-        let active_bg = accent.opacity(0.16);
+        let solid = crate::ui::theme::primary();
+        let active_bg = solid.opacity(0.12);
         let hover_bg: gpui_kit::Hsla = theme.list_hover;
         let foreground = theme.foreground;
         let muted = theme.muted_foreground;
@@ -486,9 +486,9 @@ impl LlamaManagerApp {
             })
             .border_1()
             .border_color(if active {
-                accent.opacity(0.4)
+                solid.opacity(0.28)
             } else {
-                accent.opacity(0.0)
+                solid.opacity(0.0)
             })
             .text_color(if active { foreground } else { muted })
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -498,7 +498,7 @@ impl LlamaManagerApp {
             .child(
                 Icon::new(icon)
                     .xsmall()
-                    .text_color(if active { accent } else { muted }),
+                    .text_color(if active { solid } else { muted }),
             )
             .child(div().text_xs().font_medium().child(tab.title()));
 
@@ -580,7 +580,7 @@ impl Render for LlamaManagerApp {
                                     .items_center()
                                     .child(
                                         Icon::new(LucideIcon::Cpu)
-                                            .text_color(sky_accent()),
+                                            .text_color(theme.foreground),
                                     )
                                     .child(
                                         v_flex()
@@ -658,7 +658,7 @@ impl Render for LlamaManagerApp {
                             .text_xs()
                             .child(hw_row("Platform", self.hw_info.platform_display.clone(), theme.muted_foreground))
                             .child(hw_row("GPU", self.hw_info.gpu_name.clone(), theme.muted_foreground))
-                            .child(hw_row("Backend", self.app_settings.active_backend.to_uppercase(), sky_accent()))
+                            .child(hw_row("Backend", self.app_settings.active_backend.to_uppercase(), theme.foreground))
                             .child(hw_row("VRAM", self.hw_info.vram.clone(), theme.muted_foreground)),
                     ),
             )

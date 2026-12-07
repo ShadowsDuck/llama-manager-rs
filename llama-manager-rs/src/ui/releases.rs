@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use crate::LlamaManagerApp;
-use crate::ui::theme::{bg_input, border_subtle, sky_accent};
+use crate::ui::theme::{bg_input, border_subtle, primary};
 use crate::ui::{
     accent_badge, metric_box, neutral_badge, success_badge, surface_card, surface_header,
     table_container, table_header_row, table_row,
@@ -171,7 +171,7 @@ impl LlamaManagerApp {
                                     .rounded(px(8.))
                                     .bg(bg_input())
                                     .border_1()
-                                    .border_color(if v.active { sky_accent() } else { border_subtle() })
+                                    .border_color(if v.active { primary() } else { border_subtle() })
                                     .child(
                                         v_flex()
                                             .flex_1()
