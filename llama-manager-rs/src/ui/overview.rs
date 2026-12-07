@@ -534,10 +534,10 @@ impl LlamaManagerApp {
             ));
 
             let vram_total = devices.first().map(|d| d.total_bytes).or(hw.vram_bytes);
-            let vram_used = devices
+            let list_used = devices
                 .first()
-                .map(|d| d.total_bytes.saturating_sub(d.free_bytes))
-                .or(live.vram_used);
+                .map(|d| d.total_bytes.saturating_sub(d.free_bytes));
+            let vram_used = vram_used_for_display(multi, list_used, live.vram_used);
             let vram_fraction = match (vram_used, vram_total) {
                 (Some(used), Some(total)) if total > 0 => {
                     Some((used as f32 / total as f32).clamp(0.0, 1.0))
@@ -1350,6 +1350,21 @@ fn stat_cell(
         )
 }
 
+/// Picks the VRAM figure for the stats strip. With one GPU the live PDH value
+/// wins because the device list is a startup snapshot; with several GPUs the
+/// per-device list value is kept because the live counter aggregates adapters.
+fn vram_used_for_display(
+    multi: bool,
+    list_used: Option<u64>,
+    live_used: Option<u64>,
+) -> Option<u64> {
+    if multi {
+        list_used.or(live_used)
+    } else {
+        live_used.or(list_used)
+    }
+}
+
 fn legend_row(
     label: &str,
     value: String,
@@ -1471,6 +1486,27 @@ mod tests {
         assert_eq!(format_context(8192), "8K");
         assert_eq!(format_context(16384), "16K");
         assert_eq!(format_context(12000), "11.7K");
+    }
+
+    #[test]
+    fn single_gpu_prefers_live_vram() {
+        assert_eq!(
+            vram_used_for_display(false, Some(798), Some(7_100)),
+            Some(7_100)
+        );
+    }
+
+    #[test]
+    fn single_gpu_falls_back_to_device_list() {
+        assert_eq!(vram_used_for_display(false, Some(798), None), Some(798));
+    }
+
+    #[test]
+    fn multi_gpu_keeps_per_device_list_value() {
+        assert_eq!(
+            vram_used_for_display(true, Some(798), Some(7_100)),
+            Some(798)
+        );
     }
 
     #[test]
