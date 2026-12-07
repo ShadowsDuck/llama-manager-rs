@@ -1,13 +1,12 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Disableable as _, Sizable as _, ThemeStyled as _,
-    button::ButtonVariants as _, chart::LineChart, h_flex, scroll::ScrollableElement as _,
-    v_flex,
+    ActiveTheme, Disableable as _, Sizable as _, button::ButtonVariants as _, chart::LineChart,
+    h_flex, popover::Popover, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Anchor, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 
@@ -576,7 +575,7 @@ impl LlamaManagerApp {
             .child(memory)
     }
 
-    fn render_chart(&mut self, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn render_chart(&mut self, _cx: &mut Context<Self>) -> gpui_kit::Div {
         let selected = if self.show_launcher {
             None
         } else {
@@ -666,36 +665,13 @@ impl LlamaManagerApp {
         }
         let chart_body: gpui_kit::AnyElement = chart_body.into_any_element();
 
-        let stats_open = self.stats_open;
-        let stats_button = crate::ui::btn("overview-stats-btn")
-            .small()
-            .label("Stats")
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if this.stats_open == stats_open {
-                    this.stats_open = !stats_open;
-                }
-                cx.notify();
-            }));
-
-        let stats_panel = stats_open.then(|| {
-            let muted = theme::text_muted();
-            let secondary = theme::text_secondary();
-            let mut column = v_flex()
-                .id("overview-stats-panel")
-                .absolute()
-                .top(px(48.))
-                .right(px(20.))
-                .bottom(px(20.))
-                .w(px(300.))
-                .p(px(12.))
-                .gap(px(2.))
-                .popover_style(cx)
-                .overflow_y_scrollbar()
-                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                    this.stats_open = false;
-                    cx.notify();
-                }))
-                .child(
+        let popover = Popover::new("overview-stats-popover")
+            .anchor(Anchor::TopRight)
+            .trigger(crate::ui::btn("overview-stats-btn").small().label("Stats"))
+            .content(move |_, _, cx| {
+                let muted = theme::text_muted();
+                let secondary = theme::text_secondary();
+                let mut column = v_flex().w(px(300.)).gap(px(2.)).child(
                     h_flex()
                         .w_full()
                         .justify_between()
@@ -703,54 +679,55 @@ impl LlamaManagerApp {
                         .child(div().text_sm().font_medium().child("Statistics"))
                         .child(div().text_xs().text_color(muted).child(stats_name.clone())),
                 );
-            for (section, label, value) in &stats {
-                if *section {
-                    column = column.child(
+                for (section, label, value) in &stats {
+                    if *section {
+                        column = column.child(
+                            div()
+                                .pt(px(10.))
+                                .pb(px(2.))
+                                .text_xs()
+                                .text_color(muted)
+                                .child(label.clone()),
+                        );
+                    } else {
+                        column = column.child(
+                            h_flex()
+                                .w_full()
+                                .h(px(26.))
+                                .justify_between()
+                                .items_center()
+                                .text_xs()
+                                .text_color(secondary)
+                                .child(label.clone())
+                                .child(
+                                    div()
+                                        .font_family("Consolas")
+                                        .text_color(if value.is_some() {
+                                            cx.theme().foreground
+                                        } else {
+                                            muted
+                                        })
+                                        .child(value.clone().unwrap_or_else(|| "N/A".into())),
+                                ),
+                        );
+                    }
+                }
+                column
+                    .child(
                         div()
                             .pt(px(10.))
-                            .pb(px(2.))
                             .text_xs()
                             .text_color(muted)
-                            .child(label.clone()),
-                    );
-                } else {
-                    column = column.child(
-                        h_flex()
-                            .w_full()
-                            .h(px(26.))
-                            .justify_between()
-                            .items_center()
-                            .text_xs()
-                            .text_color(secondary)
-                            .child(label.clone())
-                            .child(
-                                div()
-                                    .font_family("Consolas")
-                                    .text_color(if value.is_some() {
-                                        cx.theme().foreground
-                                    } else {
-                                        muted
-                                    })
-                                    .child(value.clone().unwrap_or_else(|| "N/A".into())),
-                            ),
-                    );
-                }
-            }
-            column.child(
-                div()
-                    .pt(px(10.))
-                    .text_xs()
-                    .text_color(muted)
-                    .child("Read from llama-server /metrics"),
-            )
-        });
+                            .child("Read from llama-server /metrics"),
+                    )
+                    .into_any_element()
+            });
 
-        let mut card = v_flex()
+        v_flex()
             .flex_1()
             .min_w(px(420.))
             .p(px(20.))
             .gap(px(4.))
-            .relative()
             .rounded(px(12.))
             .bg(theme::bg_card())
             .border_1()
@@ -789,7 +766,7 @@ impl LlamaManagerApp {
                                         None => "N/A".to_string(),
                                     }),
                             )
-                            .child(stats_button),
+                            .child(popover),
                     ),
             )
             .child(
@@ -832,12 +809,7 @@ impl LlamaManagerApp {
                     .text_color(theme::text_muted())
                     .child("2 min ago")
                     .child("now"),
-            );
-
-        if let Some(panel) = stats_panel {
-            card = card.child(panel);
-        }
-        card
+            )
     }
 
     fn render_memory_card(
