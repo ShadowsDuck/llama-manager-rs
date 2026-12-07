@@ -7,9 +7,10 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Element, GlobalElementId, InspectorElementId,
-    InteractiveElement as _, IntoElement, LayoutId, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
+    InteractiveElement as _, IntoElement, LayoutId, MouseDownEvent, ParentElement as _, Pixels,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, relative,
 };
+use std::{cell::Cell, rc::Rc};
 
 use crate::LlamaManagerApp;
 use crate::backend::instance::{self, ServerInstance};
@@ -667,21 +668,41 @@ impl LlamaManagerApp {
         let chart_body: gpui_kit::AnyElement = chart_body.into_any_element();
 
         let stats_open = self.stats_open;
-        let stats_button = crate::ui::btn("overview-stats-btn")
-            .small()
-            .label("Stats")
-            .on_click(cx.listener(move |this, _, _, cx| {
-                // An outside click already closed the panel before this click
-                // fires; only toggle when the state matches the rendered one.
-                if this.stats_open == stats_open {
-                    this.stats_open = !stats_open;
-                }
-                cx.notify();
-            }));
+        let stats_button_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let stats_button_bounds_canvas = stats_button_bounds.clone();
+        let stats_button = div()
+            .relative()
+            .child(
+                crate::ui::btn("overview-stats-btn")
+                    .small()
+                    .label("Stats")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.stats_open = !this.stats_open;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                canvas(
+                    move |bounds, window, _| {
+                        // Layout bounds do not include the scroll offset, but
+                        // mouse events are in window coordinates.
+                        stats_button_bounds_canvas.set(Bounds::new(
+                            bounds.origin + window.element_offset(),
+                            bounds.size,
+                        ));
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
 
         let stats_panel = stats_open.then(|| {
             let muted = theme::text_muted();
             let secondary = theme::text_secondary();
+            let button_bounds = stats_button_bounds.clone();
             let mut column = v_flex()
                 .id("overview-stats-panel")
                 .absolute()
@@ -691,7 +712,16 @@ impl LlamaManagerApp {
                 .gap(px(2.))
                 .p(px(12.))
                 .popover_style(cx)
-                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    let bounds = button_bounds.get();
+                    let position = event.position;
+                    let on_button = position.x >= bounds.left()
+                        && position.x <= bounds.right()
+                        && position.y >= bounds.top()
+                        && position.y <= bounds.bottom();
+                    if on_button {
+                        return;
+                    }
                     this.stats_open = false;
                     cx.notify();
                 }))
