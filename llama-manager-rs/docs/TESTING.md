@@ -178,6 +178,7 @@ tests/settings_persist.rs
 | Overview v10: Context in use ตรงกับ context ต่อ slot (ไม่คูณจำนวน slot) | ☐ | ☐ | ☐ |
 | Overview v10: Generation speed มี grid + ตัวเลขก่อน Start และ reset ตอน Add model | ☐ | ☐ | ☐ |
 | Overview v10: Stats popover เปิดชิดขวา, GPU memory bar มนหัวท้าย | ☐ | ☐ | ☐ |
+| Overview v10: Stats popover เลื่อนตามเนื้อหาและถูกขอบ scroll บัง ไม่ลอยค้างที่ขอบจอ | ☐ | ☐ | ☐ |
 | Multi-GPU: เลือก GPU + `Runs on` chip + memory bar ต่อ GPU | ☐ | — | — |
 | Server ภายนอกไม่ถูกฆ่า | ☑ | ☐ | ☐ |
 | ปิดแอประหว่างรัน → ไม่มี orphan | ☑ | ☐ | ☐ |

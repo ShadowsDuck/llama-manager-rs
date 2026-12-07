@@ -24,9 +24,9 @@ use gpui_kit::component::{
     v_flex,
 };use gpui_kit::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, div, px,
-    size,
+    KeyDownEvent, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, Window,
+    WindowBounds, WindowOptions, div, px, size,
 };
 
 use models::{
@@ -56,6 +56,7 @@ pub struct LlamaManagerApp {
     pub selected_instance: Option<u64>,
     pub next_instance_id: u64,
     pub show_launcher: bool,
+    pub stats_open: bool,
     pub launcher_gpu: Option<usize>,
     pub gpu_devices: Vec<backend::instance::GpuDevice>,
     pub gpu_devices_loading: bool,
@@ -213,6 +214,7 @@ impl LlamaManagerApp {
             selected_instance: None,
             next_instance_id: 1,
             show_launcher: true,
+            stats_open: false,
             launcher_gpu: None,
             gpu_devices: Vec::new(),
             gpu_devices_loading: true,
@@ -493,6 +495,7 @@ impl LlamaManagerApp {
             .text_color(if active { foreground } else { muted })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.active_tab = tab;
+                this.stats_open = false;
                 cx.notify();
             }))
             .child(
@@ -552,6 +555,12 @@ impl Render for LlamaManagerApp {
                     .size_full()
                     .overflow_hidden()
                     .track_focus(&self.focus_handle)
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        if event.keystroke.key == "escape" && this.stats_open {
+                            this.stats_open = false;
+                            cx.notify();
+                        }
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {
