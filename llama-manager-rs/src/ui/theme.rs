@@ -98,6 +98,17 @@ pub fn apply_llama_dark_theme(cx: &mut App) {
         theme.colors.primary_foreground = dark_fg;
         theme.colors.primary_hover = accent_hover();
         theme.colors.primary_active = accent_active();
+        theme.tokens.primary = accent.into();
+        theme.tokens.primary_hover = accent_hover().into();
+        theme.tokens.primary_active = accent_active().into();
+        theme.tokens.primary_foreground = dark_fg.into();
+        theme.tokens.button_primary = accent.into();
+        theme.tokens.button_primary_hover = accent_hover().into();
+        theme.tokens.button_primary_active = accent_active().into();
+        theme.tokens.button_primary_foreground = dark_fg.into();
+        theme.tokens.sidebar_primary = accent.into();
+        theme.tokens.sidebar_primary_foreground = dark_fg.into();
+        theme.tokens.chart_grid = border.into();
         theme.colors.accent = rgb(0x303030).into();
         theme.colors.accent_foreground = text_high;
         theme.tokens.accent = Hsla::from(rgb(0x333333)).into();

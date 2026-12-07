@@ -173,6 +173,11 @@ tests/settings_persist.rs
 | Overview v10: Console logs เปลี่ยนตาม instance ที่เลือก | ☐ | ☐ | ☐ |
 | Overview v10: ไม่มี instance → การ์ด/สถิติยังแสดง, ค่าขาดเป็น `N/A` | ☐ | ☐ | ☐ |
 | Overview v10: หน้าต่างกว้าง < 1000px → sidebar ยังอยู่ | ☐ | ☐ | ☐ |
+| Overview v10: CPU/RAM/GPU/VRAM มีเส้นคั่น, CPU name ไม่มี `-Core Processor` | ☐ | ☐ | ☐ |
+| Overview v10: Context chip เป็น `8K`/`16K` และมี Port chip หลัง Start | ☐ | ☐ | ☐ |
+| Overview v10: Context in use ตรงกับ context ต่อ slot (ไม่คูณจำนวน slot) | ☐ | ☐ | ☐ |
+| Overview v10: Generation speed มี grid + ตัวเลขก่อน Start และ reset ตอน Add model | ☐ | ☐ | ☐ |
+| Overview v10: Stats popover เปิดชิดขวา, GPU memory bar มนหัวท้าย | ☐ | ☐ | ☐ |
 | Multi-GPU: เลือก GPU + `Runs on` chip + memory bar ต่อ GPU | ☐ | — | — |
 | Server ภายนอกไม่ถูกฆ่า | ☑ | ☐ | ☐ |
 | ปิดแอประหว่างรัน → ไม่มี orphan | ☑ | ☐ | ☐ |

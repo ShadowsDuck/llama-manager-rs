@@ -188,7 +188,7 @@ fn apply_slots(snapshot: &mut RuntimeSnapshot, json: &Value) {
             .and_then(|item| item.get("n_decoded"))
             .and_then(Value::as_u64)
             .unwrap_or(0) as u32;
-        used = used.saturating_add(prompt).saturating_add(decoded);
+        used = used.max(prompt.saturating_add(decoded));
     }
     snapshot.busy_slots = Some(busy);
     snapshot.ctx_used = Some(used);
@@ -211,8 +211,7 @@ fn apply_props(snapshot: &mut RuntimeSnapshot, json: &Value) {
         .and_then(Value::as_u64)
         .map(|v| v as u32);
     if let Some(n_ctx) = n_ctx {
-        let slots = snapshot.total_slots.unwrap_or(1).max(1);
-        snapshot.ctx_total = Some(n_ctx.saturating_mul(slots));
+        snapshot.ctx_total = Some(n_ctx);
     }
 }
 
@@ -244,4 +243,38 @@ pub fn test_request(host: &str, port: u16) -> Result<String, String> {
         .trim()
         .to_string();
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn context_total_is_the_per_slot_context() {
+        let mut snapshot = RuntimeSnapshot::default();
+        apply_props(
+            &mut snapshot,
+            &json!({
+                "total_slots": 4,
+                "default_generation_settings": {"n_ctx": 8192}
+            }),
+        );
+        assert_eq!(snapshot.total_slots, Some(4));
+        assert_eq!(snapshot.ctx_total, Some(8192));
+    }
+
+    #[test]
+    fn context_used_reports_the_busiest_slot() {
+        let mut snapshot = RuntimeSnapshot::default();
+        apply_slots(
+            &mut snapshot,
+            &json!([
+                {"is_processing": true, "n_prompt_tokens": 100, "next_token": [{"n_decoded": 10}]},
+                {"is_processing": false, "n_prompt_tokens": 300, "next_token": [{"n_decoded": 20}]}
+            ]),
+        );
+        assert_eq!(snapshot.busy_slots, Some(1));
+        assert_eq!(snapshot.ctx_used, Some(320));
+    }
 }

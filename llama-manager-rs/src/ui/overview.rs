@@ -6,7 +6,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Anchor, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 
@@ -229,10 +229,7 @@ impl LlamaManagerApp {
                     .gap(px(8.))
                     .flex_wrap()
                     .items_center()
-                    .child(chip(
-                        "Context",
-                        format!("{}K", plan.profile.context() / 1024),
-                    ))
+                    .child(chip("Context", format_context(plan.profile.context())))
                     .child(chip("KV cache", plan.profile.cache_type()))
                     .when(multi, |el| el.child(chip("Runs on", gpu_label)))
                     .child(chip("Port", plan.port.to_string()))
@@ -354,7 +351,8 @@ impl LlamaManagerApp {
                     .gap(px(8.))
                     .flex_wrap()
                     .items_center()
-                    .child(chip("Context", format!("{context}K")))
+                    .child(chip("Context", format_context(context)))
+                    .child(chip("Port", port.to_string()))
                     .child(chip("Layers", layers.to_string()))
                     .child(chip("KV", kv))
                     .child(chip("Profile", profile))
@@ -451,8 +449,6 @@ impl LlamaManagerApp {
         let hw = self.hw_info.clone();
         let devices = self.gpu_devices.clone();
         let multi = devices.len() > 1;
-        let muted = theme::text_muted();
-        let secondary = theme::text_secondary();
 
         let mut strip = h_flex()
             .w_full()
@@ -467,14 +463,18 @@ impl LlamaManagerApp {
             .map(|value| (value / 100.0).clamp(0.0, 1.0));
         strip = strip.child(stat_cell(
             "CPU",
-            format!("{} · {}C/{}T", hw.cpu_model, hw.cores, hw.threads),
+            format!(
+                "{} · {}C/{}T",
+                short_cpu_name(&hw.cpu_model),
+                hw.cores,
+                hw.threads
+            ),
             live.cpu_percent
                 .map(|value| format!("{:.0}%", value))
                 .unwrap_or_else(|| "N/A".into()),
             cpu_fraction,
+            true,
             false,
-            muted,
-            secondary,
         ));
 
         let ram_total = live.ram_total;
@@ -494,8 +494,7 @@ impl LlamaManagerApp {
                 .unwrap_or_else(|| "N/A".into()),
             ram_fraction,
             false,
-            muted,
-            secondary,
+            false,
         ));
 
         if multi {
@@ -512,9 +511,8 @@ impl LlamaManagerApp {
                         format_bytes(device.total_bytes)
                     ),
                     fraction,
+                    false,
                     true,
-                    muted,
-                    secondary,
                 ));
             }
         } else {
@@ -533,8 +531,7 @@ impl LlamaManagerApp {
                     .unwrap_or_else(|| "N/A".into()),
                 gpu_fraction,
                 false,
-                muted,
-                secondary,
+                false,
             ));
 
             let vram_total = devices.first().map(|d| d.total_bytes).or(hw.vram_bytes);
@@ -558,9 +555,8 @@ impl LlamaManagerApp {
                     None => "N/A".into(),
                 },
                 vram_fraction,
+                false,
                 true,
-                muted,
-                secondary,
             ));
         }
 
@@ -574,14 +570,18 @@ impl LlamaManagerApp {
         h_flex()
             .w_full()
             .gap(px(16.))
-            .items_start()
+            .items_stretch()
             .flex_wrap()
             .child(chart)
             .child(memory)
     }
 
     fn render_chart(&mut self, _cx: &mut Context<Self>) -> gpui_kit::Div {
-        let selected = self.selected().cloned();
+        let selected = if self.show_launcher {
+            None
+        } else {
+            self.selected().cloned()
+        };
         let ready = selected.as_ref().map(|s| s.is_ready()).unwrap_or(false);
         let short = selected
             .as_ref()
@@ -607,53 +607,67 @@ impl LlamaManagerApp {
         };
 
         let mut points: Vec<(String, f32)> = Vec::with_capacity(60);
-        let mut peak = 0.0f32;
-        if let Some(server) = &selected {
-            let history: Vec<f32> = server.history.iter().copied().collect();
-            peak = history.iter().copied().fold(0.0, f32::max);
-            let pad = 60usize.saturating_sub(history.len());
-            for index in 0..60 {
-                let value = if index < pad {
-                    0.0
-                } else {
-                    history.get(index - pad).copied().unwrap_or(0.0)
-                };
-                points.push((index.to_string(), value));
-            }
+        let history: Vec<f32> = selected
+            .as_ref()
+            .map(|server| server.history.iter().copied().collect())
+            .unwrap_or_default();
+        let peak = history.iter().copied().fold(0.0, f32::max);
+        let pad = 60usize.saturating_sub(history.len());
+        for index in 0..60 {
+            let value = if index < pad {
+                0.0
+            } else {
+                history.get(index - pad).copied().unwrap_or(0.0)
+            };
+            points.push((index.to_string(), value));
         }
-        let y_max = (peak * 1.2).max(10.0).ceil();
-
-        let chart_body: gpui_kit::AnyElement = if ready {
-            let chart = LineChart::new(points)
-                .id("generation-speed-chart")
-                .x(|point: &(String, f32)| point.0.clone())
-                .y(|point: &(String, f32)| point.1)
-                .stroke(theme::accent())
-                .linear()
-                .interactive(false)
-                .x_axis(false)
-                .grid(true)
-                .y_domain(0.0, y_max)
-                .y_tick_count(3)
-                .y_axis(true);
-            div().w_full().h(px(190.)).child(chart).into_any_element()
+        let y_max = if ready {
+            (peak * 1.2).max(10.0).ceil()
         } else {
-            v_flex()
-                .w_full()
-                .h(px(190.))
-                .items_center()
-                .justify_center()
-                .text_sm()
-                .text_color(theme::text_muted())
-                .child(if selected.is_some() {
-                    "Loading model…"
-                } else {
-                    "Start a model to measure speed"
-                })
-                .into_any_element()
+            100.0
         };
 
+        let chart = LineChart::new(points)
+            .id("generation-speed-chart")
+            .x(|point: &(String, f32)| point.0.clone())
+            .y(|point: &(String, f32)| point.1)
+            .stroke(if ready {
+                theme::accent()
+            } else {
+                theme::step()
+            })
+            .linear()
+            .interactive(false)
+            .x_axis(false)
+            .grid(true)
+            .grid_dashed(true)
+            .y_domain(0.0, y_max)
+            .y_tick_count(3)
+            .y_axis(true);
+        let mut chart_body = div().relative().w_full().h(px(190.)).child(chart);
+        if !ready {
+            chart_body = chart_body.child(
+                v_flex()
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .right(px(0.))
+                    .bottom(px(0.))
+                    .items_center()
+                    .justify_center()
+                    .text_sm()
+                    .text_color(theme::text_muted())
+                    .child(if selected.is_some() {
+                        "Loading model…"
+                    } else {
+                        "Start a model to measure speed"
+                    }),
+            );
+        }
+        let chart_body: gpui_kit::AnyElement = chart_body.into_any_element();
+
         let popover = Popover::new("overview-stats-popover")
+            .anchor(Anchor::TopRight)
             .trigger(crate::ui::btn("overview-stats-btn").small().label("Stats"))
             .content(move |_, _, cx| {
                 let muted = theme::text_muted();
@@ -874,7 +888,7 @@ impl LlamaManagerApp {
                 .w_full()
                 .h(px(8.))
                 .gap(px(2.))
-                .rounded(px(4.))
+                .rounded_full()
                 .overflow_hidden();
             for server in &on_device {
                 if let Some(memory) = server.memory_total() {
@@ -882,6 +896,7 @@ impl LlamaManagerApp {
                         div()
                             .h_full()
                             .w(relative((memory as f32 / total as f32).clamp(0.0, 1.0)))
+                            .rounded_full()
                             .bg(if selected_id == Some(server.id) {
                                 accent
                             } else {
@@ -896,6 +911,7 @@ impl LlamaManagerApp {
                     div()
                         .h_full()
                         .w(relative((memory as f32 / total as f32).clamp(0.0, 1.0)))
+                        .rounded_full()
                         .bg(if fits {
                             accent.opacity(0.18)
                         } else {
@@ -910,6 +926,7 @@ impl LlamaManagerApp {
                 div()
                     .h_full()
                     .w(relative((other as f32 / total as f32).clamp(0.0, 1.0)))
+                    .rounded_full()
                     .bg(theme::step()),
             );
 
@@ -956,7 +973,7 @@ impl LlamaManagerApp {
                     .child(
                         div()
                             .w_full()
-                            .rounded(px(4.))
+                            .rounded_full()
                             .overflow_hidden()
                             .bg(theme::raised())
                             .child(bar),
@@ -1030,9 +1047,13 @@ impl LlamaManagerApp {
                 .bg(theme::border_subtle()),
         );
 
-        let selected = instances
-            .iter()
-            .find(|server| Some(server.id) == selected_id);
+        let selected = if show_ghost {
+            None
+        } else {
+            instances
+                .iter()
+                .find(|server| Some(server.id) == selected_id)
+        };
         let context_body = match selected {
             Some(server) if server.is_ready() => {
                 let percent = server.context_percent().unwrap_or(0.0);
@@ -1072,6 +1093,7 @@ impl LlamaManagerApp {
                                 div()
                                     .h_full()
                                     .w(relative((percent / 100.0).clamp(0.0, 1.0)))
+                                    .rounded(px(3.))
                                     .bg(if percent > 85.0 {
                                         theme::warning()
                                     } else {
@@ -1197,6 +1219,32 @@ fn field_label(label: &str, color: gpui_kit::Hsla) -> gpui_kit::Div {
     div().text_xs().text_color(color).child(label.to_string())
 }
 
+fn format_context(tokens: u32) -> String {
+    if tokens >= 1024 && tokens.is_multiple_of(1024) {
+        format!("{}K", tokens / 1024)
+    } else {
+        format!("{:.1}K", tokens as f32 / 1024.0)
+    }
+}
+
+/// Drop the marketing suffix from CPU names so the card shows the model only.
+fn short_cpu_name(name: &str) -> String {
+    let mut parts: Vec<&str> = name.split_whitespace().collect();
+    if parts.len() >= 2 {
+        let last = parts.last().copied().unwrap_or_default();
+        if last.eq_ignore_ascii_case("processor") || last.eq_ignore_ascii_case("cpu") {
+            parts.pop();
+        }
+    }
+    if parts.len() >= 2 {
+        let last = parts.last().copied().unwrap_or_default();
+        if last.to_ascii_lowercase().ends_with("-core") {
+            parts.pop();
+        }
+    }
+    parts.join(" ")
+}
+
 fn chip(label: &str, value: impl Into<SharedString>) -> gpui_kit::Div {
     h_flex()
         .h(px(24.))
@@ -1240,11 +1288,12 @@ fn stat_cell(
     caption: impl Into<SharedString>,
     value: impl Into<SharedString>,
     fraction: Option<f32>,
+    first: bool,
     warn_high: bool,
-    muted: gpui_kit::Hsla,
-    secondary: gpui_kit::Hsla,
 ) -> gpui_kit::Div {
     let fraction = fraction.unwrap_or(0.0).clamp(0.0, 1.0);
+    let muted = theme::text_muted();
+    let secondary = theme::text_secondary();
     let bar_color = if warn_high && fraction > 0.9 {
         theme::warning()
     } else {
@@ -1255,6 +1304,9 @@ fn stat_cell(
         .min_w(px(170.))
         .p(px(18.))
         .gap(px(8.))
+        .when(!first, |el| {
+            el.border_l_1().border_color(theme::border_subtle())
+        })
         .child(
             h_flex()
                 .w_full()
@@ -1286,7 +1338,13 @@ fn stat_cell(
                 .rounded(px(2.))
                 .bg(theme::raised())
                 .overflow_hidden()
-                .child(div().h_full().w(relative(fraction)).bg(bar_color)),
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(fraction))
+                        .rounded(px(2.))
+                        .bg(bar_color),
+                ),
         )
 }
 
@@ -1400,4 +1458,32 @@ fn format_count(value: u64) -> String {
         out.push(ch);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_context_as_k_tokens() {
+        assert_eq!(format_context(8192), "8K");
+        assert_eq!(format_context(16384), "16K");
+        assert_eq!(format_context(12000), "11.7K");
+    }
+
+    #[test]
+    fn shortens_cpu_names() {
+        assert_eq!(
+            short_cpu_name("AMD Ryzen 5 5600 6-Core Processor"),
+            "AMD Ryzen 5 5600"
+        );
+        assert_eq!(
+            short_cpu_name("AMD Ryzen 7 5800X 8-Core Processor"),
+            "AMD Ryzen 7 5800X"
+        );
+        assert_eq!(
+            short_cpu_name("Intel Core i7-12700K"),
+            "Intel Core i7-12700K"
+        );
+    }
 }
