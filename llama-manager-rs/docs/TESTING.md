@@ -116,6 +116,9 @@ Warnings เดิม (ไม่เกี่ยวกับงานใหม่
 ```text
 - save → load round-trip ทุก field
 - app_data_dir เปลี่ยนแล้วยังอ่านได้หลัง restart (C-05)
+- settings.json อยู่ที่ bootstrap dir เท่านั้น, data dir ไม่ถูกเขียน settings.json
+- appDataDir ว่าง → ใช้ bootstrap dir
+- appDataDir หายไป/สร้างไม่ได้ → ใช้ bootstrap dir, ไม่สร้าง path เดิม, เก็บ pointer เดิมไว้
 ```
 
 ### `gguf_parser`
@@ -199,6 +202,7 @@ tests/settings_persist.rs
 | ปุ่ม `Config` ในการ์ด Execution Mode → หน้า Configuration | ☐ | ☐ | ☐ |
 | Default Effort = `Off` → args มี `--reasoning off` | ☐ | ☐ | ☐ |
 | เปลี่ยน app data dir + restart | ☐ | ☐ | ☐ |
+| ลบ app data dir แล้วเปิดแอป → ใช้ default + toast, dir เดิมไม่ถูกสร้าง (C-05) | ☐ | ☐ | ☐ |
 | สแกนโฟลเดอร์โมเดลใหญ่ → UI ไม่ค้าง | ☐ | ☐ | ☐ |
 
 ---

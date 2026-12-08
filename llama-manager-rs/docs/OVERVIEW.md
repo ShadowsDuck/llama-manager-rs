@@ -165,8 +165,9 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
 
 ### `src/backend/settings.rs`
 
-- `get_app_data_dir()`: ใช้ `.portable` ข้าง exe ถ้ามี, ไม่งั้นใช้ OS config dir + `llama-manager`
-- `load_settings()` / `save_settings()`
+- `get_bootstrap_dir()`: ตำแหน่ง `settings.json` คงที่ — ใช้ `.portable` ข้าง exe ถ้ามี, ไม่งั้นใช้ OS config dir + `llama-manager`
+- `resolve_data_dir()`: แปลง `settings.appDataDir` เป็น path จริง; ว่าง/ไม่มีอยู่/สร้างไม่ได้ → ใช้ bootstrap dir (ไม่สร้าง path เดิมขึ้นมาใหม่)
+- `load_settings()` / `save_settings()`: อ่าน/เขียน `settings.json` ที่ bootstrap dir เท่านั้น เพื่อให้ pointer คงอยู่ข้าม restart
 - `AppSettings { models_dir, app_data_dir, active_backend, active_version, default_model }`
 
 ### `src/backend/hardware.rs`
@@ -267,8 +268,8 @@ main()
  → apply_llama_dark_theme()
  → open_window()
  → LlamaManagerApp::new()
-     → get_app_data_dir()
-     → load_settings()
+     → get_bootstrap_dir()
+     → load_settings()  // resolve app_data_dir จาก bootstrap
      → fast_hardware_placeholder()
      → hardware_monitor::start(llama_pids)
      → refresh_models_from_disk()
@@ -379,9 +380,8 @@ app_data_dir/
 ```
 
 `app_data_dir` มาจาก:
-1. โฟลเดอร์ exe ถ้ามีไฟล์ `.portable`
-2. OS config dir + `llama-manager`
-3. fallback `.llama-manager`
+1. `settings.appDataDir` ที่บันทึกไว้ใน bootstrap dir (ถ้า path ยังสร้าง/ใช้งานได้)
+2. bootstrap dir เอง (`.portable` ข้าง exe, OS config dir + `llama-manager`, หรือ `.llama-manager`)
 
 ---
 

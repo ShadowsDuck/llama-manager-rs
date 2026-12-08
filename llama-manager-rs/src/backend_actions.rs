@@ -651,7 +651,7 @@ impl LlamaManagerApp {
             .map(|v| v.id.clone());
         self.app_settings.active_backend = variant.to_string();
         self.app_settings.active_version = newest.unwrap_or_default();
-        let _ = settings::save_settings(&self.app_data_dir, &self.app_settings);
+        let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
         self.refresh_versions_and_backends();
     }
 
@@ -1084,7 +1084,7 @@ impl LlamaManagerApp {
     fn forget_active_version(&mut self, id: &str) {
         if self.app_settings.active_version == id {
             self.app_settings.active_version.clear();
-            let _ = settings::save_settings(&self.app_data_dir, &self.app_settings);
+            let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
         }
     }
 
@@ -1315,7 +1315,7 @@ impl LlamaManagerApp {
                 let dir_str = dir.to_string_lossy().to_string();
                 let _ = this.update_in(cx, |app, window, cx| {
                     app.app_settings.models_dir = dir_str.clone();
-                    let _ = settings::save_settings(&app.app_data_dir, &app.app_settings);
+                    let _ = settings::save_settings(&app.bootstrap_dir, &app.app_settings);
                     app.models_dir_input
                         .update(cx, |inp, cx| inp.set_value(dir_str, window, cx));
                     app.refresh_models_from_disk(cx);
@@ -1338,10 +1338,20 @@ impl LlamaManagerApp {
                 let _ = this.update_in(cx, |app, window, cx| {
                     app.app_data_dir = dir.clone();
                     app.app_settings.app_data_dir = dir.to_string_lossy().to_string();
-                    let _ = settings::save_settings(&app.app_data_dir, &app.app_settings);
+                    let _ = settings::save_settings(&app.bootstrap_dir, &app.app_settings);
                     app.appdata_dir_input.update(cx, |inp, cx| {
                         inp.set_value(app.app_settings.app_data_dir.clone(), window, cx)
                     });
+                    app.push_log(format!(
+                        "[settings] App data dir set to {} (existing backends/configs are not migrated)",
+                        app.app_settings.app_data_dir
+                    ));
+                    app.push_toast(
+                        ToastKind::Warning,
+                        "App Data Dir Changed",
+                        "Saved. Existing backends and configs stay in the old directory.",
+                        cx,
+                    );
                     app.refresh_models_from_disk(cx);
                     app.sync_select_models(window, cx);
                     app.refresh_versions_and_backends();
@@ -1692,7 +1702,7 @@ impl LlamaManagerApp {
                     Ok(info) => {
                         app.app_settings.active_version = info.id.clone();
                         app.app_settings.active_backend = variant;
-                        let _ = settings::save_settings(&app.app_data_dir, &app.app_settings);
+                        let _ = settings::save_settings(&app.bootstrap_dir, &app.app_settings);
                         app.refresh_versions_and_backends();
                         for r in &mut app.releases {
                             r.installed = app.installed_versions.iter().any(|iv| {

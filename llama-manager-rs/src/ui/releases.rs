@@ -207,7 +207,7 @@ impl LlamaManagerApp {
                                                                 this.app_settings.active_version = v.id;
                                                                 this.app_settings.active_backend = v.variant;
                                                                 let _ = crate::backend::settings::save_settings(
-                                                                    &this.app_data_dir,
+                                                                    &this.bootstrap_dir,
                                                                     &this.app_settings,
                                                                 );
                                                                 this.refresh_versions_and_backends();
@@ -321,7 +321,7 @@ impl LlamaManagerApp {
                                                                 this.app_settings.active_version = vid.clone();
                                                                 this.app_settings.active_backend = var.clone();
                                                                 let _ = crate::backend::settings::save_settings(
-                                                                    &this.app_data_dir,
+                                                                    &this.bootstrap_dir,
                                                                     &this.app_settings,
                                                                 );
                                                                 this.refresh_versions_and_backends();

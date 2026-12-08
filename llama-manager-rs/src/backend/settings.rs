@@ -15,7 +15,12 @@ pub struct AppSettings {
     pub default_model: String,
 }
 
-pub fn get_app_data_dir() -> PathBuf {
+/// Fixed location of `settings.json` (C-05).
+///
+/// This must never depend on the user-chosen data dir; otherwise the app has no
+/// stable place to remember that choice. Portable mode keeps it next to the exe,
+/// every other platform uses the OS config dir.
+pub fn get_bootstrap_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             if exe_dir.join(".portable").exists() {
@@ -33,42 +38,184 @@ pub fn get_app_data_dir() -> PathBuf {
     PathBuf::from(".llama-manager")
 }
 
-pub fn load_settings(app_data_dir: &Path) -> AppSettings {
-    let settings_path = app_data_dir.join("settings.json");
-    let default_models_dir = app_data_dir.join("models");
-    let _ = std::fs::create_dir_all(&default_models_dir);
+/// Result of loading settings plus the data dir that is actually usable now.
+pub struct LoadedSettings {
+    pub settings: AppSettings,
+    /// Data dir used for this session; equals the bootstrap dir when the saved
+    /// path is missing or unusable.
+    pub data_dir: PathBuf,
+    /// True when a non-empty saved `appDataDir` could not be used. The saved
+    /// pointer stays in `settings.app_data_dir` so the next launch can retry it.
+    pub data_dir_fallback: bool,
+}
+
+/// Resolves the configured data dir against the bootstrap dir.
+///
+/// Empty, missing, or unusable paths fall back to `bootstrap_dir`. A missing
+/// path is never recreated: a deleted folder or an unmounted drive must not
+/// silently come back as an empty data dir.
+pub fn resolve_data_dir(bootstrap_dir: &Path, configured: &str) -> PathBuf {
+    let trimmed = configured.trim();
+    if trimmed.is_empty() {
+        return bootstrap_dir.to_path_buf();
+    }
+    let candidate = data_dir_candidate(bootstrap_dir, trimmed);
+    if candidate.is_dir() {
+        candidate
+    } else {
+        bootstrap_dir.to_path_buf()
+    }
+}
+
+fn data_dir_candidate(bootstrap_dir: &Path, configured: &str) -> PathBuf {
+    let configured_path = Path::new(configured);
+    if configured_path.is_absolute() {
+        configured_path.to_path_buf()
+    } else {
+        bootstrap_dir.join(configured_path)
+    }
+}
+
+pub fn load_settings(bootstrap_dir: &Path) -> LoadedSettings {
+    let settings_path = bootstrap_dir.join("settings.json");
     let hw = fast_hardware_placeholder();
+
+    let parsed = std::fs::read_to_string(&settings_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<AppSettings>(&raw).ok());
+    let configured = parsed
+        .as_ref()
+        .map(|p| p.app_data_dir.clone())
+        .unwrap_or_default();
+    let data_dir = resolve_data_dir(bootstrap_dir, &configured);
+    let data_dir_fallback = !configured.trim().is_empty()
+        && !data_dir_candidate(bootstrap_dir, configured.trim()).is_dir();
+    let default_models_dir = data_dir.join("models");
 
     let mut settings = AppSettings {
         models_dir: default_models_dir.to_string_lossy().to_string(),
-        app_data_dir: app_data_dir.to_string_lossy().to_string(),
+        app_data_dir: if configured.trim().is_empty() {
+            data_dir.to_string_lossy().to_string()
+        } else {
+            configured
+        },
         active_backend: hw.recommended_backend,
         active_version: String::new(),
         default_model: String::new(),
     };
 
-    if let Ok(raw) = std::fs::read_to_string(&settings_path) {
-        if let Ok(parsed) = serde_json::from_str::<AppSettings>(&raw) {
-            if !parsed.models_dir.trim().is_empty() {
-                settings.models_dir = parsed.models_dir;
-            }
-            if !parsed.active_backend.trim().is_empty() {
-                settings.active_backend = parsed.active_backend;
-            }
-            settings.active_version = parsed.active_version;
-            settings.default_model = parsed.default_model;
+    if let Some(parsed) = parsed {
+        if !parsed.models_dir.trim().is_empty() {
+            settings.models_dir = parsed.models_dir;
         }
+        if !parsed.active_backend.trim().is_empty() {
+            settings.active_backend = parsed.active_backend;
+        }
+        settings.active_version = parsed.active_version;
+        settings.default_model = parsed.default_model;
     }
 
-    settings.app_data_dir = app_data_dir.to_string_lossy().to_string();
+    let _ = std::fs::create_dir_all(&data_dir);
     let _ = std::fs::create_dir_all(&settings.models_dir);
-    settings
+    LoadedSettings {
+        settings,
+        data_dir,
+        data_dir_fallback,
+    }
 }
 
-pub fn save_settings(app_data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
-    let _ = std::fs::create_dir_all(app_data_dir);
+/// Writes `settings.json` into `bootstrap_dir` only, so the data-dir pointer
+/// survives restarts. Missing data dirs are not recreated here either.
+pub fn save_settings(bootstrap_dir: &Path, settings: &AppSettings) -> Result<(), String> {
+    let data_dir = resolve_data_dir(bootstrap_dir, &settings.app_data_dir);
+    let _ = std::fs::create_dir_all(&data_dir);
     let _ = std::fs::create_dir_all(&settings.models_dir);
-    let path = app_data_dir.join("settings.json");
+    std::fs::create_dir_all(bootstrap_dir).map_err(|e| e.to_string())?;
+    let path = bootstrap_dir.join("settings.json");
     let data = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
     std::fs::write(path, data).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!(
+            "llama-manager-settings-{tag}-{}-{nanos}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn app_data_dir_survives_reload() {
+        let bootstrap = temp_path("bootstrap");
+        let data = temp_path("data");
+        std::fs::create_dir_all(&data).unwrap();
+
+        let mut loaded = load_settings(&bootstrap);
+        assert_eq!(loaded.data_dir, bootstrap);
+        assert!(!loaded.data_dir_fallback);
+        assert_eq!(PathBuf::from(&loaded.settings.app_data_dir), bootstrap);
+        loaded.settings.app_data_dir = data.to_string_lossy().to_string();
+        save_settings(&bootstrap, &loaded.settings).unwrap();
+
+        let reloaded = load_settings(&bootstrap);
+        assert_eq!(reloaded.data_dir, data);
+        assert!(!reloaded.data_dir_fallback);
+        assert_eq!(PathBuf::from(&reloaded.settings.app_data_dir), data);
+        assert!(bootstrap.join("settings.json").exists());
+        assert!(!data.join("settings.json").exists());
+
+        let _ = std::fs::remove_dir_all(&bootstrap);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn missing_data_dir_falls_back_without_recreating() {
+        let bootstrap = temp_path("bootstrap-fallback");
+        let _ = std::fs::remove_dir_all(&bootstrap);
+        std::fs::create_dir_all(&bootstrap).unwrap();
+        let configured = bootstrap.join("missing-data");
+        let configured_str = configured.to_string_lossy().to_string();
+        let resolved = resolve_data_dir(&bootstrap, &configured_str);
+        assert_eq!(resolved, bootstrap);
+
+        let mut loaded = load_settings(&bootstrap);
+        loaded.settings.app_data_dir = configured_str.clone();
+        save_settings(&bootstrap, &loaded.settings).unwrap();
+
+        let reloaded = load_settings(&bootstrap);
+        assert_eq!(reloaded.data_dir, bootstrap);
+        assert!(reloaded.data_dir_fallback);
+        // The saved pointer is kept so a reattached drive is used next launch.
+        assert_eq!(PathBuf::from(&reloaded.settings.app_data_dir), configured);
+        assert!(!configured.exists());
+
+        // Once the path is usable again, the same pointer is picked up.
+        std::fs::create_dir_all(&configured).unwrap();
+        let retried = load_settings(&bootstrap);
+        assert_eq!(retried.data_dir, configured);
+        assert!(!retried.data_dir_fallback);
+
+        let _ = std::fs::remove_dir_all(&bootstrap);
+    }
+
+    #[test]
+    fn empty_app_data_dir_uses_bootstrap() {
+        let bootstrap = temp_path("bootstrap-empty");
+        let loaded = load_settings(&bootstrap);
+        assert_eq!(loaded.data_dir, bootstrap);
+        assert!(!loaded.data_dir_fallback);
+        assert_eq!(PathBuf::from(&loaded.settings.app_data_dir), bootstrap);
+        assert_eq!(
+            PathBuf::from(&loaded.settings.models_dir),
+            bootstrap.join("models")
+        );
+        let _ = std::fs::remove_dir_all(&bootstrap);
+    }
 }

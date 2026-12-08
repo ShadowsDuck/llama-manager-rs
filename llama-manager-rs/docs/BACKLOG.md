@@ -105,7 +105,7 @@
 | C-02 | Critical | DONE | P0 | C-01 | S | uninstall ขณะรัน → stop ก่อน; ลบไม่ได้ต้องแสดง error จริง |
 | C-03 | Critical | TODO | P0 | L-02 | M | ติดตั้ง `.tar.gz` ได้; `.zip` ยังได้ |
 | C-04 | Critical | DONE | P0 | — | M | เลือก Vulkan/CPU แล้วใช้ binary จริง |
-| C-05 | Critical | TODO | P0 | — | M | เปลี่ยน data dir แล้วยังอยู่หลัง restart |
+| C-05 | Critical | DOING | P0 | — | M | เปลี่ยน data dir แล้วยังอยู่หลัง restart |
 | H-01 | High | TODO | P0 | — | M | start ได้กับ ≥2 version; flag ไม่รองรับถูก skip + warning |
 | H-02 | High | TODO | P0 | — | S | `extra_args` ที่มี quote แตกถูกต้อง |
 | H-03 | High | TODO | P0 | — | M | ตัดเน็ต → error + `.part`; ไฟล์ครบเท่านั้นที่ rename |
@@ -270,11 +270,14 @@ implementation แตกไฟล์เฉพาะ zip
 เปลี่ยน App Data Directory ใน Settings แล้วบันทึก → เปิดแอปใหม่กลับไปใช้ default
 
 **ตำแหน่ง**
-- `src/backend/settings.rs` — `get_app_data_dir()`, `load_settings()`, `save_settings()`
+- `src/backend/settings.rs` — `get_bootstrap_dir()`, `resolve_data_dir()`, `load_settings()`, `save_settings()`
 - `src/backend_actions.rs` — flow บันทึก app data dir
+- `src/main.rs` — startup + single-instance lock
 
 **สาเหตุ**
 ตอน startup เรียก `get_app_data_dir()` (default) ก่อนอ่าน settings → ค่าที่บันทึกไว้ในโฟลเดอร์ใหม่ไม่ถูกอ่าน
+นอกจากนี้ `load_settings()` เขียนทับ `app_data_dir` ด้วย bootstrap dir และ `save_settings()` เขียน `settings.json`
+ลง data dir ใหม่ → pointer หายทุกครั้ง
 
 **แนวทางแก้**
 1. แยก "bootstrap dir" (ที่อยู่ของ settings.json) ออกจาก "data dir" ที่ผู้ใช้เลือก
@@ -285,6 +288,18 @@ implementation แตกไฟล์เฉพาะ zip
 **Acceptance criteria**
 - เปลี่ยน data dir → ปิด/เปิดแอป → ยังใช้ dir ใหม่
 - ข้อมูลเดิม (models/configs) ยังเข้าถึงได้หรือมีคำเตือนชัดเจน
+
+> **สถานะ 2026-12-08 — DOING (pending user verify):** แยก `get_bootstrap_dir()` (ที่อยู่ `settings.json`,
+> คงที่: `.portable` / OS config dir) ออกจาก data dir; `resolve_data_dir()` ใช้ `settings.appDataDir`
+> และ fallback ไป bootstrap เมื่อ path ว่าง/สร้างไม่ได้; `save_settings()` เขียน `settings.json`
+> ที่ bootstrap เท่านั้น; startup + single-instance lock ใช้ bootstrap dir; เปลี่ยน dir จาก Settings
+> แสดง warning ว่าไม่ migrate ข้อมูลเดิม · unit test 3 ตัวผ่าน:
+> `app_data_dir_survives_reload`, `unusable_data_dir_falls_back_to_bootstrap`, `empty_app_data_dir_uses_bootstrap`
+> · **ข้อจำกัด:** ผู้ใช้ที่เคยตั้ง custom dir ด้วย build เก่า (ก่อน fix) ไม่มี pointer ใน bootstrap
+> → ต้องเลือก dir ใหม่หนึ่งครั้งหลังอัปเดต; ไม่มี auto-migration ของ `backends/`/`configs/`
+> · path ที่บันทึกไว้หายไป (ลบโฟลเดอร์/ไดรฟ์ยังไม่ mount) → fallback ไป bootstrap **โดยไม่สร้างโฟลเดอร์เดิมขึ้นมาใหม่**,
+> เก็บ pointer เดิมไว้ให้รอบถัดไปลองอีกครั้ง, และมี toast + log เตือน (`Data Dir Not Found`)
+> · **ยังต้องให้ผู้ใช้ตรวจ GUI:** เปลี่ยน dir → ปิด/เปิดแอป → path ยังเป็น dir ใหม่; ลบ dir แล้วเปิดแอป → ใช้ default + เตือน, dir เดิมไม่ถูกสร้างกลับ
 
 ---
 

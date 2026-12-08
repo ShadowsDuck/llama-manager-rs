@@ -38,6 +38,8 @@ use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subt
 use ui::{btn, status_pill};
 
 pub struct LlamaManagerApp {
+    /// Stable location of `settings.json` (C-05). Never the user-chosen data dir.
+    pub bootstrap_dir: PathBuf,
     pub app_data_dir: PathBuf,
     pub hw_info: backend::hardware::HardwareInfo,
     pub app_settings: backend::settings::AppSettings,
@@ -138,8 +140,11 @@ pub struct LlamaManagerApp {
 
 impl LlamaManagerApp {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let app_data_dir = backend::settings::get_app_data_dir();
-        let app_settings = backend::settings::load_settings(&app_data_dir);
+        let bootstrap_dir = backend::settings::get_bootstrap_dir();
+        let loaded_settings = backend::settings::load_settings(&bootstrap_dir);
+        let app_settings = loaded_settings.settings;
+        let app_data_dir = loaded_settings.data_dir;
+        let data_dir_fallback = loaded_settings.data_dir_fallback;
         let hw_info = backend::hardware::fast_hardware_placeholder();
         let llama_pids = Arc::new(Mutex::new(Vec::new()));
         let hw_live = backend::hardware_monitor::start(llama_pids.clone());
@@ -196,6 +201,7 @@ impl LlamaManagerApp {
         });
 
         let mut app = Self {
+            bootstrap_dir,
             app_data_dir: app_data_dir.clone(),
             hw_info: hw_info.clone(),
             app_settings: app_settings.clone(),
@@ -242,11 +248,24 @@ impl LlamaManagerApp {
             installed_versions: default_installed_versions(),
             releases: default_releases(),
             backends: default_backends(),
-            console_logs: vec![
-                format!("[init] App data: {}", app_data_dir.display()).into(),
-                format!("[hw] {} · {} ({})", hw_info.platform_display, hw_info.gpu_name, hw_info.vram).into(),
-                format!("[hw] Recommended backend: {}", hw_info.recommended_backend).into(),
-            ],
+            console_logs: {
+                let mut logs: Vec<SharedString> = vec![
+                    format!("[init] App data: {}", app_data_dir.display()).into(),
+                    format!("[hw] {} · {} ({})", hw_info.platform_display, hw_info.gpu_name, hw_info.vram).into(),
+                    format!("[hw] Recommended backend: {}", hw_info.recommended_backend).into(),
+                ];
+                if data_dir_fallback {
+                    logs.push(
+                        format!(
+                            "[settings] Saved data dir not found: {} — using {} until it is available",
+                            app_settings.app_data_dir,
+                            app_data_dir.display()
+                        )
+                        .into(),
+                    );
+                }
+                logs
+            },
 
             ngl_slider,
             threads_slider,
@@ -289,7 +308,7 @@ impl LlamaManagerApp {
                 InputState::new(window, cx).default_value(app_settings.models_dir.clone())
             }),
             appdata_dir_input: cx.new(|cx| {
-                InputState::new(window, cx).default_value(app_settings.app_data_dir.clone())
+                InputState::new(window, cx).default_value(app_data_dir.to_string_lossy().to_string())
             }),
 
             model_select: cx.new(|cx| {
@@ -393,7 +412,7 @@ impl LlamaManagerApp {
             |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
                 if let SelectEvent::Confirm(Some(name)) = event {
                     this.app_settings.default_model = name.to_string();
-                    let _ = backend::settings::save_settings(&this.app_data_dir, &this.app_settings);
+                    let _ = backend::settings::save_settings(&this.bootstrap_dir, &this.app_settings);
                     cx.notify();
                 }
             },
@@ -410,6 +429,17 @@ impl LlamaManagerApp {
             },
         );
         app._subscriptions.push(sub_gpu);
+
+        if data_dir_fallback {
+            let saved_dir = app.app_settings.app_data_dir.clone();
+            let fallback_dir = app.app_data_dir.to_string_lossy().to_string();
+            app.push_toast(
+                ToastKind::Warning,
+                "Data Dir Not Found",
+                format!("{saved_dir} is unavailable. Using {fallback_dir} for now; the saved path is kept."),
+                cx,
+            );
+        }
 
         app.refresh_models_from_disk(cx);
         app.sync_select_models(window, cx);
@@ -794,8 +824,8 @@ fn hw_row(
 }
 
 fn main() {
-    let app_data_dir = backend::settings::get_app_data_dir();
-    let _instance_lock = match backend::instance_lock::acquire(&app_data_dir) {
+    let bootstrap_dir = backend::settings::get_bootstrap_dir();
+    let _instance_lock = match backend::instance_lock::acquire(&bootstrap_dir) {
         Ok(lock) => Some(lock),
         Err(backend::instance_lock::AcquireError::AlreadyRunning) => {
             backend::instance_lock::report_already_running();
