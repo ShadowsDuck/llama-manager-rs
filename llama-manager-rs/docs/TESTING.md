@@ -178,7 +178,7 @@ tests/settings_persist.rs
 | Overview v10: Context in use ตรงกับ context ต่อ slot (ไม่คูณจำนวน slot) | ☐ | ☐ | ☐ |
 | Overview v10: Generation speed มี grid + ตัวเลขก่อน Start และ reset ตอน Add model | ☐ | ☐ | ☐ |
 | Overview v10: Stats popover เปิดชิดขวา, GPU memory bar มนหัวท้าย | ☐ | ☐ | ☐ |
-| Overview v10: Stats popover เลื่อนตามเนื้อหาและถูกขอบ scroll ตัด ไม่ถูกดันเข้าจอ | ☐ | ☐ | ☐ |
+| Overview v10: Stats popover เลื่อนตามเนื้อหาและถูกขอบ scroll ตัด ไม่ถูกดันเข้าจอ | ☑ | ☐ | ☐ |
 | Overview v10: VRAM ใน stats strip ใช้ค่า live และตรงกับการ์ด GPU memory | ☑ | ☐ | ☐ |
 | Overview v10: กด Stats ซ้ำ, คลิกนอก popover, หรือเปลี่ยน tab แล้ว popover ปิด | ☑ | ☐ | ☐ |
 | Overview v10: กด Esc แล้ว Stats popover ปิด | ☑ | ☐ | ☐ |
