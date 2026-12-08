@@ -26,7 +26,8 @@ cargo build --release --offline
 - Close the app before `cargo build` (Windows locks the running `.exe`). Check with `Get-Process llama-manager-rs -ErrorAction SilentlyContinue`.
   - If the agent started the process for this task, stop it by that exact PID.
   - If the process belongs to the user, ask before stopping it. Never kill by process name.
-  - After a successful build, the agent may start `target/debug/llama-manager-rs.exe` and stop that same PID when done. Record the PID.
+  - **Required:** after a successful `cargo build --offline`, restart the app for the user without waiting for a request. Verify that the running instance is this repo's debug exe (`Get-CimInstance Win32_Process` → `ExecutablePath`), stop it by that exact PID, then start `target/debug/llama-manager-rs.exe` and record the new PID. If an instance cannot be proven to be this repo's build, ask before stopping it; if none is running, just start one.
+  - Leave the restarted app open for the user, and report the new PID. Do not stop it when the task ends.
   - The agent cannot see or click the GUI; GUI checks still need the user.
   This applies to builds only, not to `check`, `test`, `clippy`, or `fmt`.
 - `--offline` is mandatory. If a command fails because a crate is missing from the local cache, stop and ask the user. Never drop `--offline` on your own.
