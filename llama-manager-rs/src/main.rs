@@ -24,9 +24,9 @@ use gpui_kit::component::{
     v_flex,
 };use gpui_kit::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, div, px,
-    size,
+    KeyDownEvent, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, Window,
+    WindowBounds, WindowOptions, div, px, size,
 };
 
 use models::{
@@ -555,6 +555,12 @@ impl Render for LlamaManagerApp {
                     .size_full()
                     .overflow_hidden()
                     .track_focus(&self.focus_handle)
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        if event.keystroke.key == "escape" && this.stats_open {
+                            this.stats_open = false;
+                            cx.notify();
+                        }
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {

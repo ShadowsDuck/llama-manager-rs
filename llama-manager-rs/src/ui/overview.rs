@@ -539,7 +539,7 @@ impl LlamaManagerApp {
             let list_used = devices
                 .first()
                 .map(|d| d.total_bytes.saturating_sub(d.free_bytes));
-            let vram_used = vram_used_for_display(multi, list_used, live.vram_used);
+            let vram_used = vram_used_for_display(list_used, live.vram_used);
             let vram_fraction = match (vram_used, vram_total) {
                 (Some(used), Some(total)) if total > 0 => {
                     Some((used as f32 / total as f32).clamp(0.0, 1.0))
@@ -683,13 +683,10 @@ impl LlamaManagerApp {
             )
             .child(
                 canvas(
-                    move |bounds, window, _| {
-                        // Layout bounds do not include the scroll offset, but
-                        // mouse events are in window coordinates.
-                        stats_button_bounds_canvas.set(Bounds::new(
-                            bounds.origin + window.element_offset(),
-                            bounds.size,
-                        ));
+                    move |bounds, _, _| {
+                        // Prepaint bounds already include the scroll offset, so
+                        // they share the coordinate space of mouse positions.
+                        stats_button_bounds_canvas.set(bounds);
                     },
                     |_, _, _, _| {},
                 )
@@ -708,7 +705,7 @@ impl LlamaManagerApp {
                 .absolute()
                 .top(px(48.))
                 .right(px(20.))
-                .w(px(300.))
+                .w(px(340.))
                 .gap(px(2.))
                 .p(px(12.))
                 .popover_style(cx)
@@ -924,10 +921,10 @@ impl LlamaManagerApp {
         for (index, device) in devices.iter().enumerate() {
             let total = device.total_bytes.max(1);
             let list_used = device.total_bytes.saturating_sub(device.free_bytes);
-            let used = if !multi {
-                live.vram_used.unwrap_or(list_used)
-            } else {
+            let used = if multi {
                 list_used
+            } else {
+                vram_used_for_display(Some(list_used), live.vram_used).unwrap_or(list_used)
             };
             let on_device: Vec<&ServerInstance> = instances
                 .iter()
@@ -1088,7 +1085,8 @@ impl LlamaManagerApp {
                     let used = if multi {
                         list_used
                     } else {
-                        live.vram_used.unwrap_or(list_used)
+                        vram_used_for_display(Some(list_used), live.vram_used)
+                            .unwrap_or(list_used)
                     };
                     format_bytes(used.saturating_sub(reserved_first))
                 })
@@ -1408,19 +1406,12 @@ fn stat_cell(
         )
 }
 
-/// Picks the VRAM figure for the stats strip. With one GPU the live PDH value
-/// wins because the device list is a startup snapshot; with several GPUs the
-/// per-device list value is kept because the live counter aggregates adapters.
-fn vram_used_for_display(
-    multi: bool,
-    list_used: Option<u64>,
-    live_used: Option<u64>,
-) -> Option<u64> {
-    if multi {
-        list_used.or(live_used)
-    } else {
-        live_used.or(list_used)
-    }
+/// Picks the VRAM figure for the single-device view. The live PDH sample wins
+/// because the device list is a startup snapshot; a zero or missing sample
+/// falls back to the list value. The live counter sums every adapter, so
+/// multi-GPU views must keep their per-device list value instead.
+fn vram_used_for_display(list_used: Option<u64>, live_used: Option<u64>) -> Option<u64> {
+    live_used.filter(|used| *used > 0).or(list_used)
 }
 
 fn legend_row(
@@ -1622,22 +1613,24 @@ mod tests {
     #[test]
     fn single_gpu_prefers_live_vram() {
         assert_eq!(
-            vram_used_for_display(false, Some(798), Some(7_100)),
+            vram_used_for_display(Some(798), Some(7_100)),
             Some(7_100)
         );
     }
 
     #[test]
-    fn single_gpu_falls_back_to_device_list() {
-        assert_eq!(vram_used_for_display(false, Some(798), None), Some(798));
+    fn zero_live_vram_falls_back_to_device_list() {
+        assert_eq!(vram_used_for_display(Some(798), Some(0)), Some(798));
     }
 
     #[test]
-    fn multi_gpu_keeps_per_device_list_value() {
-        assert_eq!(
-            vram_used_for_display(true, Some(798), Some(7_100)),
-            Some(798)
-        );
+    fn missing_live_vram_falls_back_to_device_list() {
+        assert_eq!(vram_used_for_display(Some(798), None), Some(798));
+    }
+
+    #[test]
+    fn empty_sources_report_no_vram() {
+        assert_eq!(vram_used_for_display(None, None), None);
     }
 
     #[test]
