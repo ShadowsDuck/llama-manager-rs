@@ -149,6 +149,9 @@ tests/settings_persist.rs
   - เปลี่ยน data dir → reload → ค่ายังอยู่
 ```
 
+> C-05 ทำเป็น unit test ใน `src/backend/settings.rs` แล้ว (ไม่ต้องแยก `tests/settings_persist.rs`):
+> `app_data_dir_survives_reload`, `missing_data_dir_falls_back_without_recreating`, `empty_app_data_dir_uses_bootstrap`
+
 > แนะนำใช้ mock HTTP server ในตัว (เช่น `tiny_http` หรือ `wiremock`) เพื่อไม่ต้องพึ่งเน็ต
 
 > Job Object (`KILL_ON_JOB_CLOSE`) และ single-instance lock มี unit test จริงแล้วใน
@@ -201,8 +204,8 @@ tests/settings_persist.rs
 | ปุ่ม `Open WebUI` (server รัน / ไม่รัน) | ☐ | ☐ | ☐ |
 | ปุ่ม `Config` ในการ์ด Execution Mode → หน้า Configuration | ☐ | ☐ | ☐ |
 | Default Effort = `Off` → args มี `--reasoning off` | ☐ | ☐ | ☐ |
-| เปลี่ยน app data dir + restart | ☐ | ☐ | ☐ |
-| ลบ app data dir แล้วเปิดแอป → ใช้ default + toast, dir เดิมไม่ถูกสร้าง (C-05) | ☐ | ☐ | ☐ |
+| เปลี่ยน app data dir + restart (C-05) | ☑ | ☐ | ☐ |
+| ลบ app data dir แล้วเปิดแอป → ใช้ default + toast, dir เดิมไม่ถูกสร้าง (C-05) | ☑ | ☐ | ☐ |
 | สแกนโฟลเดอร์โมเดลใหญ่ → UI ไม่ค้าง | ☐ | ☐ | ☐ |
 
 ---

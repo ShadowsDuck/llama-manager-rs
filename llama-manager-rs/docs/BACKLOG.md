@@ -105,7 +105,7 @@
 | C-02 | Critical | DONE | P0 | C-01 | S | uninstall ขณะรัน → stop ก่อน; ลบไม่ได้ต้องแสดง error จริง |
 | C-03 | Critical | TODO | P0 | L-02 | M | ติดตั้ง `.tar.gz` ได้; `.zip` ยังได้ |
 | C-04 | Critical | DONE | P0 | — | M | เลือก Vulkan/CPU แล้วใช้ binary จริง |
-| C-05 | Critical | DOING | P0 | — | M | เปลี่ยน data dir แล้วยังอยู่หลัง restart |
+| C-05 | Critical | DONE | P0 | — | M | เปลี่ยน data dir แล้วยังอยู่หลัง restart |
 | H-01 | High | TODO | P0 | — | M | start ได้กับ ≥2 version; flag ไม่รองรับถูก skip + warning |
 | H-02 | High | TODO | P0 | — | S | `extra_args` ที่มี quote แตกถูกต้อง |
 | H-03 | High | TODO | P0 | — | M | ตัดเน็ต → error + `.part`; ไฟล์ครบเท่านั้นที่ rename |
@@ -289,17 +289,20 @@ implementation แตกไฟล์เฉพาะ zip
 - เปลี่ยน data dir → ปิด/เปิดแอป → ยังใช้ dir ใหม่
 - ข้อมูลเดิม (models/configs) ยังเข้าถึงได้หรือมีคำเตือนชัดเจน
 
-> **สถานะ 2026-12-08 — DOING (pending user verify):** แยก `get_bootstrap_dir()` (ที่อยู่ `settings.json`,
+> **สถานะ 2026-12-08 — DONE (Windows, verified):** แยก `get_bootstrap_dir()` (ที่อยู่ `settings.json`,
 > คงที่: `.portable` / OS config dir) ออกจาก data dir; `resolve_data_dir()` ใช้ `settings.appDataDir`
-> และ fallback ไป bootstrap เมื่อ path ว่าง/สร้างไม่ได้; `save_settings()` เขียน `settings.json`
+> และยอมรับเฉพาะ path ที่มีอยู่จริง (ไม่สร้าง path ที่หาย); `save_settings()` เขียน `settings.json`
 > ที่ bootstrap เท่านั้น; startup + single-instance lock ใช้ bootstrap dir; เปลี่ยน dir จาก Settings
 > แสดง warning ว่าไม่ migrate ข้อมูลเดิม · unit test 3 ตัวผ่าน:
-> `app_data_dir_survives_reload`, `unusable_data_dir_falls_back_to_bootstrap`, `empty_app_data_dir_uses_bootstrap`
-> · **ข้อจำกัด:** ผู้ใช้ที่เคยตั้ง custom dir ด้วย build เก่า (ก่อน fix) ไม่มี pointer ใน bootstrap
-> → ต้องเลือก dir ใหม่หนึ่งครั้งหลังอัปเดต; ไม่มี auto-migration ของ `backends/`/`configs/`
+> `app_data_dir_survives_reload`, `missing_data_dir_falls_back_without_recreating`, `empty_app_data_dir_uses_bootstrap`
 > · path ที่บันทึกไว้หายไป (ลบโฟลเดอร์/ไดรฟ์ยังไม่ mount) → fallback ไป bootstrap **โดยไม่สร้างโฟลเดอร์เดิมขึ้นมาใหม่**,
 > เก็บ pointer เดิมไว้ให้รอบถัดไปลองอีกครั้ง, และมี toast + log เตือน (`Data Dir Not Found`)
-> · **ยังต้องให้ผู้ใช้ตรวจ GUI:** เปลี่ยน dir → ปิด/เปิดแอป → path ยังเป็น dir ใหม่; ลบ dir แล้วเปิดแอป → ใช้ default + เตือน, dir เดิมไม่ถูกสร้างกลับ
+> · **Manual verified บน Windows (2026-12-08, reported by user):** เปลี่ยน dir → ปิด/เปิดแอป → ยังใช้ dir ใหม่;
+> ลบ dir แล้วเปิดแอป → ใช้ default + toast, dir เดิมไม่ถูกสร้างกลับ · ตรวจ filesystem โดย agent:
+> `%APPDATA%\llama-manager\settings.json` เก็บ pointer เดิม (`appDataDir`) และมี `backends/`, `configs/`,
+> `model_configs/`, `models/` อยู่ที่ bootstrap; path ที่ถูกลบยังไม่ถูกสร้าง · Linux/macOS ยังไม่ทดสอบ
+> · **ข้อจำกัด:** ผู้ใช้ที่เคยตั้ง custom dir ด้วย build เก่า (ก่อน fix) ไม่มี pointer ใน bootstrap
+> → ต้องเลือก dir ใหม่หนึ่งครั้งหลังอัปเดต; ไม่มี auto-migration ของ `backends/`/`configs/`
 
 ---
 
@@ -709,7 +712,7 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | Cleanup on quit (`OnBeforeQuit`/`OnQuit`) | ✅ | `ServerRuntime::Drop` + Job Object | — | Job Object รับประกันแม้ `Drop` ไม่ทำงาน |
 | `KillZombieProcesses` | — | — | — | **ลบแล้ว** — แทนด้วย Job Object + port guard (C-01) |
 | Single-instance guard | ✅ | `instance_lock` (named mutex / flock) | — | C-01 |
-| `migrateDirContents` (ย้ายข้อมูลเมื่อเปลี่ยน data dir) | ❌ | — | P0 | app_data_dir ไม่ persist → C-05 |
+| `migrateDirContents` (ย้ายข้อมูลเมื่อเปลี่ยน data dir) | ❌ | — | P0 | C-05 แก้ persistence แล้ว; ยังไม่มีการย้ายข้อมูล (มี warning ตอนเปลี่ยน dir) |
 | Periodic status ticker | ⚠️ | pollers | P1 | poller ซ้ำ → H-06 |
 
 ### 3.5 Diagnostics / Troubleshoot
