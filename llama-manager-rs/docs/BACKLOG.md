@@ -664,7 +664,7 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | **Overview v10 multi-instance** (tabs, launcher/detail, Stop per instance, Stop all) | ⚠️ | `ui/overview.rs`, `backend/instance.rs` | P1 | รอผู้ใช้ตรวจ GUI |
 | **GPU selection** (`--device` / `--main-gpu`) | ⚠️ | `instance::list_devices`, `backend_actions::start_instance` | P1 | เครื่องนี้มี GPU เดียว → multi-GPU ยังไม่ทดสอบ |
 | **VRAM estimate + guard** | ⚠️ | `log_parse::estimate_memory` | P1 | เตือนอย่างเดียว ไม่บล็อก Start; รอตรวจค่าเทียบของจริง |
-| **Stats popover + live metrics** (`/metrics`, `/slots`, `/props`) | ⚠️ | `runtime_metrics::sample`, `ui/overview.rs` | P1 | ต้องมี `--metrics`; รอผู้ใช้ตรวจ GUI |
+| **Stats popover + live metrics** (`/metrics`, `/slots`, `/props`) | ✅ | `runtime_metrics::sample`, `ui/overview.rs` | P1 | ต้องมี `--metrics`; ผู้ใช้ตรวจ Stats/VRAM บน Windows แล้ว |
 | **Send test request** | ⚠️ | `runtime_metrics::test_request` | P1 | ยิง `/v1/chat/completions` จริง; รอผู้ใช้ตรวจ GUI |
 | **Per-instance console logs** | ⚠️ | `ui/logs.rs` | P1 | ตาม instance ที่เลือก; รอผู้ใช้ตรวจ GUI |
 | `GetRecentLogs` | ⚠️ | `ServerRuntime::logs`, `ui/logs.rs` | P1 | per-instance แล้ว; log แอปหาย → H-05 |
