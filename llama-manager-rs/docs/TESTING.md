@@ -233,7 +233,8 @@ tests/settings_persist.rs
 | Uninstall ตอน `.exe` ถูก process อื่นล็อก → error จริง + path | ☑ | ☐ | ☐ |
 | สลับ CUDA/Vulkan/CPU (C-04) | ☑ | ☐ | — |
 | Vision/Draft/LoRA อยู่หน้า Config + Overview summary (H-14) | ☑ | ☐ | ☐ |
-| ดาวน์โหลดโมเดล + resume | ☐ | ☐ | ☐ |
+| ดาวน์โหลดโมเดล + resume (H-03) | ☑ | ☐ | ☐ |
+| ตัดเน็ตกลางดาวน์โหลด backend → error + `.part` → retry resume (H-03) | ☑ | ☐ | ☐ |
 | Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |
 | ปุ่ม `Open WebUI` (server รัน / ไม่รัน) | ☐ | ☐ | ☐ |
 | ปุ่ม `Config` ในการ์ด Execution Mode → หน้า Configuration | ☐ | ☐ | ☐ |
