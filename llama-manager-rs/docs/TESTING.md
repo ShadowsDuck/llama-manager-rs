@@ -201,7 +201,7 @@ tests/settings_persist.rs
 | Server ภายนอกไม่ถูกฆ่า | ☑ | ☐ | ☐ |
 | ปิดแอประหว่างรัน → ไม่มี orphan | ☑ | ☐ | ☐ |
 | เปิดแอปซ้อน → ถูกปฏิเสธ | ☑ | ☐ | ☐ |
-| ติดตั้ง release `.zip` | ☐ | — | — |
+| ติดตั้ง release `.zip` | ☑ | — | — |
 | ติดตั้ง release `.tar.gz` | — | ☐ | ☐ |
 | Uninstall backend ขณะ server รัน (C-02) | ☑ | ☐ | ☐ |
 | Uninstall All backends (toast + refresh) | ☑ | ☐ | ☐ |
