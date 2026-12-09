@@ -44,7 +44,7 @@ cargo build --offline
 
 ```text
 cargo check --offline --all-targets        → ผ่าน (2 dead_code warnings เดิม)
-cargo test  --offline                      → 10 passed, 0 failed
+cargo test  --offline                      → 39 passed, 0 failed
 cargo clippy --all-targets -- -D warnings  → ยัง fail จาก lint เดิม (ไม่ใช่ของงานใหม่)
 cargo fmt --check                          → ยัง fail จาก formatting diff เดิม
 ```
@@ -70,6 +70,15 @@ Warnings เดิม (ไม่เกี่ยวกับงานใหม่
 | `reasoning_off_disables_thinking` | `backend/server_mgr.rs` | `reasoningEffort = "off"` → `--reasoning off` (CR-04) |
 | `matches_cuda_versions_and_rejects_specialized_cpu` | `backend/release_mgr.rs` | การให้คะแนน/กรอง asset |
 | `backend_selection_overrides_stale_active_version` | `backend/release_mgr.rs` | `active_backend` ชนะ `active_version` ที่ค้าง + fallback variant ใหม่สุด (C-04) |
+| `extracts_tar_gz_and_hoists_wrapper_dir` | `backend/release_mgr.rs` | แตก `.tar.gz` แล้ว hoist wrapper dir ให้ `llama-server` อยู่ที่ root (C-03) |
+| `extracts_zip_with_flat_layout` | `backend/release_mgr.rs` | แตก `.zip` แบบ flat ยังทำงานเหมือนเดิม (C-03) |
+| `reads_pax_and_gnu_long_paths` | `backend/release_mgr.rs` | อ่าน PAX `path=` และ GNU long name ใน tar (C-03) |
+| `materializes_symlinks_inside_dest_only` | `backend/release_mgr.rs` | symlink ถูก copy เป็นไฟล์ และไม่หลุดออกนอก dest (L-02) |
+| `rejects_parent_dir_paths_in_tar_and_zip` | `backend/release_mgr.rs` | ปฏิเสธ `../` ทั้ง tar และ zip (L-02) |
+| `rejects_tar_entry_over_the_size_limit` | `backend/release_mgr.rs` | จำกัดขนาดรวม/extracted payload กัน zip-bomb (L-02) |
+| `supported_archive_names` | `backend/release_mgr.rs` | ตรวจนามสกุลที่รองรับ `.zip`/`.tar`/`.tar.gz`/`.tgz` (C-03) |
+| `extracts_plain_tar_and_resolves_hardlinks_from_root` | `backend/release_mgr.rs` | แตก `.tar` ธรรมดา + hardlink อ้างจาก root ของ archive (C-03/L-02) |
+| `reads_pax_linkpath_for_symlinks` | `backend/release_mgr.rs` | PAX `linkpath=` แทน linkname ที่ถูกตัดใน header (C-03) |
 | `projector_files_are_not_listed_as_models` | `backend/models_mgr.rs` | mmproj ถูกกรองออกจาก model list (H-14) |
 | `parses_synthetic_gguf_v3_header` | `backend/gguf_parser.rs` | parse GGUF header |
 | `terminating_the_job_kills_the_assigned_child` | `backend/job_object.rs` | Job Object terminate ฆ่า child จริง (C-01) |

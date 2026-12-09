@@ -103,7 +103,7 @@
 |---|---|---|---|---|---|---|
 | C-01 | Critical | DONE | P0 | — | L | server ภายนอกไม่ถูกฆ่า; ปิดแอปไม่มี orphan; เปิดแอปซ้อนถูกปฏิเสธ |
 | C-02 | Critical | DONE | P0 | C-01 | S | uninstall ขณะรัน → stop ก่อน; ลบไม่ได้ต้องแสดง error จริง |
-| C-03 | Critical | TODO | P0 | L-02 | M | ติดตั้ง `.tar.gz` ได้; `.zip` ยังได้ |
+| C-03 | Critical | DOING | P0 | L-02 | M | ติดตั้ง `.tar.gz` ได้; `.zip` ยังได้ |
 | C-04 | Critical | DONE | P0 | — | M | เลือก Vulkan/CPU แล้วใช้ binary จริง |
 | C-05 | Critical | DONE | P0 | — | M | เปลี่ยน data dir แล้วยังอยู่หลัง restart |
 | H-01 | High | TODO | P0 | — | M | start ได้กับ ≥2 version; flag ไม่รองรับถูก skip + warning |
@@ -214,7 +214,7 @@
 บน Linux/macOS release asset มักเป็น `.tar.gz` → ดาวน์โหลดแล้วแตกไม่ได้/ติดตั้งไม่สำเร็จ
 
 **ตำแหน่ง**
-- `src/backend/release_mgr.rs` — `download_and_install_release()`, `extract_zip_flat()`
+- `src/backend/release_mgr.rs` — `download_and_install_release()`, `extract_archive()`, `extract_zip()`, `extract_tar()`
 
 **สาเหตุ**
 implementation แตกไฟล์เฉพาะ zip
@@ -227,6 +227,22 @@ implementation แตกไฟล์เฉพาะ zip
 **Acceptance criteria**
 - ติดตั้ง release `.tar.gz` บน Linux ได้
 - ยังติดตั้ง `.zip` บน Windows ได้เหมือนเดิม
+
+> **สถานะ 2026-12-09 — DOING (code complete, pending user verify):** `extract_archive()` เลือก
+> `.zip` / `.tar` / `.tar.gz` / `.tgz` ตามนามสกุล; ใช้ `flate2` (MultiGzDecoder) และ tar reader ภายใน
+> (ไม่เพิ่ม crate `tar` เพราะ offline cache ไม่มี) รองรับ PAX `path=`/`linkpath=`, GNU long name/long link,
+> symlink (เทียบโฟลเดอร์ที่เก็บไฟล์) และ hardlink (เทียบ root ของ archive);
+> เก็บโครงสร้าง dir แล้ว hoist wrapper dir / dir ที่มี `llama-server` ขึ้นไปที่ root ของ backend;
+> คงสิทธิ์ execute บน Unix; cudart asset ใช้ extractor เดียวกัน · unit test 9 ตัวผ่าน
+> (`extracts_tar_gz_and_hoists_wrapper_dir`, `extracts_zip_with_flat_layout`,
+> `rejects_parent_dir_paths_in_tar_and_zip`, `rejects_tar_entry_over_the_size_limit`,
+> `materializes_symlinks_inside_dest_only`, `reads_pax_and_gnu_long_paths`,
+> `extracts_plain_tar_and_resolves_hardlinks_from_root`, `reads_pax_linkpath_for_symlinks`,
+> `supported_archive_names`)
+> · ปรับให้เข้ากับ `zip 9` (`entry.name()` คืน `Result`) พร้อมกับงานชุดนี้
+> · ตรวจ agent-side: แตก `.tar.gz` ที่สร้างด้วย `tar.exe` ของ Windows และ `.zip` จาก `Compress-Archive`
+> ผ่าน test ชั่วคราวแล้ว (ลบ test ออกแล้ว, รวม 39 tests ผ่าน)
+> · **ยังต้องให้ผู้ใช้ตรวจ GUI:** ติดตั้ง `.zip` บน Windows และ `.tar.gz` บน Linux
 
 ---
 
@@ -605,7 +621,7 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | M-14 | Medium | P1 | — | S | `models_mgr.rs` — `fetch_hf_repo_ggufs()` | ไม่ใส่ `?blobs=true` → ขนาด "Unknown", list รวม mmproj | ใช้ tree API พร้อม `blobs=true`, กรอง `.gguf` |
 | M-15 | Medium | P1 | — | S | `models_mgr.rs`, `release_mgr.rs` | download ไม่มี retry/backoff | retry 3 ครั้ง exponential, รักษา `.part` |
 | L-01 | Low | P2 | — | S | `settings.rs`, `server_mgr.rs`, `models_mgr.rs` | เขียนไฟล์ non-atomic | เขียน `.tmp` แล้ว rename |
-| L-02 | Low | P2 | C-03 | S | `release_mgr.rs` — `extract_zip_flat()` | flatten ไฟล์ + ไม่มี size limit / zip-bomb | เก็บโครงสร้าง dir, จำกัดขนาดรวม |
+| L-02 | Low | P2 | C-03 | S | `release_mgr.rs` — `extract_archive()` | ไม่มี size limit / zip-bomb, path traversal | **ทำแล้วคู่กับ C-03 (pending user verify):** เก็บโครงสร้าง dir, ปฏิเสธ absolute/`..`, จำกัด 8 GiB + 20,000 entries (copy ของ symlink/hardlink นับในงบเดียวกัน), link ต้องชี้ใน dest เท่านั้น |
 | L-03 | Low | P2 | — | S | `gguf_parser.rs` test | temp filename คงที่ | ใช้ unique temp name |
 | L-04 | Low | — | — | — | ทั้งแอป | ไม่มี single-instance lock | **DONE (C-01)** — `instance_lock` (named mutex / flock) |
 | L-05 | Low | — | — | — | `server_mgr.rs` — `stop()` | `child.kill()` hard kill | **DONE (C-01)** — Unix SIGTERM; Windows force ผ่าน Job Object |
@@ -638,7 +654,7 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | ฟีเจอร์ (Go) | สถานะ | ตำแหน่ง Rust | Priority | หมายเหตุ |
 |---|---|---|---|---|
 | `CheckReleases` — ดึง release จาก GitHub | ✅ | `release_mgr::fetch_github_releases` | — | |
-| `DownloadBackend(tag, variant)` | ✅ | `release_mgr::download_and_install_release` | — | รองรับแค่ `.zip` → C-03 |
+| `DownloadBackend(tag, variant)` | ✅ | `release_mgr::download_and_install_release` | — | `.zip` + `.tar.gz`/`.tgz` ผ่าน `extract_archive` (C-03) |
 | `GetInstalledBackends` | ✅ | `backend_actions::refresh_versions_and_backends` | — | |
 | `SetActiveBackend` / `SwitchBackend` | ✅ | `release_mgr::resolve_active_bin_dir` | — | `active_backend` ชนะ stale version + Use Backend persist (C-04) |
 | `GetInstalledVersions` | ✅ | `release_mgr::get_installed_versions` | — | |
