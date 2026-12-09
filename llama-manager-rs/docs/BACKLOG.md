@@ -242,7 +242,10 @@ implementation แตกไฟล์เฉพาะ zip
 > · ปรับให้เข้ากับ `zip 9` (`entry.name()` คืน `Result`) พร้อมกับงานชุดนี้
 > · ตรวจ agent-side: แตก `.tar.gz` ที่สร้างด้วย `tar.exe` ของ Windows และ `.zip` จาก `Compress-Archive`
 > ผ่าน test ชั่วคราวแล้ว (ลบ test ออกแล้ว, รวม 39 tests ผ่าน)
-> · **ยังต้องให้ผู้ใช้ตรวจ GUI:** ติดตั้ง `.zip` บน Windows และ `.tar.gz` บน Linux
+> · **Manual verified บน Windows (2026-12-09, reported by user):** ติดตั้ง backend `.zip` (CPU)
+> → toast สำเร็จ และกด Start ได้; agent ตรวจ filesystem: `backends\b13097-cpu\llama-server.exe`
+> มีจริง (52 ไฟล์, 64.3 MB)
+> · **ยังเหลือ:** ติดตั้ง `.tar.gz` บน Linux → C-03 ยังเป็น DOING จนกว่าจะตรวจ Linux
 
 ---
 
