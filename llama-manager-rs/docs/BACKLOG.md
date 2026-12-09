@@ -108,7 +108,7 @@
 | C-05 | Critical | DONE | P0 | — | M | เปลี่ยน data dir แล้วยังอยู่หลัง restart |
 | H-01 | High | TODO | P0 | — | M | start ได้กับ ≥2 version; flag ไม่รองรับถูก skip + warning |
 | H-02 | High | TODO | P0 | — | S | `extra_args` ที่มี quote แตกถูกต้อง |
-| H-03 | High | TODO | P0 | — | M | ตัดเน็ต → error + `.part`; ไฟล์ครบเท่านั้นที่ rename |
+| H-03 | High | DOING | P0 | — | M | ตัดเน็ต → error + `.part`; ไฟล์ครบเท่านั้นที่ rename |
 | H-04 | High | TODO | P0 | — | S | เน็ตหลุด → error ภายใน timeout ไม่ค้างตลอดไป |
 | H-05 | High | TODO | P1 | — | S | Clear log ว่างจริง; app log ไม่หาย |
 | H-06 | High | TODO | P1 | — | S | restart 5 ครั้ง → poller active 1 ตัว |
@@ -382,6 +382,25 @@ connection ขาดกลางทาง → ไฟล์ `.gguf`/zip ไม่
 **Acceptance criteria**
 - ตัดเน็ตกลางดาวน์โหลด → ได้ error + `.part` ยังอยู่ → resume ต่อได้
 - ไฟล์สมบูรณ์เท่านั้นที่ถูก rename เป็น `.gguf`
+
+> **สถานะ 2026-12-09 — DOING (code complete, pending user verify):**
+> เพิ่ม `src/backend/download.rs` เป็น helper เดียวที่ใช้ทั้งโมเดล, release asset และ cudart:
+> ดาวน์โหลดลง `.part` เสมอ, resume ด้วย `Range` + ตรวจ `Content-Range` ว่า start ตรงกับขนาด `.part`,
+> ถ้า server ตอบ 200 (ไม่รองรับ Range) จะเริ่มใหม่ทั้งไฟล์, รับเฉพาะ HTTP 200/206,
+> และเทียบขนาดจริงกับ `Content-Length`/`Content-Range`/ขนาดจาก API ก่อนให้ caller rename
+> · ไม่ครบ → คืน error และ **เก็บ `.part`** ไว้ resume; cancel ของ release ยังลบโฟลเดอร์ติดตั้งทิ้งเหมือนเดิม
+> · `models_mgr::download_model_with_progress` และ `release_mgr::download_and_install_release` รวมถึง
+> cudart asset เรียก helper นี้แทนโค้ดเดิม
+> · unit test 11 ตัวผ่าน (mock HTTP server ด้วย `TcpListener`, ไม่เพิ่ม crate):
+> `completes_when_body_matches_content_length`, `truncated_body_keeps_part_and_errors`,
+> `resumes_from_existing_part_with_206`, `restarts_when_server_ignores_range`,
+> `rejects_resume_at_the_wrong_offset`, `uses_expected_total_when_headers_omit_size`,
+> `rejects_short_body_against_expected_total`, `rejects_unexpected_http_status`,
+> `treats_complete_part_as_done_on_416`, `rejects_416_when_part_is_not_complete`,
+> `parses_content_range_forms`
+> · **ยังเหลือ:** ตัดเน็ตจริงกลางดาวน์โหลดใน GUI → error + `.part` → กด retry แล้ว resume ต่อ (Windows);
+> หมายเหตุ: ถ้า server ไม่ส่ง `Content-Length`/`Content-Range` และไม่มีขนาดจาก API จะตรวจขนาดไม่ได้
+> (กันได้เฉพาะกรณี chunked ที่ ureq รายงาน premature EOF)
 
 ---
 
@@ -681,7 +700,7 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | `DeleteModel` | ⚠️ | `models_mgr::delete_model` | P1 | UI ไม่เช็ค error → M-06 |
 | `SetModelsDir` | ✅ | `backend/settings.rs` | — | |
 | `FetchHFRepo` | ⚠️ | `models_mgr::fetch_hf_repo_ggufs` | P1 | ไม่ใส่ `?blobs=true` → M-14 |
-| `DownloadModel` (progress/resume/cancel) | ⚠️ | `models_mgr::download_model_with_progress` | P0 | ไม่ตรวจ integrity → H-03 |
+| `DownloadModel` (progress/resume/cancel) | ⚠️ | `models_mgr::download_model_with_progress` | P0 | ตรวจขนาด/resume แล้วใน `download.rs`; รอ verify ตัดเน็ตจริง → H-03 |
 | `AutoDetectMMProj` | ⚠️ | `gguf_parser::extract_model_parameters` | P1 | Rust หา mmproj ในโฟลเดอร์เดียวกับโมเดล; projector ถูกกรองออกจาก model list (H-14) |
 | `OpenFolderInExplorer` | ⚠️ | `ui/settings.rs` | P2 | Windows only → M-09 |
 | `SelectFolderDialog` / `SelectFileDialog` | ✅ | `rfd` | — | |

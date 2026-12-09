@@ -1,4 +1,5 @@
 pub mod cmd_exec;
+pub mod download;
 pub mod gguf_parser;
 pub mod hardware;
 pub mod hardware_monitor;

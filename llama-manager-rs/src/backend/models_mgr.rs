@@ -1,12 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::{Arc, atomic::AtomicBool};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -320,81 +316,41 @@ pub fn download_model_with_progress(
     let dest_path = models_dir.join(clean_name);
     let part_path = models_dir.join(format!("{clean_name}.part"));
 
-    let existing_size = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
-    let mut req = ureq::get(url).set("User-Agent", "llama-manager");
-    if existing_size > 0 {
-        req = req.set("Range", &format!("bytes={existing_size}-"));
-    }
-
-    let resp = req.call().map_err(|e| format!("Download failed: {e}"))?;
-    let status = resp.status();
-    let content_len = resp
-        .header("content-length")
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(0);
-
-    let (mut file, mut downloaded, total) = if status == 206 && existing_size > 0 {
-        let f = OpenOptions::new()
-            .append(true)
-            .open(&part_path)
-            .map_err(|e| e.to_string())?;
-        (f, existing_size, existing_size + content_len)
-    } else {
-        let f = File::create(&part_path).map_err(|e| e.to_string())?;
-        (f, 0u64, content_len)
-    };
-
-    let mut reader = resp.into_reader();
-    let mut buf = vec![0u8; 128 * 1024];
     let started_at = std::time::Instant::now();
     let mut last_emit = std::time::Instant::now();
+    let mut announced = false;
 
-    on_progress(DownloadProgress {
-        filename: clean_name.to_string(),
-        downloaded,
-        total,
-        percentage: if total > 0 {
-            (downloaded as f32 / total as f32) * 100.0
-        } else {
-            0.0
-        },
-        speed_bps: 0.0,
-        status: format!("Downloading {clean_name}..."),
-    });
-
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("Download cancelled".into());
-        }
-        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        downloaded += n as u64;
-
-        if last_emit.elapsed().as_millis() >= 150 {
+    let downloaded = super::download::download_to_part(
+        url,
+        &part_path,
+        None,
+        cancel,
+        |received, total| {
+            let elapsed = started_at.elapsed().as_secs_f64().max(0.1);
             let pct = if total > 0 {
-                (downloaded as f32 / total as f32) * 100.0
+                (received as f32 / total as f32) * 100.0
             } else {
                 0.0
             };
-            let elapsed = started_at.elapsed().as_secs_f64().max(0.1);
-            let speed_bps = downloaded.saturating_sub(existing_size) as f64 / elapsed;
-            on_progress(DownloadProgress {
-                filename: clean_name.to_string(),
-                downloaded,
-                total,
-                percentage: pct,
-                speed_bps,
-                status: format!("Downloading {clean_name} ({pct:.1}%)"),
-            });
-            last_emit = std::time::Instant::now();
-        }
-    }
+            if !announced || received == total || last_emit.elapsed().as_millis() >= 150 {
+                announced = true;
+                last_emit = std::time::Instant::now();
+                on_progress(DownloadProgress {
+                    filename: clean_name.to_string(),
+                    downloaded: received,
+                    total,
+                    percentage: pct,
+                    speed_bps: received as f64 / elapsed,
+                    status: if total > 0 {
+                        format!("Downloading {clean_name} ({pct:.1}%)")
+                    } else {
+                        format!("Downloading {clean_name}...")
+                    },
+                });
+            }
+        },
+    )?;
 
-    file.flush().map_err(|e| e.to_string())?;
-    drop(file);
     if dest_path.exists() {
         let _ = fs::remove_file(&dest_path);
     }

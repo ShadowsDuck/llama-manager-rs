@@ -120,6 +120,21 @@ Warnings เดิม (ไม่เกี่ยวกับงานใหม่
 - download ที่ content-length ไม่ตรง → error (H-03)
 ```
 
+### `download`
+
+```text
+- body ครบตาม Content-Length → สำเร็จ, ไฟล์ขนาดตรง
+- body ขาดกลางทาง → error + .part อยู่ (ไม่ rename)
+- resume 206 จาก offset ที่ถูกต้อง → ต่อไฟล์ครบ
+- server ไม่สนใจ Range (200) → เริ่มใหม่ ไม่ append ปน
+- 206 ผิด offset (Content-Range) → error, ไม่แตะ .part
+- header ไม่มี size → ใช้ expected size จาก API ยืนยันขนาด
+- short body เทียบ expected size → error `Download incomplete` (H-03)
+- HTTP 404 → error, ไม่สร้าง .part
+- 416 + `Content-Range: bytes */size` ครบแล้ว → ถือว่าจบ; ไม่ครบ → error
+- parse `Content-Range` (`bytes 0-9/10`, `bytes 5-9/*`, ค่าผิด)
+```
+
 ### `settings`
 
 ```text
@@ -157,6 +172,16 @@ tests/download.rs (mock HTTP server)
 tests/settings_persist.rs
   - เปลี่ยน data dir → reload → ค่ายังอยู่
 ```
+
+> H-03 ทำเป็น unit test ใน `src/backend/download.rs` แล้ว (mock HTTP server ด้วย `TcpListener`,
+> ไม่เพิ่ม dependency):
+> `completes_when_body_matches_content_length`, `truncated_body_keeps_part_and_errors`,
+> `resumes_from_existing_part_with_206`, `restarts_when_server_ignores_range`,
+> `rejects_resume_at_the_wrong_offset`, `uses_expected_total_when_headers_omit_size`,
+> `rejects_short_body_against_expected_total`, `rejects_unexpected_http_status`,
+> `treats_complete_part_as_done_on_416`, `rejects_416_when_part_is_not_complete`,
+> `parses_content_range_forms`
+> — การตัดเน็ตจริงระหว่างดาวน์โหลดยังอยู่ใน manual matrix
 
 > C-05 ทำเป็น unit test ใน `src/backend/settings.rs` แล้ว (ไม่ต้องแยก `tests/settings_persist.rs`):
 > `app_data_dir_survives_reload`, `missing_data_dir_falls_back_without_recreating`, `empty_app_data_dir_uses_bootstrap`

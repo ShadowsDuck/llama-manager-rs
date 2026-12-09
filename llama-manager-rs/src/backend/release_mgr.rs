@@ -3,10 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::{Arc, atomic::AtomicBool};
 
 use super::models_mgr::{DownloadProgress, format_bytes};
 
@@ -470,6 +467,7 @@ pub fn download_and_install_release(
     let _ = fs::create_dir_all(&dest_dir);
 
     let archive_path = dest_dir.join(&best.name);
+    let part_path = dest_dir.join(format!("{}.part", best.name));
     on_progress(DownloadProgress {
         filename: best.name.clone(),
         downloaded: 0,
@@ -479,52 +477,47 @@ pub fn download_and_install_release(
         status: format!("Downloading {}...", best.name),
     });
 
-    let resp = ureq::get(&best.download_url)
-        .set("User-Agent", "llama-manager")
-        .call()
-        .map_err(|e| format!("Failed to download {}: {e}", best.name))?;
-
-    let mut out = File::create(&archive_path).map_err(|e| e.to_string())?;
-    let mut reader = resp.into_reader();
-    let mut buf = vec![0u8; 128 * 1024];
-    let mut downloaded = 0u64;
-    let total = best.size.max(1);
     let started_at = std::time::Instant::now();
     let mut last_tick = std::time::Instant::now();
+    let mut announced = false;
 
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            drop(out);
+    super::download::download_to_part(
+        &best.download_url,
+        &part_path,
+        (best.size > 0).then_some(best.size),
+        cancel,
+        |received, total| {
+            let total = total.max(1);
+            if !announced || received == total || last_tick.elapsed().as_millis() >= 150 {
+                announced = true;
+                last_tick = std::time::Instant::now();
+                let pct = ((received as f32 / total as f32) * 100.0).min(100.0);
+                let speed_bps = received as f64 / started_at.elapsed().as_secs_f64().max(0.1);
+                on_progress(DownloadProgress {
+                    filename: best.name.clone(),
+                    downloaded: received,
+                    total,
+                    percentage: pct,
+                    speed_bps,
+                    status: format!("Downloading {} ({pct:.1}%)", best.name),
+                });
+            }
+        },
+    )
+    .inspect_err(|e| {
+        // Cancel keeps the old behaviour of dropping the whole install; other
+        // failures keep `.part` so a retry can resume.
+        if e.contains("cancelled") {
             let _ = fs::remove_dir_all(&dest_dir);
-            return Err("Download cancelled".into());
         }
-        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        downloaded += n as u64;
-        if last_tick.elapsed().as_millis() >= 150 {
-            let pct = ((downloaded as f32 / total as f32) * 100.0).min(100.0);
-            let speed_bps = downloaded as f64 / started_at.elapsed().as_secs_f64().max(0.1);
-            on_progress(DownloadProgress {
-                filename: best.name.clone(),
-                downloaded,
-                total,
-                percentage: pct,
-                speed_bps,
-                status: format!("Downloading {} ({pct:.1}%)", best.name),
-            });
-            last_tick = std::time::Instant::now();
-        }
-    }
-    drop(out);
+    })?;
+    fs::rename(&part_path, &archive_path).map_err(|e| e.to_string())?;
 
     if is_supported_archive(&best.name) {
         on_progress(DownloadProgress {
             filename: best.name.clone(),
-            downloaded: total,
-            total,
+            downloaded: best.size,
+            total: best.size,
             percentage: 98.0,
             speed_bps: 0.0,
             status: format!("Extracting {}...", best.name),
@@ -551,18 +544,34 @@ pub fn download_and_install_release(
                 speed_bps: 0.0,
                 status: format!("Downloading CUDA runtime {}...", cudart.name),
             });
-            if let Ok(r) = ureq::get(&cudart.download_url)
-                .set("User-Agent", "llama-manager")
-                .call()
-            {
-                let cudart_zip = dest_dir.join(&cudart.name);
-                if let Ok(mut f) = File::create(&cudart_zip) {
-                    let _ = std::io::copy(&mut r.into_reader(), &mut f);
+            let cudart_zip = dest_dir.join(&cudart.name);
+            let cudart_part = dest_dir.join(format!("{}.part", cudart.name));
+            let cudart_download = super::download::download_to_part(
+                &cudart.download_url,
+                &cudart_part,
+                (cudart.size > 0).then_some(cudart.size),
+                cancel,
+                |_, _| {},
+            );
+            match cudart_download {
+                Ok(_) => {
+                    if fs::rename(&cudart_part, &cudart_zip).is_ok() {
+                        if is_supported_archive(&cudart.name) {
+                            let _ = extract_archive(&cudart_zip, &dest_dir);
+                        }
+                        let _ = fs::remove_file(&cudart_zip);
+                    }
                 }
-                if is_supported_archive(&cudart.name) {
-                    let _ = extract_archive(&cudart_zip, &dest_dir);
+                Err(e) => {
+                    on_progress(DownloadProgress {
+                        filename: cudart.name.clone(),
+                        downloaded: 0,
+                        total: cudart.size,
+                        percentage: 99.0,
+                        speed_bps: 0.0,
+                        status: format!("CUDA runtime download failed: {e}"),
+                    });
                 }
-                let _ = fs::remove_file(&cudart_zip);
             }
         }
     }
