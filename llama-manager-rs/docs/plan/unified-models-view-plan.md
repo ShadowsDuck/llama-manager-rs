@@ -2,6 +2,10 @@
 
 Status: planning only. No application code changed by this document.
 
+Decision record: the Thai open questions in §7 were answered by the user on
+2026-12-09. §7.1 is now the binding decision log; §7.2 keeps only questions
+that are still open.
+
 Scope: merge the current `Models` page (`src/ui/models.rs`) and `Configuration`
 page (`src/ui/config.rs`) into one `Models` destination, using
 `docs/demo/llama-manager-model-v4.html` as the layout and interaction reference
@@ -21,22 +25,26 @@ Path of this plan:
   real work is structural: one master-detail page, one source of truth for the
   selected model, one save path, and a settings panel that reuses the existing
   `ServerConfig` fields instead of inventing a second config model.
-- **Two existing behaviors must be resolved before the UI can be truthful.**
+- **Two existing behaviors constrain how truthful the page can be.**
   1. Config is stored per model as
      `<app_data_dir>/configs/<model filename>.json`, keyed by filename only
      (`server_mgr::model_config_path`). Duplicate filenames in different
-     folders share one config (BACKLOG `H-12`).
+     folders share one config (BACKLOG `H-12`). **Deferred: separate task; the
+     page must document the limitation.**
   2. `start_instance()` saves the current config, then **overrides**
      `context_size`, `cache_type_k`, and `cache_type_v` with the launcher
      profile preset (`Default` / `Long context` / `Fast`), and overrides
      `device` / `main_gpu` with the launcher GPU selection. Saved settings are
-     therefore not fully authoritative at launch.
+     therefore not fully authoritative at launch. **Resolved: remove the silent
+     override; per-model config wins.**
 - **Missing demo features are small and bounded, except profiles.** Truly new
   data or UI work: tensor split, reasoning budget, draft speculative controls,
   control vector, unified KV-cache shorthand, Auto context, memory estimate in
   the panel, Fit to VRAM, dirty tracking, command preview, and profile/favorite
   persistence. Profiles and favorites are new product concepts, not a port of
-  existing data.
+  existing data. The user approved a **non-functional Profiles card placeholder**
+  in the panel; it must be visibly marked as unavailable and tracked as debt,
+  not shipped as a working feature.
 - **Existing backend support to reuse:** `gguf_parser::DetectedModelParams`
   already exposes `context_length`, `recommended_context`, `block_count`,
   `has_thinking`, `mmproj_path`, `draft_spec_type`, and sampling values.
@@ -77,19 +85,20 @@ Terminology for the page:
 | `Models` | The destination and model catalog. |
 | `Model settings` | The right-hand panel for the selected model. |
 | `Launch preset` | The existing `instance::Profile` (`Default`, `Long context`, `Fast`) chosen on the Overview launcher. This is **not** a user-created profile. |
-| `Profile` | Reserved for the demo's saved per-model configuration variants. Do not use this word for `instance::Profile` in new UI copy. |
+| `Profile` | Reserved for the demo's saved per-model configuration variants. The shipped UI is only a **disabled placeholder card**; no persistence or behavior. Do not use this word for `instance::Profile` in new UI copy. |
 | `Configuration` | Existing serialized `ServerConfig`; use only in code and migration notes, not as a navigation label. |
 
 ### 1.2 Navigation and tab model
 
 Changes to the shell:
 
-- Keep sidebar order: `Overview`, `Models`, `Console Logs`, `Releases`,
-  `Settings` (remove `Configuration`).
+- Target sidebar order: `Overview`, `Models`, `Console Logs`, `Releases`,
+  `Settings` (no `Configuration`).
 - Rename nothing else. `Console Logs` already differs from the demo's
   `Console logs`; keep the existing product term.
-- Remove `Tab::Configuration` from `src/models.rs` and from the navigation in
-  `src/main.rs`.
+- The target removes `Tab::Configuration` from `src/models.rs` and from the
+  navigation in `src/main.rs`. Sequencing matters: keep it as a fallback until
+  the panel reaches field parity, then remove it (Phase 2B).
 - Update every deep link that currently sets `Tab::Configuration`:
   - `src/ui/models.rs` → Configure action.
   - `src/ui/overview.rs` → both "Edit model" actions.
@@ -121,8 +130,9 @@ of the approved shells in the GPUI Kit design guides.
 │             │                            │ Speed                        │
 │             │                            │ Server                       │
 │             │                            │ Advanced (collapsed)         │
+│             │                            │ Profiles (unavailable)       │
 │             │                            │ [Reset]          [Save]      │
-│             │                            │ Command preview (mono)       │
+│             │                            │ Command preview (later)      │
 └─────────────┴────────────────────────────┴──────────────────────────────┘
 ```
 
@@ -193,8 +203,8 @@ Regions and ownership:
 | Hugging Face GGUF downloader | `Models` → `Discover` | Keep the repo input, search, and result download actions. |
 | Server & model parameters | `Models` → `Installed` → right panel | All existing fields remain reachable. |
 | Models directory / default model / app data | `Settings` | Global app settings, not per-model. Show the models path as read-only text in the catalog header with a "Change in Settings" action. |
-| Launch preset selector | `Overview` launcher | Do not duplicate it inside the model panel until the override behavior is resolved. |
-| Demo `Profiles` table | Not implemented by default | See §5. Existing `instance::Profile` is a different concept. |
+| Launch preset selector | `Overview` launcher | Decision: per-model config wins. The launcher preset must no longer override saved context/KV silently; demote it to an explicit opt-in or remove it. Do not duplicate it in the model panel. |
+| Demo `Profiles` table | Panel placeholder card only | Non-functional card, visibly marked unavailable. No persistence, no launch behavior. See §5.2. Existing `instance::Profile` is a different concept. |
 
 ### 1.6 State model
 
@@ -212,7 +222,7 @@ New fields (names are proposals, not code):
 | `models_search: Entity<InputState>` | Filters installed rows by filename/quant. |
 | `discover_search` / existing HF inputs | Reuse existing entities. |
 | `model_panel_open: bool` | Optional for narrow layouts; panel visibility. |
-| `model_panel_width: f32` | Only if resizable is approved in phase 2. |
+| `model_panel_width: f32` | Only if resizing is approved later (Phase 5). |
 
 Derived state, not stored:
 
@@ -252,17 +262,18 @@ Save
   → loaded_config_snapshot = cfg
   → toast + status near Save
 
-Start (Overview launcher, current behavior)
+Start (Overview launcher, target behavior)
   → collect_server_config()
   → save_model_config()
-  → override context/KV from instance::Profile
-  → override device/main_gpu from launcher GPU
+  → use per-model config as the source of truth
+  → optional explicit preset override only when the user turns it on
   → build_server_args()
 ```
 
-The override step in `start_instance()` is the main behavioral decision that
-must be resolved before the panel can claim "these are the settings used to
-run".
+Resolved: per-model config is authoritative. The current silent override of
+`context_size`, `cache_type_k`, `cache_type_v`, `device`, and `main_gpu` inside
+`start_instance()` must be removed or made opt-in with a visible label. The
+panel may then claim "these are the settings used to run".
 
 ---
 
@@ -291,10 +302,10 @@ implementation.
 | 13 | Switch `32×18`, checked green | `clean_switch` is `36×20`, checked near-white track, dark thumb, spring. | Reuse `clean_switch`; no green switch. |
 | 14 | Range input with `linear-gradient` track | `DESIGN.md` forbids gradients; motion/color must use tokens. | Use GPUI Kit `Slider` (already used for `-ngl` and threads). No custom track gradient. |
 | 15 | Status badge: 24px high, radius 12, green dot, green text anywhere | Status pill is full radius with a 6px dot; active uses green tint 12% fill / 35% border. Loading color is an open `DESIGN.md` gap. | Use `status_pill` / existing badge helpers. Do not invent a second pill. |
-| 16 | Two search inputs in the catalog (`models`, `profiles`) plus settings search | One search per region; the profile table is out of scope by default. | Keep one model search in the catalog; search settings only if per-setting search is approved. |
+| 16 | Two search inputs in the catalog (`models`, `profiles`) plus settings search | One search per region; the profile table is not shipped, only a disabled placeholder card. | Keep one model search in the catalog; search settings only if per-setting search is approved. |
 | 17 | Info icon hidden until row hover/focus | `DESIGN.md`: never hide the only path to an action behind hover; tooltips supplement, not replace, labels. | Put help text below the field or use `.tooltip()` on a visible, focusable label. |
 | 18 | Delete icon opacity 0 until row hover | Explicitly forbidden: "Never hide the only path to an action behind hover." | Keep a visible `Configure` action and a visible overflow/delete action, or a visible icon button with an accessible name. |
-| 19 | Favorite star per row | New state; no favorite field in `LocalModel` or persistence. | Out of scope unless approved; see §5. |
+| 19 | Favorite star per row | New state; no favorite field in `LocalModel` or persistence. | Out of scope per §7.1; see §5. |
 | 20 | Sticky table header inside a custom scroll div | Table header/body ownership is a component concern. | Use the existing table helpers; keep the header outside the scrolling body. |
 | 21 | Panel `width:420`, `border-left: rgba(white,.08)`, draggable green handle | Panel is a surface; green handle would be decorative accent use. The GPUI Kit design guides allow resizable master-detail regions, but structural borders use theme tokens. | Use `border_subtle`/surface tone; use `h_resizable` only if resizing is approved, with a neutral handle. |
 | 22 | Memory bar uses arbitrary `#5a5a5a` / `#7a7a7a` and green KV segment | Green is allowed for GPU memory bars and charts, but other grays should be tokens. | Use theme helpers for weights/buffers; keep green only for the KV/GPU series per `DESIGN.md`. |
@@ -333,6 +344,10 @@ implementation.
   with the `Changes apply on next start` note.
 - **States:** rest, hover, pressed, selected, focus-visible, disabled, loading,
   error. Every row action and panel action must remain reachable by keyboard.
+- **Single deliberate placeholder:** the `Profiles` card is the only disabled
+  control allowed, because the user approved it as a visible placeholder. It
+  must say it is unavailable, not pretend to be interactive. No other dead
+  control is acceptable.
 - **Numbers and paths:** mono. Long paths truncate in a fixed lane; never push
   adjacent controls.
 - **The panel scrolls, not the page.** The catalog table body scrolls
@@ -372,7 +387,7 @@ Legend:
 
 | Demo control (flag) | Demo default | Current code | Gap | Plan |
 |---|---|---|---|---|
-| Main GPU (`--main-gpu`) | `GPU 0` | `main_gpu` numeric input; `start_instance()` overrides it from launcher GPU selection; `gpu_devices` exists | Numeric input instead of a device picker; per-model value is overridden at start; no multi-GPU test on this machine | Populate a `Select` from `gpu_devices` when more than one GPU exists; show a hint that the launcher GPU selection wins until that behavior is resolved. |
+| Main GPU (`--main-gpu`) | `GPU 0` | `main_gpu` numeric input; `start_instance()` currently overrides it from launcher GPU selection; `gpu_devices` exists | Numeric input instead of a device picker; per-model value is overridden at start; no multi-GPU test on this machine | Populate a `Select` from `gpu_devices` when more than one GPU exists; after Phase 2B removes the override, the per-model value wins. |
 | Split mode (`--split-mode`) | `layer` | `split_mode` select: `none`, `layer`, `row`; default `none` | Values match demo; default differs | Keep the select. Show it only with more than one GPU. |
 | Tensor split (`--tensor-split`) | Empty = auto | **New**: no `tensor_split` field, no UI | Missing field and missing verified flag | Add only after verifying `--tensor-split` syntax with the installed `llama-server --help`. Hide when one GPU. Do not guess "2,1" parsing rules. |
 
@@ -479,10 +494,11 @@ These must remain reachable; do not silently drop them during the merge.
 
 ### 3.12 Behavioral mismatches to resolve before calling the page truthful
 
-1. **Launch override.** `start_instance()` overrides context/KV with
-   `instance::Profile` and overrides GPU fields with the launcher selection.
-   The panel must either become authoritative, or state clearly that a launch
-   preset overrides these values. This is the largest product decision.
+1. **Launch override — resolved: per-model config wins.** `start_instance()`
+   currently overrides context/KV with `instance::Profile` and overrides GPU
+   fields with the launcher selection. Remove that silent override. If a launch
+   preset remains, it becomes an explicit opt-in with a visible label. The panel
+   is the source of truth.
 2. **Config identity.** `model_config_path()` keys by filename. Two models with
    the same filename share a config (`H-12`). The unified page should not make
    this more visible without fixing it or documenting it.
@@ -513,9 +529,11 @@ These must remain reachable; do not silently drop them during the merge.
 8. `Context extension` (under Advanced): RoPE scaling/scale/base.
 9. `Speculative decoding` (under Advanced): type, draft model, draft max/min,
    draft GPU layers.
-10. `Adapters` (under Advanced): LoRA list, control vector (if approved).
+10. `Adapters` (under Advanced): LoRA list. Control vector only if separately
+    requested and verified.
 11. `Extra arguments` (under Advanced).
-12. Footer: dirty state, `Reset`, `Save`, command preview.
+12. `Profiles`: disabled placeholder card, clearly marked unavailable. No table.
+13. Footer: dirty state, `Reset`, `Save`, command preview (preview deferred).
 
 This order keeps the demo's hierarchy but makes the advanced boundary explicit
 and keeps frequently changed runtime controls near the top.
@@ -547,7 +565,7 @@ Guides, and `unslop`.
 | Confirmation dialog | `Dialog` / `AlertDialog` via `WindowExt` | Use for delete. |
 | Download progress | Existing download toast + `Progress` | Keep. |
 | Command preview | Mono text block + `Clipboard` or clipboard action | Verify the clipboard API; do not fake a Copy button. |
-| Resizable panel | `h_resizable`, `resizable_panel`, `ResizableState` | Available, but not required for phase 1. |
+| Resizable panel | `h_resizable`, `resizable_panel`, `ResizableState` | Available, but deferred to Phase 5; fixed width first. |
 | Memory bar | `div` segments with theme tokens; `chart` only if a real chart is needed | Do not add a chart library for one bar. |
 | Icons | Lucide `IconName` | One family only. |
 
@@ -563,11 +581,11 @@ Guides, and `unslop`.
 | Hover-only delete and info icons | Explicitly forbidden: the only path to an action cannot be hover-only. Inspired-by-AI hover toolbars are called out by the design guides and `unslop`. | Visible `Configure` + overflow menu/visible delete; visible help text or tooltip on a focusable label. |
 | Two/three search boxes on one screen | Redundant search regions; `unslop` warns against noisy chrome. | One search per visible region; remove the profile search unless profiles ship. |
 | Favorites (stars) | New data and persistence; no current field. | Out of scope; add only with a persistence design. |
-| Profiles table and "Save as new profile" | New data model; conflicts with `instance::Profile`; needs file format, naming, migration, and launch semantics. | Out of scope by default; see §5 and open questions. |
-| Per-setting search that filters arbitrary rows | New behavior; requires stable row identity, matching, and auto-expansion of hidden groups. Useful but not required. | Phase 2 optional; keep the current advanced disclosure first. |
-| "Fit to VRAM" | Backend can estimate (`estimate_memory`), but there is no fit algorithm and no guarantee that context is the only lever. | Phase 2: implement a pure helper that reduces context by the model's native steps and re-estimates; show the proposed value before applying. Do not silently change GPU layers. |
-| "Reload model" when settings changed | Requires stop/start, applied-config comparison, and safe handling of running instances. `ServerInstance.config` makes comparison possible, but restart semantics are not designed. | Phase 2 or later. Phase 1 states "Changes apply on next start." |
-| Resizable panel with a green handle | Resizing is supported, but the handle color is decorative accent. | Fixed 380px panel in phase 1; if resizing is added, use a neutral `resize_handle` and persist the width. |
+| Profiles table and "Save as new profile" | New data model; conflicts with `instance::Profile`; needs file format, naming, migration, and launch semantics. | Decisions: ship a **non-functional panel card placeholder only**, visibly marked unavailable. No table, no persistence, no launch behavior. Full feature stays out of scope. |
+| Per-setting search that filters arbitrary rows | New behavior; requires stable row identity, matching, and auto-expansion of hidden groups. Useful but not required. | Deferred to Phase 5; keep the current advanced disclosure first. |
+| "Fit to VRAM" | Backend can estimate (`estimate_memory`), but there is no fit algorithm and no guarantee that context is the only lever. | Deferred to Phase 5: implement a pure helper that reduces context by the model's native steps and re-estimates; show the proposed value before applying. Do not silently change GPU layers. |
+| "Reload model" when settings changed | Requires stop/start, applied-config comparison, and safe handling of running instances. `ServerInstance.config` makes comparison possible, but restart semantics are not designed. | Phase 5 or later. Phase 1 states "Changes apply on next start." |
+| Resizable panel with a green handle | Resizing is supported, but the handle color is decorative accent. | Fixed 380px panel in the first implementation; if resizing is added, use a neutral `resize_handle` and persist the width. |
 | Command execution from the preview | The app spawns `llama-server`; a shell command surface invites command injection and bypasses validation. | Read-only preview plus Copy. Never execute pasted text. |
 | Parsing the demo's "Auto" values as new flags | AGENTS.md forbids guessing CLI flags. | Verify every new flag with the installed `llama-server --help`; if not verifiable, omit it. |
 
@@ -591,7 +609,7 @@ Guides, and `unslop`.
 | Tensor split | Medium | S–M | Field + flag verification + hidden on single GPU. |
 | Reasoning budget / draft min | Medium | S–M | Only if `--help` confirms the flags. |
 | Control vector | Medium | S–M | New field, file picker, flag verification. |
-| Profiles per model | Low–Medium | L | New data model, migration, launch semantics, UI. Not a settings-port task. |
+| Profiles per model | Low–Medium | L | New data model, migration, launch semantics, UI. Only a disabled placeholder card ships in this task. |
 | Favorites | Low | S–M | New persisted field + filter/sort. |
 | Live reload of running instance | Medium | M–L | Stop/start, race handling, applied snapshot, user feedback. |
 | Per-setting search | Medium | M | Filtering hidden groups, empty states, keyboard focus. |
@@ -657,6 +675,9 @@ Unit-testable without GUI:
   native context;
 - memory estimate uses the model's `context_length` / `block_count` when
   available;
+- starting from a saved config uses its context/KV/device values, not a launch
+  preset;
+- the Profiles placeholder never contributes arguments or config keys;
 - no new config field is silently dropped by `serde` defaults.
 
 Requires GUI verification by the user:
@@ -694,15 +715,28 @@ it. The multi-GPU group may still read the real `gpu_devices` count.
 ### 5.2 Other exclusions
 
 - **Playground / in-app chat** — already removed by CR-03; never recreate.
-- **Profiles table and "Save as new profile"** — new data model; not required
-  for the merge. Existing `instance::Profile` is a launch preset, not a saved
-  profile.
-- **Favorite stars** — no persistence and no current field.
-- **Per-setting search** — optional phase 2; not required for the first merge.
-- **Resizable panel** — optional phase 2; fixed width first.
-- **Reload running model** — optional phase 2; phase 1 says changes apply on
-  next start.
-- **Fit to VRAM** — optional phase 2, and only after the fit policy is approved.
+- **Profiles table and "Save as new profile"** — the feature stays out of
+  scope: new data model, persistence, migration, and launch semantics. Existing
+  `instance::Profile` is a launch preset, not a saved profile.
+  - **Approved exception:** a **non-functional Profiles card** in the panel,
+    placed after `Extra arguments` and before the footer.
+  - The card shows the section title `Profiles`, one line of explanatory copy
+    (`Not available yet. One model will be able to keep several named
+    configurations.`), and a disabled `Save as new profile` button.
+  - It must not look broken: use the disabled control state, a muted helper
+    line, and no fake rows. Do not show an empty table with dead icons.
+  - It stores nothing, loads nothing, and never reaches `ServerConfig`,
+    `build_server_args`, or the launch path.
+  - Track it in `docs/BACKLOG.md` as a visible placeholder so it is removed or
+    completed later. A disabled control is technical debt, not a feature.
+- **Favorite stars** — out of scope; no persistence and no current field.
+- **Per-setting search** — out of scope; not required for the first merge.
+- **Resizable panel** — out of scope; fixed 380px first.
+- **Reload running model** — out of scope; phase 1 says changes apply on next
+  start.
+- **Fit to VRAM** — out of scope for this task; needs an approved fit policy.
+- **Command preview / Copy** — out of scope for this task; do it after H-02
+  quoting is fixed.
 - **Command execution** — never.
 - **Control vector** — only if explicitly requested and verified.
 - **Light theme** — `DESIGN.md` says dark-only; do not derive one.
@@ -721,23 +755,29 @@ M-06 are separate tasks unless the user explicitly bundles them.
 
 ### Phase 0 — Decisions and guardrails
 
-- [ ] Confirm the page name `Models` and removal of `Configuration` from the
+Decisions are confirmed (see §7.1). Remaining work:
+
+- [x] Confirm the page name `Models` and removal of `Configuration` from the
       sidebar.
-- [ ] Decide whether per-model saved settings are authoritative at start, or
-      whether launch presets override context/KV. Update copy and behavior
-      accordingly.
-- [ ] Confirm profiles/favorites are out of scope.
-- [ ] Confirm whether the panel is fixed-width or resizable.
-- [ ] Confirm the exact new-flag set to verify.
+- [x] Decide whether per-model saved settings are authoritative at start, or
+      whether launch presets override context/KV. **Resolved: per-model config
+      wins; remove the silent preset override or make it explicit opt-in.**
+- [x] Confirm profiles/favorites are out of scope. **Resolved: favorites out;
+      Profiles ships as a disabled placeholder card only.**
+- [x] Confirm the panel is fixed-width. **Resolved: fixed ~380px.**
+- [x] Confirm new-flag verification is allowed. **Resolved: allowed, using the
+      installed backend's `llama-server --help`.**
+- [ ] Record the exact `llama-server --help` output for the flags in §4.4.
 - [ ] Record the current Clippy baseline and test baseline before edits.
+- [ ] Add the disabled Profiles placeholder card to `docs/BACKLOG.md` as debt.
 
 Exit criteria: decisions recorded in this plan or `BACKLOG.md`; no unresolved
 question blocks phase 1.
 
 ### Phase 1 — Shell, navigation, and selection
 
-- [ ] Remove `Tab::Configuration`; update `Tab::title`.
-- [ ] Remove the Configuration nav item; keep the sidebar order.
+- [ ] Keep `Tab::Configuration` as a temporary fallback during Phase 1. Do not
+      remove the nav item until Phase 2 proves field parity in the new panel.
 - [ ] Update Overview deep links to `Tab::Models` plus model selection.
 - [ ] Add `selected_model_path` and path-based selection helpers.
 - [ ] Add the `Installed` / `Discover` subview switch using an existing
@@ -746,11 +786,10 @@ question blocks phase 1.
 - [ ] Keep the existing models table as the starting point; remove
       index-based actions.
 - [ ] Add the right panel scaffold with an empty state.
-- [ ] Delete the old Configuration page renderer only after all fields are
-      reachable in the panel.
 
 Exit criteria: navigation works; `cargo check`, tests, Clippy, and fmt pass;
-no field is unreachable; old deep links still open the correct model.
+every existing field still has a reachable UI; old deep links open the correct
+model. The old Configuration page may still exist as a fallback.
 
 ### Phase 2 — Panel with existing fields
 
@@ -764,9 +803,28 @@ no field is unreachable; old deep links still open the correct model.
 - [ ] Add Auto-detect, and make it update dirty state.
 - [ ] Add delete confirmation and `Result` handling.
 - [ ] Add running/loading/stopped status by model path.
+- [ ] Add the disabled `Profiles` placeholder card after `Extra arguments`.
 
-Exit criteria: all existing `ServerConfig` fields are reachable; save/load
-round trip works; no regressions in Overview/launcher; tests pass.
+Exit criteria: all existing `ServerConfig` fields are reachable in the panel;
+save/load round trip works; no regressions in Overview/launcher; tests pass.
+
+### Phase 2B — Behavioral truth and safety fixes (separate commits)
+
+Keep these separate from the UI merge.
+
+- [ ] Remove the silent launch override of context/KV and device in
+      `start_instance()`; per-model config wins. If a launch preset remains,
+      make it explicit opt-in and label it.
+- [ ] Add the `0.0.0.0` host warning/confirmation (H-13).
+- [ ] After field parity is proven, remove `Tab::Configuration` from
+      `src/models.rs`, the nav item and render arm in `src/main.rs`, and delete
+      the standalone renderer in `src/ui/config.rs`.
+- [ ] Update `Tab::title` and any remaining `Tab::Configuration` references.
+- [ ] Add a config round-trip test proving the saved values reach
+      `build_server_args` unchanged.
+
+Exit criteria: the launcher uses the saved per-model config; `Configuration` is
+gone from the nav; H-13 is handled; tests pass.
 
 ### Phase 3 — DESIGN alignment and layout polish
 
@@ -801,16 +859,21 @@ Only after flag verification:
 - [ ] Fix or document router `models_dir` ownership.
 
 Exit criteria: every exposed control has a verified flag and a persistence
-path; no dead controls; tests cover mapping.
+path; no dead controls except the explicitly tracked, disabled Profiles
+placeholder; tests cover mapping.
 
-### Phase 5 — Optional value-adds (only if approved)
+### Phase 5 — Deferred value-adds ("phase 2" in the decision log)
+
+These are approved in principle but deliberately deferred until the merged page
+is stable.
 
 - [ ] Memory estimate in the panel, using the selected model's real metadata.
 - [ ] Fit to VRAM / fit context, with a preview and undo/Reset.
 - [ ] Command preview + Copy, after H-02 quoting is correct.
 - [ ] Resizable panel with neutral handle and persisted width.
 - [ ] Per-setting search with auto-expanded groups.
-- [ ] Profiles (new data model) and favorites (new persistence).
+- [ ] Full Profiles data model and favorites. The disabled placeholder card
+      ships earlier; the working feature does not.
 
 Exit criteria: each item has its own decision and tests; no silent behavior
 changes.
@@ -828,45 +891,48 @@ clearly pending.
 
 ---
 
-## 7. Open Questions (Thai)
+## 7. Decisions and Remaining Questions (Thai)
 
-1. **ชื่อหน้าและเมนู:** ยืนยันใช้ชื่อ `Models` (พหูพจน์) และลบ `Configuration`
-   ออกจาก sidebar ใช่หรือไม่? (แนะนำ: ใช่)
-2. **แหล่งความจริงของ config:** ตอน Start ควรใช้ค่าที่บันทึกไว้ต่อโมเดล
-   (`configs/<model>.json`) เป็นหลัก หรือให้ launch preset (`Default` /
-   `Long context` / `Fast`) override context/KV เหมือนปัจจุบัน? (แนะนำ: ให้
-   per-model config เป็นหลัก และถ้ายังเก็บ preset ให้แสดงชัดว่า override
-   อะไร)
-3. **Profiles:** จะทำตาราง Profiles และ `Save as new profile` ในรอบนี้หรือยัง?
-   (แนะนำ: ยังไม่ทำ เพราะเป็น data model ใหม่ และชนกับ `instance::Profile`)
-4. **Favorites:** ต้องมี star/favorite ต่อโมเดลหรือไม่? (แนะนำ: ยังไม่ทำ)
-5. **ที่อยู่ไฟล์ plan:** ใช้ `llama-manager-rs/docs/plan/unified-models-view-plan.md`
-   ตามที่เขียนไว้ หรือต้องการชื่ออื่น?
-6. **Panel:** ใช้ความกว้างคงที่ประมาณ 380px ก่อน หรือทำ resizable
-   (`h_resizable`) ตั้งแต่รอบแรก? (แนะนำ: คงที่ก่อน)
-7. **Discover:** ย้าย Curated Models + Hugging Face downloader ไปเป็น subview
-   `Discover` ภายในหน้า Models ใช่หรือไม่? (แนะนำ: ใช่)
-8. **Memory estimate / Fit to VRAM:** ต้องการในรอบแรกหรือรอบถัดไป?
-   (แนะนำ: รอบถัดไป เพราะต้องตัดสินใจนโยบายการลด context/layers)
-9. **Command preview:** ต้องแสดงคำสั่ง `llama-server` แบบ read-only พร้อมปุ่ม
-   Copy หรือไม่? (แนะนำ: แสดงหลังแก้ H-02 เรื่อง quote ให้ถูกก่อน)
-10. **Metrics:** คงบังคับเปิด `--metrics` เพื่อให้ Overview มี stats หรือจะให้
-    ผู้ใช้ปิดได้พร้อมคำเตือน? (แนะนำ: คงบังคับเปิด แต่แสดงคำอธิบาย)
-11. **Flags ใหม่:** อนุญาตให้รัน `llama-server --help` จาก backend ที่ติดตั้ง
-    เพื่อยืนยัน `--tensor-split`, `--reasoning-budget`, `--spec-draft-n-min`,
-    `--control-vector`, `--no-jinja`, `--no-cont-batching` หรือไม่?
-    (จำเป็นตาม AGENTS.md; ถ้ายืนยันไม่ได้ จะไม่เพิ่ม control เหล่านั้น)
-12. **Default values:** จะปรับ default ของแอปให้ตรง demo หรือคงค่าเดิม?
-    (เช่น temp 0.7 vs 0.65, top-p 0.9 vs 0.95, repeat 1.1 vs 1.0, batch 512
-    vs 4096, port 8080 vs auto) — แนะนำ: คงค่าเดิมเพื่อไม่ให้ config ผู้ใช้
-    เปลี่ยนพฤติกรรมโดยไม่ตั้งใจ
-13. **H-12:** จะแก้ config key ให้ผูกกับ absolute path ในรอบนี้หรือแยกเป็นงาน
-    ต่างหาก? (แนะนำ: แยกงาน แต่ต้องระบุใน UI/plan ว่าโมเดลชื่อซ้ำกันยังแชร์
-    config)
-14. **H-13:** ต้องเพิ่มคำเตือน/ยืนยันเมื่อ host เป็น `0.0.0.0` ในรอบนี้หรือไม่?
-    (เป็นความเสี่ยงด้านความปลอดภัย; แนะนำ: ทำก่อนถือว่างานเสร็จ)
-15. **หน้าจอแคบ:** ที่ 960px จะยอมให้ตารางเหลือคอลัมน์น้อยลง (ตัด `Modified`)
-    และซ่อนข้อความรองหรือไม่? (แนะนำ: ใช่; ห้ามซ่อน action เดียว)
+### 7.1 Decision log (2026-12-09)
+
+มติต่อไปนี้ถือเป็นข้อผูกมัดของ plan นี้แล้ว
+
+| # | หัวข้อ | มติ | ผลต่อ plan |
+|---|---|---|---|
+| 1 | ชื่อหน้าและเมนู | `Models` (พหูพจน์), ลบ `Configuration` | §1.1, §1.2, Phase 1 |
+| 2 | แหล่งความจริงของ config | per-model config ชนะ | ลบ silent override ใน `start_instance()`; preset ต้องเป็น opt-in (§1.7, §3.12, Phase 2B) |
+| 3 | Profiles | ยังไม่ทำ function แต่ทำ card UI รอไว้ | disabled placeholder card เท่านั้น (§5.2, Phase 2) |
+| 4 | Favorites | ยังไม่ทำ | อยู่นอก scope |
+| 5 | ชื่อไฟล์ plan | คงชื่อเดิม | `docs/plan/unified-models-view-plan.md` |
+| 6 | Panel | ความกว้างคงที่ ~380px | ไม่ทำ `h_resizable` ในรอบนี้ |
+| 7 | Discover | ย้าย Curated + Hugging Face เป็น subview | §1.5, Phase 1 |
+| 8 | Memory estimate / Fit to VRAM | เลื่อนไป phase ถัดไป | อยู่ใน Phase 5 |
+| 9 | Command preview | เลื่อนไปหลังแก้ H-02 | อยู่ใน Phase 5 |
+| 10 | Metrics | บังคับเปิด + อธิบาย | คง checkbox/ข้อความอธิบาย; ไม่ทำ toggle |
+| 11 | ตรวจ flags | อนุญาตให้รัน `llama-server --help` | §4.4 เป็น checklist บังคับ |
+| 12 | ค่า default | คงค่าเดิม | ห้ามเปลี่ยน temp/top-p/repeat/batch/port โดยไม่มีการอนุมัติใหม่ |
+| 13 | H-12 config key | แยกงานต่างหาก | ระบุข้อจำกัดเรื่องชื่อไฟล์ซ้ำใน UI/plan; ไม่แก้ในงานนี้ |
+| 14 | H-13 LAN warning | ทำก่อนถือว่างานเสร็จ | อยู่ใน Phase 2B |
+| 15 | หน้าจอ 960px | ตัด `Modified` + truncate | §1.3, Phase 3 |
+
+### 7.2 Questions still open
+
+1. **ตำแหน่ง backend ที่ใช้ตรวจ flags:** ต้องระบุ path ของ `llama-server`
+   ที่ติดตั้งผ่าน app settings (`app_data_dir`/backend) เพื่อรัน `--help`
+   ได้จริง — ให้ agent ค้นหาเองได้ หรือผู้ใช้จะชี้ path?
+2. **Flags ที่ตรวจแล้วไม่มี:** ถ้า `--tensor-split`, `--reasoning-budget`,
+   `--spec-draft-n-min`, `--control-vector`, `--no-jinja`, หรือ
+   `--no-cont-batching` ไม่มีใน backend ที่ติดตั้ง ให้ตัด control นั้นออกแล้ว
+   บันทึกใน `BACKLOG.md` ใช่หรือไม่? (แนะนำ: ใช่)
+3. **ข้อความ placeholder ของ Profiles:** ใช้ข้อความภาษาอังกฤษตาม §5.2
+   (`Not available yet. One model will be able to keep several named
+   configurations.`) หรือต้องการข้อความไทย/ข้อความอื่น?
+4. **H-12 ใน UI:** จะแสดงคำเตือนเรื่อง config ชนกันเมื่อชื่อไฟล์ซ้ำหรือไม่?
+   (แนะนำ: แสดง hint ที่ panel header จนกว่างาน H-12 จะเสร็จ)
+5. **Preset ที่เหลือ:** ถ้ายังเก็บ `Default` / `Long context` / `Fast` ไว้เป็น
+   ทางเลือกหลังจาก per-model config ชนะ ต้องการให้มันเป็นปุ่ม "Apply preset"
+   ที่เขียนค่าลงฟอร์ม (แก้ไขได้ก่อน Save) หรือเป็น override ตอน Start แบบ
+   explicit? (แนะนำ: Apply preset ที่เขียนลงฟอร์ม เพื่อให้เห็นค่าก่อน Save)
 
 ---
 
@@ -879,7 +945,7 @@ clearly pending.
 | `src/ui/models.rs` | Become the unified page: catalog, Discover, panel, actions. |
 | `src/ui/config.rs` | Extract reusable field sections into the panel; remove the standalone page after parity. |
 | `src/ui/overview.rs` | Redirect edit actions to `Tab::Models`; keep launcher behavior. |
-| `src/backend_actions.rs` | Path-based selection, dirty snapshot, save/reset, estimate/preview helpers; resolve launch override if approved. |
+| `src/backend_actions.rs` | Path-based selection, dirty snapshot, save/reset helpers; remove the silent launch override so the per-model config wins. |
 | `src/backend/server_mgr.rs` | Only if new verified fields/flags are added; config identity if H-12 is in scope. |
 | `src/backend/settings.rs` | Only if `models_dir` ownership is normalized. |
 | `src/ui/mod.rs` | Reuse helpers; add shared page-specific helpers only if reused. |
