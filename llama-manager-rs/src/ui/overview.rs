@@ -188,18 +188,6 @@ impl LlamaManagerApp {
                                 cx,
                             )),
                     )
-                    .child(
-                        v_flex()
-                            .w(px(170.))
-                            .gap(px(4.))
-                            .child(field_label("Profile", muted))
-                            .child(crate::ui::clean_select(
-                                &self.profile_select,
-                                false,
-                                window,
-                                cx,
-                            )),
-                    )
                     .when(multi, |el| {
                         el.child(
                             v_flex()
@@ -230,8 +218,8 @@ impl LlamaManagerApp {
                     .gap(px(8.))
                     .flex_wrap()
                     .items_center()
-                    .child(chip("Context", format_context(plan.profile.context())))
-                    .child(chip("KV cache", plan.profile.cache_type()))
+                    .child(chip("Context", format_context(plan.context_size)))
+                    .child(chip("KV cache", plan.kv_type.clone()))
                     .when(multi, |el| el.child(chip("Runs on", gpu_label)))
                     .child(chip("Port", plan.port.to_string()))
                     .child(
@@ -273,7 +261,6 @@ impl LlamaManagerApp {
         let context = server.context;
         let layers = server.layers;
         let kv = server.kv_type.clone();
-        let profile = server.profile.label();
         let gpu = server.gpu;
         let multi = self.gpu_devices.len() > 1;
         let test_pending = server.test_pending;
@@ -359,7 +346,6 @@ impl LlamaManagerApp {
                     .child(chip("Port", port.to_string()))
                     .child(chip("Layers", layers.to_string()))
                     .child(chip("KV", kv))
-                    .child(chip("Profile", profile))
                     .when(multi, |el| {
                         el.child(chip(
                             "Runs on",

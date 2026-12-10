@@ -158,6 +158,9 @@ impl Profile {
 #[derive(Clone, Debug, Default)]
 pub struct LauncherPlan {
     pub profile: Profile,
+    /// Context/KV from the per-model config, shown in launcher chips.
+    pub context_size: u32,
+    pub kv_type: String,
     pub gpu: Option<usize>,
     pub port: u16,
     pub estimate: MemoryPlan,

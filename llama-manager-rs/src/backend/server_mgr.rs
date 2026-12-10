@@ -766,4 +766,42 @@ mod tests {
         let high_args = build_server_args(&cfg);
         assert!(high_args.windows(2).any(|w| w == ["--reasoning-effort", "high"]));
     }
+
+    #[test]
+    fn saved_config_round_trips_to_launch_args() {
+        // Per-model config is authoritative at launch: distinctive saved
+        // values must reach build_server_args unchanged.
+        let cfg = ServerConfig {
+            model_path: "models/roundtrip.gguf".into(),
+            host: "127.0.0.1".into(),
+            port: 18099,
+            context_size: 16384,
+            cache_type_k: "q8_0".into(),
+            cache_type_v: "q4_0".into(),
+            device: "Vulkan0".into(),
+            main_gpu: 1,
+            execution_mode: "gpu".into(),
+            gpu_layers: 42,
+            ..Default::default()
+        };
+
+        let args = build_server_args(&cfg);
+        assert!(args.windows(2).any(|w| w == ["-c", "16384"]));
+        assert!(args.windows(2).any(|w| w == ["--cache-type-k", "q8_0"]));
+        assert!(args.windows(2).any(|w| w == ["--cache-type-v", "q4_0"]));
+        assert!(args.windows(2).any(|w| w == ["--device", "Vulkan0"]));
+        assert!(args.windows(2).any(|w| w == ["--main-gpu", "1"]));
+        assert!(args.windows(2).any(|w| w == ["--port", "18099"]));
+
+        let dir = std::env::temp_dir().join(format!("llama-manager-test-{}", std::process::id()));
+        save_model_config(&dir, Path::new(&cfg.model_path), &cfg).unwrap();
+        let loaded = load_model_config(&dir, Path::new(&cfg.model_path));
+        assert_eq!(loaded.context_size, 16384);
+        assert_eq!(loaded.cache_type_k, "q8_0");
+        assert_eq!(loaded.cache_type_v, "q4_0");
+        assert_eq!(loaded.device, "Vulkan0");
+        assert_eq!(loaded.main_gpu, 1);
+        assert_eq!(loaded.port, 18099);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -131,10 +131,7 @@ impl LlamaManagerApp {
     /// Pre-start preview used by the launcher chips and the GPU memory card.
     pub fn launcher_plan(&self, cx: &App) -> instance::LauncherPlan {
         let profile = self.launcher_profile(cx);
-        let mut cfg = self.collect_server_config(cx);
-        cfg.context_size = profile.context() as i32;
-        cfg.cache_type_k = profile.cache_type().to_string();
-        cfg.cache_type_v = profile.cache_type().to_string();
+        let cfg = self.collect_server_config(cx);
         let gpu = self.pick_gpu();
         let estimate = log_parse::estimate_memory(
             self.launcher_model_size,
@@ -148,6 +145,8 @@ impl LlamaManagerApp {
         };
         instance::LauncherPlan {
             profile,
+            context_size: cfg.context_size.max(1) as u32,
+            kv_type: cfg.cache_type_k.clone(),
             gpu,
             port: instance::next_port_candidate(cfg.port, &self.used_ports()),
             estimate,
@@ -364,18 +363,9 @@ impl LlamaManagerApp {
             &cfg,
         );
 
-        cfg.context_size = profile.context() as i32;
-        cfg.cache_type_k = profile.cache_type().to_string();
-        cfg.cache_type_v = profile.cache_type().to_string();
+        // Per-model config is authoritative: no launch preset or launcher
+        // GPU selection overrides its context, KV cache, device, or main GPU.
         let gpu = self.pick_gpu();
-        if let Some((index, device)) = gpu.and_then(|index| {
-            self.gpu_devices
-                .get(index)
-                .map(|device| (index, device))
-        }) {
-            cfg.device = device.id.clone();
-            cfg.main_gpu = index as i32;
-        }
         cfg.port = instance::reserve_port(&cfg.host, cfg.port, &self.used_ports());
 
         let model_size = self.launcher_model_size;
