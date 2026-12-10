@@ -248,6 +248,7 @@ tests/settings_persist.rs
 | Models panel: Context slider กับช่องตัวเลข sync กันทั้งสองทาง; Fit to VRAM ลด Context เมื่อ estimate เกิน VRAM; Vision ใช้ Link file + switch (เปิดแล้วเลือกไฟล์ = มี mmproj, ปิด = ล้างค่า); KV cache type ช่องเดียวเปลี่ยนทั้ง K และ V; โมเดลรันอยู่ + แก้ค่า dirty → ปุ่ม Reload model รีสตาร์ทด้วยค่าใหม่; แถบ Command ท้ายหน้าแสดง args ปัจจุบันและ Copy ได้ | ☐ | ☐ | ☐ |
 | Host 0.0.0.0: panel เตือน LAN bind; Start ครั้งแรกขึ้น LAN Binding, กด Start ครั้งที่สองเริ่ม server ได้ | ☐ | ☐ | ☐ |
 | หน้าต่าง 960×640: catalog + panel ไม่ทับกัน, Configure/Delete ยังกดได้, panel scroll เอง | ☐ | ☐ | ☐ |
+| Models (รอบล่าสุด): hover แถวเต็มแถวไม่ดับข้ามเซลล์; dialog ลบโมเดลอยู่กลางจอ; การ์ด Models ไม่มีปุ่ม Refresh; Status เป็นข้อความ (Running มีจุดเขียว) | ☑ | ☐ | ☐ |
 | ดาวน์โหลดโมเดล + resume (H-03) | ☑ | ☐ | ☐ |
 | ตัดเน็ตกลางดาวน์โหลด backend → error + `.part` → retry resume (H-03) | ☑ | ☐ | ☐ |
 | Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |

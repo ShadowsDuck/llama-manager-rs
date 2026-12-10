@@ -705,14 +705,14 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | `ImportModel(sourcePath)` — copy เข้า models/ | ✅ | `backend_actions::import_gguf_async` | — | |
 | **hardlink / symlink import** (`createSymlink`) | ❌ | — | P1 | FP-Import |
 | **Drag-and-drop import** | ❌ | — | P1 | FP-Import |
-| `DeleteModel` | ✅ | `backend_actions::delete_model_by_path` | P1 | confirmation dialog + ตรวจ `Result` แล้ว (M-06, pending user verify) |
+| `DeleteModel` | ✅ | `backend_actions::delete_model_by_path` | P1 | confirmation dialog กลางจอ + ตรวจ `Result` แล้ว (M-06, pending user verify) |
 | `SetModelsDir` | ✅ | `backend/settings.rs` | — | |
 | `FetchHFRepo` | ⚠️ | `models_mgr::fetch_hf_repo_ggufs` | P1 | ไม่ใส่ `?blobs=true` → M-14 |
 | `DownloadModel` (progress/resume/cancel) | ✅ | `models_mgr::download_model_with_progress` | — | ตรวจขนาด/resume ผ่าน `download.rs`; verified Windows (H-03) |
 | `AutoDetectMMProj` | ⚠️ | `gguf_parser::extract_model_parameters` | P1 | Rust หา mmproj ในโฟลเดอร์เดียวกับโมเดล; projector ถูกกรองออกจาก model list (H-14) |
 | `OpenFolderInExplorer` | ⚠️ | `ui/settings.rs` | P2 | Windows only → M-09 |
 | `SelectFolderDialog` / `SelectFileDialog` | ✅ | `rfd` | — | |
-| **Unified Models view** (catalog + Model settings panel + Discover) | ⚠️ | `ui/models.rs` | P1 | FP-UnifiedModels — Phase 1–2B เสร็จ: `Tab::Configuration` ถูกลบ, settings อยู่กับโมเดลที่เลือก; 2026-12-10 ปรับโครงหน้า Models ตาม demo model-v4 (DataTable ไม่ยุบเมื่อจอแคบ, Profiles card เป็น DataTable แถว Default แบบเดียวกับ Models, panel แบนชิดขวาพร้อม groups/advanced + command preview ตาม demo, topbar มี Start/Stop ของโมเดลที่เลือก); แก้รอบ 2026-12-10: ตาราง Models ไม่เบี้ยว/แถวชื่อบรรทัดเดียว, tooltip setting max-w 260px, ไอคอน i โผล่เมื่อ hover แถว, หัวข้อกลุ่ม opacity 50% + spacing เพิ่ม 2px, Vision switch ชิดขวาสุด, Extra arguments เป็น textarea 3 บรรทัด, Context slider–input ห่าง 16px; pending user verify 7 จุดนี้ |
+| **Unified Models view** (catalog + Model settings panel + Discover) | ⚠️ | `ui/models.rs` | P1 | FP-UnifiedModels — Phase 1–2B เสร็จและใช้จริง (`Tab::Configuration` ลบแล้ว, per-model config ชนะตอน Start, H-13 เตือน LAN bind); หน้า Models ปัจจุบันใช้ simple Table (Name flex เต็มการ์ด, คลิกแถวเลือกตาม path, หัวตารางคลิกเรียงได้), Profiles card แสดงแถว Default จาก config ที่ Save, panel มี groups/Advanced + memory estimate/Fit to VRAM/search settings/command preview; รอบล่าสุด: hover แถวเต็มแถว+มุมโค้ง, คลิก padding ในเซลล์ได้, dialog ลบอยู่กลางจอ, ไม่มีปุ่ม Refresh ในการ์ด Models; รอบล่าสุด user verify แล้ว: hover เต็มแถว, dialog กลางจอ, ไม่มีปุ่ม Refresh, Status เป็นข้อความ+จุด; เหลือเช็คลิสต์เก่าใน TESTING.md ที่ยังไม่ตรวจ — งานค้างดู plan §สถานะ/งานค้าง |
 | **`SaveSnippetDialog`** | ❌ | — | P2 | FP-SaveSnippet |
 
 ### 3.3 Server config & launch

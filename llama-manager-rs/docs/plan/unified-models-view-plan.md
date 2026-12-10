@@ -1,3 +1,108 @@
+# Unified Models View — แผนและสถานะปัจจุบัน
+
+อัปเดต 2026-12-10 จากการตรวจโค้ดจริง เอกสารฉบับเต็มเดิมถูกย่อเป็นฉบับนี้เพื่ออ่านง่าย (ฉบับเต็มอยู่ท้ายไฟล์ในภาคผนวก) — มติและงานค้างทั้งหมดยังอยู่ครบ รายละเอียดบั๊กแต่ละตัวอยู่ที่ `docs/BACKLOG.md`
+
+## ภาพรวม
+
+- หน้าเดียวชื่อ **Models**: ตารางโมเดล (catalog) ซ้าย + panel ตั้งค่าของโมเดลที่เลือกขวา
+- หน้า `Configuration` แยกถูกลบแล้ว settings อยู่กับโมเดลที่เลือก
+- อ้างอิง layout จาก `docs/demo/llama-manager-model-v4.html` แต่ `DESIGN.md` ชนะเสมอ
+
+## มติที่ผูกมัด (ตกลง 2026-12-09)
+
+| # | มติ | หมายเหตุ |
+|---|---|---|
+| 1 | ใช้ชื่อ `Models` พหูพจน์ ลบ `Configuration` ออกจาก sidebar | — |
+| 2 | config ต่อโมเดลชนะตอน Start | ห้าม preset override เงียบ ๆ |
+| 3 | Profiles ยังไม่ทำ named profiles | เบี่ยงจากแผนเดิม: ปัจจุบันเป็นตารางแสดงแถว Default |
+| 4 | Favorites ยังไม่ทำ | — |
+| 5 | Panel ความกว้างคงที่ | แผนเดิม ~380px ปัจจุบันใช้ 400px |
+| 6 | Discover = การ์ด Curated + ตัวดาวน์โหลด Hugging Face เดิม | — |
+| 7 | Metrics บังคับเปิดเสมอ + เขียนอธิบายใน UI | ไม่ทำ toggle |
+| 8 | ห้ามเดา llama.cpp flags | ต้องตรวจ `llama-server --help` ของจริงก่อน (ดูหัวข้อ Flags ด้านล่าง) |
+| 9 | ค่า default เดิม (temp/top-p/repeat/batch/port) | ห้ามเปลี่ยนโดยไม่มีอนุมัติใหม่ |
+| 10 | H-12 (config ชนเมื่อชื่อไฟล์ซ้ำ) | แยกเป็นงานต่างหาก |
+| 11 | H-13 (คำเตือน LAN bind) | **ทำแล้วใน Phase 2B** |
+| 12 | จอแคบ 960px | ตัดคอลัมน์ส่วนเกิน + truncate ชื่อไฟล์ |
+
+## สถานะปัจจุบัน
+
+### เสร็จแล้ว ใช้จริง
+
+| กลุ่ม | สถานะ | หมายเหตุ |
+|---|---|---|
+| Phase 0–2B | ✅ เสร็จ | ชื่อหน้า Models, เลือกด้วย path, Installed/Discover, panel ครบทุกฟิลด์เดิม, dirty tracking + Save/Reset, delete dialog ยืนยัน + ตรวจ error, สถานะตาม path, ลบ launch override ใน `start_instance`, H-13 กด Start ซ้ำเพื่อยืนยัน, ลบ `Tab::Configuration` และ `ui/config.rs` |
+| Phase 3 | ⚠️ ส่วนใหญ่ | ไม่มีสีเขียวผิดกฎ, sentence case, ไม่ nested card, Tooltip/AlertDialog ของ library, ตารางเต็มการ์ดทุกขนาดจอ, hover/selected พื้นเทามุมโค้ง, คลิก padding ในเซลล์ได้ |
+| Phase 4 | ⚠️ บางส่วน | Memory map/lock เป็น switch, Metrics เป็น "Always on" พร้อมคำอธิบาย, Router แสดง models_dir แบบ read-only + ปุ่มไป Settings |
+| Phase 5 | ⚠️ ส่วนใหญ่ | Memory estimate ใน panel, Fit to VRAM, Command preview + Copy, Search settings กรองแถวและเปิด Advanced ให้ |
+| เอกสาร | ✅ เสร็จ | BACKLOG/TESTING/OVERVIEW อัปเดตแล้ว งานรอบเก่า commit แยกเป็นชุดเรียบร้อย |
+
+### ยังค้าง
+
+| # | งานค้าง | Phase | อ้างอิง |
+|---|---|---|---|
+| 1 | Verify layout ที่ 960×640 กับผู้ใช้ | 3 | ยังรอ verify |
+| 2 | Keyboard focus/activation ของแถว | 3 | ปัจจุบันคลิกอย่างเดียว |
+| 3 | ไอคอน info โผล่เฉพาะตอน hover แถว | 3 | ยอมรับไว้จากการ iterate |
+| 4 | การ์ด Models เป็น custom surface มุม 12 ไม่มี border | 3 | ต่างจาก `surface_card` |
+| 5 | KV cache override V แยก | 4 | มีตัวเดียวเขียน K |
+| 6 | Auto context chip/ข้อความ native context | 4 | มี slider + auto-detect แล้ว |
+| 7 | Vision auto-search mmproj ตอนเปลี่ยนโมเดล | 4 | ทำเฉพาะตอน Auto-detect |
+| 8 | Gate กลุ่ม Thinking ด้วย `has_thinking` | 4 | — |
+| 9 | Speculative: spec type/draft max/draft GPU layers | 4 | มีแค่ Draft model picker |
+| 10 | LoRA UI เต็มรูปแบบ (เพิ่ม/ลบ/enable/scale) | 4 | M-04 (ปัจจุบันอ่านอย่างเดียว) |
+| 11 | แก้ clamp CPU threads / `-ngl` | 4 | M-02 / M-03 |
+| 12 | Verify flag continuous batching (`-cb`) | 4 | ดูหัวข้อ Flags |
+| 13 | Panel ปรับความกว้างได้ (resizable) | 5 | — |
+| 14 | Full Profiles + favorites | 5 | FP-Profiles |
+| 15 | Tokenizer รองรับ quote สำหรับ `extra_args` | 5/อื่น ๆ | H-02 |
+| 16 | ข้อความ "Changes apply on next start" ใน UI | 2 (ตกหล่น) | มีแค่ใน TESTING.md |
+
+## Flags ที่ต้องตรวจก่อนเพิ่ม control (§4.4 เดิม — ยังไม่เคยบันทึกผล)
+
+backend ติดตั้งอยู่บนเครื่องนี้แล้ว รัน `llama-server --help` จาก backend ที่ติดตั้งผ่าน app settings
+แล้วบันทึกผลก่อนแตะงาน Phase 4 ที่เหลือ รายการที่ต้องตรวจ:
+
+`--tensor-split`, `--reasoning-budget`, `--spec-draft-n-min/max`, `--spec-type`,
+`--control-vector`, `--no-jinja`, `-cb`/`--cont-batching`/`--no-cont-batching`,
+`--embedding`/`--embeddings`, ค่า `-fa`, `--cache-type-v`, ค่า `--split-mode`,
+ค่า `--rope-scaling`, ฐานเลข `--main-gpu`, ความหมาย `-ngl -1`/`all`
+
+## คำถามค้าง
+
+1. ให้ agent หา path ของ `llama-server` เองตอนตรวจ flags หรือผู้ใช้จะชี้ path ให้?
+2. flag ไหนตรวจแล้วไม่มี ให้ตัด control ทิ้งและบันทึกใน BACKLOG เลยได้ไหม (แนะนำ: ได้)
+3. ข้อความ Profiles placeholder ให้ใช้ภาษาอังกฤษตามแผนเดิมหรือข้อความอื่น?
+4. H-12: ให้แสดง hint ใน panel เมื่อชื่อไฟล์ซ้ำหรือไม่?
+5. Preset ที่เหลืออยู่ (Default/Long context/Fast): ให้เป็นปุ่ม Apply preset ลงฟอร์ม หรือ override ตอน Start แบบ explicit?
+
+## กฎเหล็ก
+
+- ห้ามเดา flags/ค่าของ llama.cpp — ตรวจ `--help` ก่อนเสมอ
+- `DESIGN.md` ชนะ demo เสมอ demo เป็นแค่ wireframe
+- ห้ามสร้างหน้า chat/Playground ในแอป (CR-03) และห้ามลบไฟล์ Go ของฟีเจอร์ที่ยัง ❌/⚠️ ใน BACKLOG
+- งาน UI ต้องให้ผู้ใช้ verify GUI ห้ามอ้างว่าเสร็จจาก compile อย่างเดียว
+- สถานะงานที่เหลือทั้งหมดอยู่ที่ `docs/BACKLOG.md` (แหล่งเดียว) ไฟล์นี้เป็นแค่แผนของหน้า Models
+
+## ไฟล์หลัก
+
+| ไฟล์ | หน้าที่ |
+|---|---|
+| `src/ui/models.rs` | หน้า Models ทั้งหน้า: catalog, Discover, panel, command preview |
+| `src/main.rs` | shell, sidebar/topbar, state ของแอป, ตาราง delegate |
+| `src/backend_actions.rs` | select/save/reset, Start/Stop, delete, auto-detect |
+| `src/backend/server_mgr.rs` | `ServerConfig`, `build_server_args`, save/load config ต่อโมเดล |
+| `src/backend/instance.rs` | instance ที่รันจริง + `Profile` เดิมของ launcher (ไม่ใช่ saved profile) |
+| `docs/BACKLOG.md` | สถานะงานทั้งหมด (แหล่งเดียว) |
+| `docs/TESTING.md` | เช็คลิสต์ตรวจ GUI ด้วยมือ |
+
+
+---
+
+## ภาคผนวก — ฉบับเต็มเดิม (ก่อนย่อ)
+
+ข้อความด้านล่างคือเอกสารฉบับเต็มจาก commit `cf41efc` เก็บไว้เพื่ออ้างอิงรายละเอียดเชิงลึก (ตาราง divergence, matrix ฟิลด์ต่อตัว, feasibility, checklist เต็ม) สถานะ checklist ในภาคผนวกเป็นของก่อน audit 2026-12-10 — ให้ยึดฉบับย่อด้านบนเป็นสถานะปัจจุบัน
+
 # Unified `Models` View — Implementation Plan
 
 Status: planning only. No application code changed by this document.
