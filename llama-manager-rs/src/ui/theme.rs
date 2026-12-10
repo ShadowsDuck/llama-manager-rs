@@ -143,7 +143,13 @@ pub fn apply_llama_dark_theme(cx: &mut App) {
         theme.colors.switch = input_border;
         theme.colors.switch_thumb = dark_fg;
         theme.tokens.switch_thumb = dark_fg.into();
-        theme.colors.table_head = bg_input();
-        theme.colors.table_head_foreground = text_muted;
+        theme.colors.table = card_bg;
+        theme.colors.table_even = card_bg;
+        theme.colors.table_head = card_bg;
+        theme.colors.table_head_foreground = rgb(0x949494).into();
+        theme.colors.table_active = step();
+        theme.colors.table_active_border = border;
+        theme.colors.table_hover = raised();
+        theme.colors.table_row_border = Hsla::transparent_black();
     });
 }

@@ -18,7 +18,6 @@ use gpui_kit::component::{
     scroll::ScrollableElement as _,
     select::{SearchableVec, SelectEvent, SelectState},
     slider::{SliderEvent, SliderState},
-    table::{TableEvent, TableState},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -84,6 +83,7 @@ pub struct LlamaManagerApp {
     /// Waste-free selection identity for the unified Models page: the absolute
     /// model path of the row shown in the settings panel.
     pub selected_model_path: Option<String>,
+    pub hovered_model_cells: std::collections::HashSet<(String, u8)>,
     /// Last loaded/saved config for the selected model. Dirty = collected
     /// config differs from this snapshot.
     pub loaded_config_snapshot: Option<backend::server_mgr::ServerConfig>,
@@ -136,8 +136,8 @@ pub struct LlamaManagerApp {
     pub models_search: Entity<InputState>,
     pub profiles_search: Entity<InputState>,
     pub panel_search: Entity<InputState>,
-    pub models_table: Option<Entity<TableState<ModelsTableDelegate>>>,
-    pub profiles_table: Option<Entity<TableState<ProfilesTableDelegate>>>,
+    pub models_table: Option<ModelsTableDelegate>,
+    pub profiles_table: Option<ProfilesTableDelegate>,
     pub models_version: u64,
     pub models_dir_input: Entity<InputState>,
     pub appdata_dir_input: Entity<InputState>,
@@ -292,6 +292,7 @@ impl LlamaManagerApp {
             panel_est_open: false,
             models_subview: ModelsSubview::Installed,
             selected_model_path: None,
+            hovered_model_cells: std::collections::HashSet::new(),
             loaded_config_snapshot: None,
             lan_start_pending: false,
 
@@ -463,52 +464,14 @@ impl LlamaManagerApp {
             _subscriptions: vec![sub_ngl, sub_threads, sub_ctx],
         };
 
-        // Models catalog table: DataTable owns sorting, the fixed-left name
-        // column and horizontal scrolling. The delegate reaches back through a
-        // weak handle for live run status and row actions.
-        let models_table = {
-            let weak = cx.entity().downgrade();
-            cx.new(|cx| {
-                TableState::new(ModelsTableDelegate::new(weak), window, cx)
-                    .row_header(false)
-                    .col_movable(false)
-                    .col_resizable(false)
-            })
-        };
-        let sub_models_table = cx.subscribe_in(
-            &models_table,
-            window,
-            |this, table, event: &TableEvent, window, cx| {
-                let TableEvent::SelectRow(index) = event else {
-                    return;
-                };
-                let Some(path) = table.read(cx).delegate().row_path(*index) else {
-                    return;
-                };
-                if this.selected_model_path.as_deref() == Some(path.as_str()) {
-                    return;
-                }
-                this.select_model_by_path(&path, window, cx);
-                // Switching away was refused because the panel is dirty, so
-                // put the table selection back where the app still points.
-                if this.selected_model_path.as_deref() != Some(path.as_str()) {
-                    this.sync_models_table_selection(cx);
-                }
-            },
-        );
-        app.models_table = Some(models_table);
-        app._subscriptions.push(sub_models_table);
+        // Models catalog rows: plain delegate data rendered as a simple
+        // Table by the card. The delegate reaches back through a weak
+        // handle for live run status and row actions.
+        app.models_table = Some(ModelsTableDelegate::new(cx.entity().downgrade()));
 
-        // Profiles catalog table: same DataTable treatment as Models. The
-        // delegate is stateless (no back-reference); sync_profiles_table
-        // feeds it the one default-profile row from the selected model.
-        let profiles_table = cx.new(|cx| {
-            TableState::new(ProfilesTableDelegate::new(), window, cx)
-                .row_header(false)
-                .col_movable(false)
-                .col_resizable(false)
-        });
-        app.profiles_table = Some(profiles_table);
+        // Profiles rows: stateless delegate; sync_profiles_table feeds it
+        // the one default-profile row from the selected model.
+        app.profiles_table = Some(ProfilesTableDelegate::new());
 
         let sub_model = cx.subscribe_in(
             &app.model_select,
@@ -667,7 +630,6 @@ impl LlamaManagerApp {
         app.refresh_versions_and_backends();
         app.load_active_model_config(window, cx);
         app.sync_models_table(cx);
-        app.sync_models_table_selection(cx);
         app.detect_hardware_async(cx);
         app.load_gpu_devices_async(window, cx);
         app.spawn_ui_poller(cx);

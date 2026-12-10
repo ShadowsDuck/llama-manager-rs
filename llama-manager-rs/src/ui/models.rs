@@ -7,16 +7,15 @@ use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, Selectable as _, Sizable as _,
     button::{ButtonGroup, ButtonVariants as _},
     h_flex,
-    input::Textarea,
     scroll::ScrollableElement as _,
     slider::Slider,
-    table::{Column, ColumnSort, DataTable, TableDelegate, TableState},
+    table::{ColumnSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow},
     tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
     AnyElement, AnyView, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px, relative,
 };
 
@@ -28,7 +27,7 @@ use crate::ui::theme::{
     text_primary, text_secondary, warning,
 };
 use crate::ui::{
-    accent_badge, clean_input, clean_select, clean_switch, status_pill, surface_card,
+    accent_badge, clean_input, clean_select, clean_switch, clean_textarea, surface_card,
     surface_header, table_container, table_header_row, table_row,
 };
 
@@ -386,14 +385,13 @@ impl LlamaManagerApp {
             )
     }
 
-    /// Catalog card: one surface, a real card header, and a DataTable body.
+    /// Catalog card: one surface, a real card header, and a simple Table body.
     fn render_models_card(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let table = self.models_table.clone();
         let models_dir = self.app_settings.models_dir.clone();
 
         v_flex()
@@ -454,31 +452,259 @@ impl LlamaManagerApp {
                                 this.import_gguf_async(window, cx);
                             })),
                     )
-                    .child(
-                        crate::ui::btn("refresh-models")
-                            .small()
-                            .label("Refresh")
-                            .icon(LucideIcon::RefreshCw)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.refresh_models_from_disk(cx);
-                                this.sync_select_models(window, cx);
-                                this.sync_models_table(cx);
-                                this.sync_models_table_selection(cx);
-                                cx.notify();
-                            })),
-                    )
                     .child(div().w(px(200.)).flex_shrink_0().child(clean_input(
                         &self.models_search,
                         window,
                         cx,
                     ))),
             )
-            .child(match table {
-                Some(table) => div()
+            .child(match &self.models_table {
+                Some(delegate) if !delegate.rows().is_empty() => {
+                    let rows = delegate.rows().to_vec();
+                    let sort_col = delegate.sort_col;
+                    let sort = delegate.sort;
+                    let weak = delegate.app.clone();
+                    let selected_path = self.selected_model_path.clone();
+                    let hovered_cells = self.hovered_model_cells.clone();
+                    let select = |path: String| {
+                        cx.listener(move |this, _, window, cx| {
+                            this.select_model_by_path(&path, window, cx);
+                        })
+                    };
+                    div()
+                        .id("models-table-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .px(px(8.))
+                        .pb(px(8.))
+                        .overflow_y_scrollbar()
+                        .child(
+                            Table::new()
+                                .text_xs()
+                                .child(
+                                    TableHeader::new().child(
+                                        TableRow::new().children([
+                                            table_sort_head(
+                                                "Name",
+                                                0,
+                                                None,
+                                                sort_col,
+                                                sort,
+                                                SortTarget::Models,
+                                                cx,
+                                            ),
+                                            table_sort_head(
+                                                "Quant",
+                                                1,
+                                                Some(px(84.)),
+                                                sort_col,
+                                                sort,
+                                                SortTarget::Models,
+                                                cx,
+                                            ),
+                                            table_sort_head(
+                                                "Size",
+                                                2,
+                                                Some(px(80.)),
+                                                sort_col,
+                                                sort,
+                                                SortTarget::Models,
+                                                cx,
+                                            ),
+                                            table_sort_head(
+                                                "Status",
+                                                3,
+                                                Some(px(112.)),
+                                                sort_col,
+                                                sort,
+                                                SortTarget::Models,
+                                                cx,
+                                            ),
+                                            TableHead::new()
+                                                .w(px(44.))
+                                                .min_w(px(44.))
+                                                .py(px(8.))
+                                                .child(""),
+                                        ]),
+                                    ),
+                                )
+                                .child(TableBody::new().children(rows.iter().enumerate().map(
+                                    |(row_ix, row)| {
+                                        let selected =
+                                            selected_path.as_deref() == Some(row.path.as_str());
+                                        let hovered =
+                                            hovered_cells.iter().any(|(p, _)| p == &row.path);
+                                        let hover_row = |path: String, col: u8| {
+                                            cx.listener(move |this, hovered, _, cx| {
+                                                if *hovered {
+                                                    this.hovered_model_cells
+                                                        .insert((path.clone(), col));
+                                                } else {
+                                                    this.hovered_model_cells
+                                                        .remove(&(path.clone(), col));
+                                                }
+                                                cx.notify();
+                                            })
+                                        };
+                                        TableRow::new()
+                                            .rounded(px(8.))
+                                            .when(hovered && !selected, |r| r.bg(raised()))
+                                            .when(selected, |r| r.bg(step()))
+                                            .child(
+                                                TableCell::new().px(px(0.)).py(px(0.)).child(
+                                                    h_flex()
+                                                        .id(("model-row", row_ix * 4))
+                                                        .w_full()
+                                                        .h_full()
+                                                        .px(px(8.))
+                                                        .py(px(7.))
+                                                        .items_center()
+                                                        .gap(px(6.))
+                                                        .cursor_pointer()
+                                                        .on_click(select(row.path.clone()))
+                                                        .on_hover(hover_row(row.path.clone(), 0))
+                                                        .child(
+                                                            div()
+                                                                .flex_1()
+                                                                .min_w_0()
+                                                                .truncate()
+                                                                .text_xs()
+                                                                .font_medium()
+                                                                .text_color(text_primary())
+                                                                .child(SharedString::from(
+                                                                    row.filename.clone(),
+                                                                )),
+                                                        ),
+                                                ),
+                                            )
+                                            .child(
+                                                TableCell::new()
+                                                    .w(px(84.))
+                                                    .min_w(px(84.))
+                                                    .px(px(0.))
+                                                    .py(px(0.))
+                                                    .child(
+                                                        div()
+                                                            .id(("model-row", row_ix * 4 + 1))
+                                                            .w_full()
+                                                            .h_full()
+                                                            .px(px(8.))
+                                                            .py(px(7.))
+                                                            .cursor_pointer()
+                                                            .on_click(select(row.path.clone()))
+                                                            .on_hover(hover_row(
+                                                                row.path.clone(),
+                                                                1,
+                                                            ))
+                                                            .child(mono_cell(row.quant.clone())),
+                                                    ),
+                                            )
+                                            .child(
+                                                TableCell::new()
+                                                    .w(px(80.))
+                                                    .min_w(px(80.))
+                                                    .px(px(0.))
+                                                    .py(px(0.))
+                                                    .child(
+                                                        div()
+                                                            .id(("model-row", row_ix * 4 + 2))
+                                                            .w_full()
+                                                            .h_full()
+                                                            .px(px(8.))
+                                                            .py(px(7.))
+                                                            .cursor_pointer()
+                                                            .on_click(select(row.path.clone()))
+                                                            .on_hover(hover_row(
+                                                                row.path.clone(),
+                                                                2,
+                                                            ))
+                                                            .child(mono_cell(row.size.clone())),
+                                                    ),
+                                            )
+                                            .child(
+                                                TableCell::new()
+                                                    .w(px(112.))
+                                                    .min_w(px(112.))
+                                                    .px(px(0.))
+                                                    .py(px(0.))
+                                                    .child(
+                                                        div()
+                                                            .id(("model-row", row_ix * 4 + 3))
+                                                            .w_full()
+                                                            .h_full()
+                                                            .px(px(8.))
+                                                            .py(px(7.))
+                                                            .cursor_pointer()
+                                                            .on_click(select(row.path.clone()))
+                                                            .on_hover(hover_row(
+                                                                row.path.clone(),
+                                                                3,
+                                                            ))
+                                                            .child(
+                                                                h_flex()
+                                                                    .items_center()
+                                                                    .gap(px(6.))
+                                                                    .when(
+                                                                        row.status
+                                                                            .starts_with("Running"),
+                                                                        |this| {
+                                                                            this.child(
+                                                                                div()
+                                                                                    .size(px(6.))
+                                                                                    .rounded_full()
+                                                                                    .bg(accent()),
+                                                                            )
+                                                                        },
+                                                                    )
+                                                                    .child(
+                                                                        div()
+                                                                            .font_family("Consolas")
+                                                                            .text_xs()
+                                                                            .text_color(
+                                                                                if row
+                                                                                    .status
+                                                                                    .starts_with(
+                                                                                        "Running",
+                                                                                    )
+                                                                                {
+                                                                                    text_secondary()
+                                                                                } else {
+                                                                                    text_muted()
+                                                                                },
+                                                                            )
+                                                                            .child(
+                                                                                row.status.clone(),
+                                                                            ),
+                                                                    ),
+                                                            ),
+                                                    ),
+                                            )
+                                            .child(
+                                                TableCell::new()
+                                                    .w(px(44.))
+                                                    .min_w(px(44.))
+                                                    .px(px(0.))
+                                                    .py(px(0.))
+                                                    .child(models_actions_cell(
+                                                        weak.clone(),
+                                                        row,
+                                                        row_ix,
+                                                        cx,
+                                                    )),
+                                            )
+                                    },
+                                ))),
+                        )
+                        .into_any_element()
+                }
+                Some(_) => div()
                     .flex_1()
                     .min_h_0()
-                    .min_w_0()
-                    .child(DataTable::new(&table).bordered(false).small())
+                    .p(px(16.))
+                    .text_xs()
+                    .text_color(muted)
+                    .child("No models match.")
                     .into_any_element(),
                 None => div()
                     .flex_1()
@@ -505,23 +731,97 @@ impl LlamaManagerApp {
             None => "Select a model to see its default profile".to_string(),
         };
         self.sync_profiles_table(cx);
-        let profiles_table = self.profiles_table.clone();
-        let has_rows = profiles_table
-            .as_ref()
-            .is_some_and(|table| !table.read(cx).delegate().rows().is_empty());
         let empty_msg = if selected.is_none() {
             "Select a model to see its default profile."
         } else {
             "No profiles match the search."
         };
 
-        let body: AnyElement = match (profiles_table, has_rows) {
-            (Some(table), true) => div()
-                .flex_1()
-                .min_h_0()
-                .min_w_0()
-                .child(DataTable::new(&table).bordered(false).small())
-                .into_any_element(),
+        let body: AnyElement = match &self.profiles_table {
+            Some(delegate) if !delegate.rows().is_empty() => {
+                let rows = delegate.rows().to_vec();
+                let sort_col = delegate.sort_col;
+                let sort = delegate.sort;
+                div()
+                    .id("profiles-table-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .px(px(8.))
+                    .pb(px(8.))
+                    .overflow_y_scrollbar()
+                    .child(
+                        Table::new()
+                            .text_xs()
+                            .child(TableHeader::new().child(TableRow::new().children([
+                                table_sort_head(
+                                    "Name",
+                                    0,
+                                    None,
+                                    sort_col,
+                                    sort,
+                                    SortTarget::Profiles,
+                                    cx,
+                                ),
+                                table_sort_head(
+                                    "Port",
+                                    1,
+                                    Some(px(104.)),
+                                    sort_col,
+                                    sort,
+                                    SortTarget::Profiles,
+                                    cx,
+                                ),
+                                table_sort_head(
+                                    "Context",
+                                    2,
+                                    Some(px(104.)),
+                                    sort_col,
+                                    sort,
+                                    SortTarget::Profiles,
+                                    cx,
+                                ),
+                                table_sort_head(
+                                    "GPU",
+                                    3,
+                                    Some(px(150.)),
+                                    sort_col,
+                                    sort,
+                                    SortTarget::Profiles,
+                                    cx,
+                                ),
+                            ])))
+                            .child(TableBody::new().children(rows.iter().map(|row| {
+                                TableRow::new().bg(step()).rounded(px(8.)).children([
+                                    TableCell::new().py(px(7.)).child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_xs()
+                                            .font_medium()
+                                            .text_color(text_primary())
+                                            .child(SharedString::from(row.name.clone())),
+                                    ),
+                                    TableCell::new()
+                                        .w(px(104.))
+                                        .min_w(px(104.))
+                                        .py(px(7.))
+                                        .child(mono_cell(row.port.clone())),
+                                    TableCell::new()
+                                        .w(px(104.))
+                                        .min_w(px(104.))
+                                        .py(px(7.))
+                                        .child(mono_cell(row.context.clone())),
+                                    TableCell::new()
+                                        .w(px(150.))
+                                        .min_w(px(150.))
+                                        .py(px(7.))
+                                        .child(mono_cell(row.gpu.clone())),
+                                ])
+                            }))),
+                    )
+                    .into_any_element()
+            }
             _ => div()
                 .flex_1()
                 .min_h_0()
@@ -838,7 +1138,7 @@ impl LlamaManagerApp {
                             .min_w_0()
                             .items_center()
                             .gap(px(4.))
-                            .child(div().text_xs().text_color(secondary).child("Context"))
+                            .child(div().text_size(px(13.)).text_color(text_primary()).child("Context"))
                             .child(
                                 div()
                                     .id("panel-ctx-info")
@@ -946,13 +1246,21 @@ impl LlamaManagerApp {
                             .w_full()
                             .justify_between()
                             .items_center()
-                            .child(div().text_xs().text_color(secondary).child("GPU layers"))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .text_color(text_primary())
+                                    .child("GPU layers"),
+                            )
                             .child(
                                 div()
                                     .w(px(96.))
+                                    .h_8()
                                     .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_end()
                                     .px(px(8.))
-                                    .py(px(4.))
                                     .rounded(px(6.))
                                     .bg(bg_input())
                                     .border_1()
@@ -1139,7 +1447,12 @@ impl LlamaManagerApp {
                             .w_full()
                             .justify_between()
                             .items_center()
-                            .child(div().text_xs().text_color(secondary).child("CPU threads"))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .text_color(text_primary())
+                                    .child("CPU threads"),
+                            )
                             .child(
                                 div()
                                     .font_family("Consolas")
@@ -1535,7 +1848,12 @@ impl LlamaManagerApp {
                                 .w_full()
                                 .justify_between()
                                 .items_center()
-                                .child(div().text_xs().text_color(secondary).child("Max tokens"))
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .text_color(text_primary())
+                                        .child("Max tokens"),
+                                )
                                 .child(div().w(px(104.)).child(clean_input(
                                     &self.max_predict_input,
                                     window,
@@ -1813,13 +2131,7 @@ impl LlamaManagerApp {
                             .gap(px(4.))
                             .px(px(8.))
                             .py(px(5.))
-                            .child(
-                                Textarea::new(&self.extra_args_input)
-                                    .small()
-                                    .h(px(72.))
-                                    .font_family("Consolas")
-                                    .text_xs(),
-                            )
+                            .child(clean_textarea(&self.extra_args_input, px(72.), window, cx))
                             .child(div().text_xs().text_color(muted).child(
                                 "Passed to llama-server as-is. Flags this app owns are refused.",
                             ))
@@ -2059,7 +2371,7 @@ impl LlamaManagerApp {
 // Model catalog table
 // ---------------------------------------------------------------------------
 
-/// One row of the Models DataTable. The row set is rebuilt by
+/// One row of the Models table. The row set is rebuilt by
 /// `LlamaManagerApp::sync_models_table` whenever the catalog, the search text
 /// or the run status changes.
 #[derive(Clone, PartialEq)]
@@ -2103,14 +2415,6 @@ impl ModelsTableDelegate {
         self.apply_sort();
     }
 
-    pub fn row_path(&self, index: usize) -> Option<String> {
-        self.rows.get(index).map(|row| row.path.clone())
-    }
-
-    pub fn row_index(&self, path: &str) -> Option<usize> {
-        self.rows.iter().position(|row| row.path == path)
-    }
-
     fn apply_sort(&mut self) {
         let mut rows = self.base.clone();
         let col = self.sort_col;
@@ -2121,158 +2425,75 @@ impl ModelsTableDelegate {
         }
         self.rows = rows;
     }
-}
 
-impl TableDelegate for ModelsTableDelegate {
-    fn columns_count(&self, _: &App) -> usize {
-        5
-    }
-
-    fn rows_count(&self, _: &App) -> usize {
-        self.rows.len()
-    }
-
-    fn column(&self, col_ix: usize, _: &App) -> Column {
-        match col_ix {
-            0 => Column::new("name", "Name")
-                .width(px(240.))
-                .min_width(px(150.))
-                .sortable(),
-            1 => Column::new("quant", "Quant")
-                .width(px(84.))
-                .min_width(px(72.))
-                .sortable(),
-            2 => Column::new("size", "Size")
-                .width(px(80.))
-                .min_width(px(68.))
-                .sortable(),
-            3 => Column::new("status", "Status")
-                .width(px(112.))
-                .min_width(px(100.))
-                .sortable(),
-            _ => Column::new("actions", "").width(px(76.)).min_width(px(76.)),
+    /// Cycle this column through ascending, descending, un-sorted.
+    pub fn toggle_sort(&mut self, col: usize) {
+        if self.sort_col == col {
+            self.sort = match self.sort {
+                ColumnSort::Ascending => ColumnSort::Descending,
+                ColumnSort::Descending => ColumnSort::Default,
+                ColumnSort::Default => ColumnSort::Ascending,
+            };
+        } else {
+            self.sort_col = col;
+            self.sort = ColumnSort::Ascending;
         }
-    }
-
-    fn perform_sort(
-        &mut self,
-        col_ix: usize,
-        sort: ColumnSort,
-        _: &mut Window,
-        cx: &mut Context<TableState<Self>>,
-    ) {
-        self.sort_col = col_ix;
-        self.sort = sort;
         self.apply_sort();
-        cx.notify();
-    }
-
-    fn render_td(
-        &mut self,
-        row_ix: usize,
-        col_ix: usize,
-        _window: &mut Window,
-        _cx: &mut Context<TableState<Self>>,
-    ) -> impl IntoElement {
-        let Some(row) = self.rows.get(row_ix).cloned() else {
-            return div().into_any_element();
-        };
-        match col_ix {
-            0 => h_flex()
-                .w_full()
-                .min_w_0()
-                .h_full()
-                .items_center()
-                .gap(px(6.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(text_primary())
-                        .child(SharedString::from(row.filename.clone())),
-                )
-                .when(row.is_external, |this| {
-                    this.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(text_muted())
-                            .child("external"),
-                    )
-                })
-                .into_any_element(),
-            1 => h_flex()
-                .size_full()
-                .items_center()
-                .child(mono_cell(row.quant))
-                .into_any_element(),
-            2 => h_flex()
-                .size_full()
-                .items_center()
-                .child(mono_cell(row.size))
-                .into_any_element(),
-            3 => h_flex()
-                .size_full()
-                .items_center()
-                .child(status_pill(
-                    row.status.clone(),
-                    row.status.starts_with("Running"),
-                ))
-                .into_any_element(),
-            _ => {
-                let weak = self.app.clone();
-                let config_press = weak.clone();
-                let config_path = row.path.clone();
-                let delete_path = row.path.clone();
-                let delete_name = row.filename.clone();
-                let is_external = row.is_external;
-                h_flex()
-                    .size_full()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(2.))
-                    .child(
-                        crate::ui::btn(("row-config", row_ix))
-                            .xsmall()
-                            .ghost()
-                            .icon(LucideIcon::Settings2)
-                            .tooltip("Open run settings")
-                            .on_click(move |_, window, cx| {
-                                let _ = config_press.update(cx, |app, cx| {
-                                    app.open_model_settings(&config_path, window, cx);
-                                });
-                            }),
-                    )
-                    .child(
-                        crate::ui::btn(("row-delete", row_ix))
-                            .xsmall()
-                            .ghost()
-                            .icon(LucideIcon::Trash)
-                            .tooltip("Remove this model")
-                            .on_click({
-                                move |_, window, cx| {
-                                    let _ = weak.update(cx, |app, cx| {
-                                        app.confirm_delete_model(
-                                            &delete_path,
-                                            &delete_name,
-                                            is_external,
-                                            window,
-                                            cx,
-                                        );
-                                    });
-                                }
-                            }),
-                    )
-                    .into_any_element()
-            }
-        }
     }
 }
 
-/// One row of the Profiles DataTable. Named profiles are not persisted yet,
+/// Row actions for the Models table: remove model.
+fn models_actions_cell(
+    weak: WeakEntity<LlamaManagerApp>,
+    row: &ModelRow,
+    row_ix: usize,
+    cx: &Context<LlamaManagerApp>,
+) -> impl IntoElement {
+    let delete_path = row.path.clone();
+    let delete_name = row.filename.clone();
+    let is_external = row.is_external;
+    h_flex()
+        .id(("model-row-actions", row_ix))
+        .size_full()
+        .px(px(8.))
+        .py(px(2.))
+        .items_center()
+        .justify_end()
+        .gap(px(2.))
+        .on_hover(cx.listener({
+            let path = row.path.clone();
+            move |this, hovered, _, cx| {
+                if *hovered {
+                    this.hovered_model_cells.insert((path.clone(), 4));
+                } else {
+                    this.hovered_model_cells.remove(&(path.clone(), 4));
+                }
+                cx.notify();
+            }
+        }))
+        .child(
+            crate::ui::btn(("row-delete", row_ix))
+                .xsmall()
+                .ghost()
+                .icon(LucideIcon::Trash)
+                .tooltip("Remove this model")
+                .on_click({
+                    move |_, window, cx| {
+                        let _ = weak.update(cx, |app, cx| {
+                            app.confirm_delete_model(
+                                &delete_path,
+                                &delete_name,
+                                is_external,
+                                window,
+                                cx,
+                            );
+                        });
+                    }
+                }),
+        )
+}
+
+/// One row of the Profiles table. Named profiles are not persisted yet,
 /// so the only row today is the saved default for the selected model.
 #[derive(Clone, PartialEq)]
 pub struct ProfileRow {
@@ -2294,7 +2515,12 @@ pub struct ProfilesTableDelegate {
 
 impl ProfilesTableDelegate {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            base: Vec::new(),
+            rows: Vec::new(),
+            sort_col: 0,
+            sort: ColumnSort::Default,
+        }
     }
 
     pub fn rows(&self) -> &[ProfileRow] {
@@ -2317,6 +2543,21 @@ impl ProfilesTableDelegate {
         }
         self.rows = rows;
     }
+
+    /// Cycle this column through ascending, descending, un-sorted.
+    pub fn toggle_sort(&mut self, col: usize) {
+        if self.sort_col == col {
+            self.sort = match self.sort {
+                ColumnSort::Ascending => ColumnSort::Descending,
+                ColumnSort::Descending => ColumnSort::Default,
+                ColumnSort::Default => ColumnSort::Ascending,
+            };
+        } else {
+            self.sort_col = col;
+            self.sort = ColumnSort::Ascending;
+        }
+        self.apply_sort();
+    }
 }
 
 fn compare_profile_rows(col: usize, a: &ProfileRow, b: &ProfileRow) -> Ordering {
@@ -2329,93 +2570,6 @@ fn compare_profile_rows(col: usize, a: &ProfileRow, b: &ProfileRow) -> Ordering 
     match (x.parse::<i64>(), y.parse::<i64>()) {
         (Ok(p), Ok(q)) => p.cmp(&q),
         _ => x.to_lowercase().cmp(&y.to_lowercase()),
-    }
-}
-
-impl TableDelegate for ProfilesTableDelegate {
-    fn columns_count(&self, _: &App) -> usize {
-        4
-    }
-
-    fn rows_count(&self, _: &App) -> usize {
-        self.rows.len()
-    }
-
-    fn column(&self, col_ix: usize, _: &App) -> Column {
-        match col_ix {
-            0 => Column::new("name", "Name")
-                .width(px(240.))
-                .min_width(px(150.))
-                .sortable(),
-            1 => Column::new("port", "Port")
-                .width(px(104.))
-                .min_width(px(84.))
-                .sortable(),
-            2 => Column::new("context", "Context")
-                .width(px(104.))
-                .min_width(px(84.))
-                .sortable(),
-            _ => Column::new("gpu", "GPU")
-                .width(px(150.))
-                .min_width(px(110.))
-                .sortable(),
-        }
-    }
-
-    fn perform_sort(
-        &mut self,
-        col_ix: usize,
-        sort: ColumnSort,
-        _: &mut Window,
-        cx: &mut Context<TableState<Self>>,
-    ) {
-        self.sort_col = col_ix;
-        self.sort = sort;
-        self.apply_sort();
-        cx.notify();
-    }
-
-    fn render_td(
-        &mut self,
-        row_ix: usize,
-        col_ix: usize,
-        _window: &mut Window,
-        _cx: &mut Context<TableState<Self>>,
-    ) -> impl IntoElement {
-        let Some(row) = self.rows.get(row_ix).cloned() else {
-            return div().into_any_element();
-        };
-        match col_ix {
-            0 => h_flex()
-                .size_full()
-                .min_w_0()
-                .items_center()
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(text_primary())
-                        .child(SharedString::from(row.name.clone())),
-                )
-                .into_any_element(),
-            1 => h_flex()
-                .size_full()
-                .items_center()
-                .child(mono_cell(row.port))
-                .into_any_element(),
-            2 => h_flex()
-                .size_full()
-                .items_center()
-                .child(mono_cell(row.context))
-                .into_any_element(),
-            _ => h_flex()
-                .size_full()
-                .items_center()
-                .child(mono_cell(row.gpu))
-                .into_any_element(),
-        }
     }
 }
 
@@ -2457,9 +2611,6 @@ impl LlamaManagerApp {
     /// and the live run status. Safe to call every poll tick: the table only
     /// refreshes when the visible rows actually change.
     pub fn sync_models_table(&mut self, cx: &mut Context<Self>) {
-        let Some(table) = self.models_table.clone() else {
-            return;
-        };
         let query = self.models_search.read(cx).value().trim().to_lowercase();
         let rows: Vec<ModelRow> = self
             .local_models
@@ -2479,14 +2630,14 @@ impl LlamaManagerApp {
             })
             .collect();
 
-        if table.read(cx).delegate().rows() == rows.as_slice() {
-            return;
-        }
-        table.update(cx, |table, cx| {
-            table.delegate_mut().set_rows(rows);
-            table.refresh(cx);
+        self.hovered_model_cells
+            .retain(|(p, _)| rows.iter().any(|r| &r.path == p));
+        if let Some(delegate) = &mut self.models_table
+            && delegate.rows() != rows.as_slice()
+        {
+            delegate.set_rows(rows);
             cx.notify();
-        });
+        }
     }
 
     /// Rebuild the Profiles table row from the selected model's saved config
@@ -2494,9 +2645,6 @@ impl LlamaManagerApp {
     /// so the table holds at most that one row. Called from the profiles
     /// card render so edits in the settings panel stay reflected.
     pub fn sync_profiles_table(&mut self, cx: &mut Context<Self>) {
-        let Some(table) = self.profiles_table.clone() else {
-            return;
-        };
         let query = self.profiles_search.read(cx).value().trim().to_lowercase();
         let rows: Vec<ProfileRow> = match self.selected_model() {
             Some(_) if query.is_empty() || "default".contains(&query) => {
@@ -2525,39 +2673,11 @@ impl LlamaManagerApp {
             _ => Vec::new(),
         };
 
-        if table.read(cx).delegate().rows() == rows.as_slice() {
-            return;
+        if let Some(delegate) = &mut self.profiles_table
+            && delegate.rows() != rows.as_slice()
+        {
+            delegate.set_rows(rows);
         }
-        table.update(cx, |table, cx| {
-            table.delegate_mut().set_rows(rows);
-            if table.delegate().rows().is_empty() {
-                table.clear_selection(cx);
-            } else {
-                table.set_selected_row(0, cx);
-            }
-            table.refresh(cx);
-            cx.notify();
-        });
-    }
-
-    /// Keep the table highlight on the model the panel is showing.
-    pub fn sync_models_table_selection(&mut self, cx: &mut Context<Self>) {
-        let Some(table) = self.models_table.clone() else {
-            return;
-        };
-        let selected = self.selected_model_path.clone();
-        table.update(cx, |table, cx| {
-            let target = selected
-                .as_deref()
-                .and_then(|path| table.delegate().row_index(path));
-            if table.selected_row() == target {
-                return;
-            }
-            match target {
-                Some(index) => table.set_selected_row(index, cx),
-                None => table.clear_selection(cx),
-            }
-        });
     }
 }
 
@@ -2612,6 +2732,72 @@ fn mono_cell(text: impl Into<SharedString>) -> gpui_kit::Div {
         .child(text.into())
 }
 
+/// Which delegate a sortable table header toggles.
+#[derive(Clone, Copy)]
+enum SortTarget {
+    Models,
+    Profiles,
+}
+
+/// One sortable header cell for the simple Tables. A `None` width flexes
+/// to fill the leftover card width (the simple Table's flex-1 cell).
+fn table_sort_head(
+    label: &'static str,
+    col: usize,
+    width: Option<Pixels>,
+    sort_col: usize,
+    sort: ColumnSort,
+    target: SortTarget,
+    cx: &Context<LlamaManagerApp>,
+) -> TableHead {
+    let indicator = if sort_col == col {
+        match sort {
+            ColumnSort::Ascending => Some(LucideIcon::ChevronUp),
+            ColumnSort::Descending => Some(LucideIcon::ChevronDown),
+            ColumnSort::Default => None,
+        }
+    } else {
+        None
+    };
+    TableHead::new()
+        .px(px(0.))
+        .py(px(0.))
+        .when(width.is_some(), |head| {
+            head.w(width.unwrap()).min_w(width.unwrap())
+        })
+        .child(
+            h_flex()
+                .id(match target {
+                    SortTarget::Models => ("models-sort-head", col),
+                    SortTarget::Profiles => ("profiles-sort-head", col),
+                })
+                .w_full()
+                .h_full()
+                .px(px(8.))
+                .py(px(8.))
+                .items_center()
+                .gap(px(4.))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    match target {
+                        SortTarget::Models => {
+                            if let Some(delegate) = &mut this.models_table {
+                                delegate.toggle_sort(col);
+                            }
+                        }
+                        SortTarget::Profiles => {
+                            if let Some(delegate) = &mut this.profiles_table {
+                                delegate.toggle_sort(col);
+                            }
+                        }
+                    }
+                    cx.notify();
+                }))
+                .child(div().text_xs().font_semibold().child(label))
+                .when_some(indicator, |this, icon| this.child(Icon::new(icon).xsmall())),
+        )
+}
+
 fn meter(fraction: f32, color: gpui_kit::Hsla, over: bool) -> gpui_kit::Div {
     div()
         .w_full()
@@ -2655,12 +2841,19 @@ fn switch_box(switch: impl IntoElement) -> gpui_kit::Div {
 }
 
 /// Build a settings hint tooltip whose text wraps inside a fixed-width
-/// frame. Plain `Tooltip::new` text is measured as one long line, so a
-/// max-width on the popup alone does not wrap it and the oversized popup
-/// lands far from its trigger. Placement stays the library default:
-/// centered on the trigger, above or below as space allows.
+/// frame. Plain `Tooltip::new` text is measured as one long line: the
+/// tooltip's internal flex row keeps the text item at its one-line width
+/// past any max-width (see gpui-kit "Wrap Long Content"), so the content
+/// carries a definite width instead. The native tooltip anchors to the
+/// mouse position; a negative left margin on the tooltip root shifts
+/// the whole framed popup back so it sits under the info icon. (Neither
+/// a relative offset nor a negative margin on the content works: the
+/// first drops the item out of the flex parent's size computation and
+/// the popup background collapses, the second only pushes the text out
+/// of the background box.)
 fn build_hint_tooltip(hint: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
     Tooltip::element(move |_, _| div().w(px(228.)).child(hint.clone()))
+        .ml(px(-20.))
         .max_w(px(260.))
         .build(window, cx)
 }
@@ -2668,7 +2861,9 @@ fn build_hint_tooltip(hint: SharedString, window: &mut Window, cx: &mut App) -> 
 /// One settings row: label plus an info tooltip on the left, the control on
 /// the right. Mirrors the demo panel instead of the old card-in-card sections.
 /// The info icon stays hidden until the row is hovered (GPUI group hover),
-/// matching the demo; its tooltip shows on hovering the icon itself.
+/// matching the demo; its tooltip shows on hovering the icon itself. Every
+/// row keeps the field-row height so switch-only rows render with the same
+/// rhythm as rows holding an input, button, or select.
 fn panel_row(
     label: &'static str,
     hint: &'static str,
@@ -2683,6 +2878,7 @@ fn panel_row(
         .gap(px(8.))
         .px(px(8.))
         .py(px(5.))
+        .min_h(px(44.))
         .child(
             h_flex()
                 .flex_1()
@@ -2693,8 +2889,8 @@ fn panel_row(
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_xs()
-                        .text_color(text_secondary())
+                        .text_size(px(13.))
+                        .text_color(text_primary())
                         .child(label),
                 )
                 .child(
@@ -2719,14 +2915,14 @@ fn panel_group(label: &'static str, rows: Vec<AnyElement>, cx: &gpui_kit::App) -
     v_flex()
         .w_full()
         .min_w_0()
-        .pt(px(6.))
+        .pt(px(10.))
         .child(
             div()
                 .px(px(8.))
                 .py(px(4.))
                 .text_xs()
                 .font_semibold()
-                .text_color(muted.opacity(0.5))
+                .text_color(muted.opacity(0.7))
                 .child(label),
         )
         .children(rows)

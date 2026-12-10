@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
-use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window, px};
 
 use crate::LlamaManagerApp;
 use crate::backend::{
@@ -1117,7 +1117,6 @@ impl LlamaManagerApp {
             sel.set_selected_index(Some(IndexPath::default().row(idx)), window, cx);
         });
         self.load_active_model_config(window, cx);
-        self.sync_models_table_selection(cx);
         cx.notify();
     }
 
@@ -1249,11 +1248,16 @@ impl LlamaManagerApp {
         } else {
             format!("Delete {filename} from disk? This cannot be undone.")
         };
+        // The library pins dialogs at margin_top (default: a tenth of
+        // the viewport height below the top edge). Offset by half the
+        // spare height so the alert lands at the window center instead.
+        let margin_top = px(((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.));
         window.open_alert_dialog(cx, move |alert, _, _| {
             let weak = weak.clone();
             let dialog_path = dialog_path.clone();
             alert
                 .confirm()
+                .margin_top(margin_top)
                 .title("Delete model")
                 .description(description.clone())
                 .ok_text("Delete")

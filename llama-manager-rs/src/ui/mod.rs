@@ -4,16 +4,16 @@ use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{Input, InputState},
+    input::{Input, InputState, Textarea, TextareaState},
     progress::Progress,
     select::{SearchableVec, Select, SelectState},
     tag::Tag,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, BoxShadow, Div, ElementId, Entity, Focusable as _, InteractiveElement as _,
-    MouseButton, ParentElement as _, SharedString, Styled as _, Window, div, point,
-    prelude::FluentBuilder as _, px, rgb,
+    AnyElement, App, BoxShadow, DefiniteLength, Div, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, MouseButton, ParentElement as _, SharedString, Styled as _, Window,
+    div, point, prelude::FluentBuilder as _, px, rgb,
 };
 
 pub mod logs;
@@ -189,13 +189,17 @@ pub fn status_pill(label: impl Into<SharedString>, active: bool) -> Div {
         )
 }
 
+/// Buttons share the field height (`h_8`, the input/select Medium
+/// height) so every control in a row aligns. Size tiers at call sites
+/// still set padding, icon, and text size; the Button replays caller
+/// style last, so this height wins over xsmall/small heights.
 pub fn btn(id: impl Into<ElementId>) -> Button {
-    Button::new(id).cursor_pointer().text_xs()
+    Button::new(id).cursor_pointer().text_xs().h_8()
 }
 
 pub fn btn_disableable(id: impl Into<ElementId>, disabled: bool) -> Button {
     if disabled {
-        Button::new(id).text_xs().disabled(true)
+        Button::new(id).text_xs().h_8().disabled(true)
     } else {
         btn(id)
     }
@@ -232,15 +236,39 @@ pub fn clean_input(state: &Entity<InputState>, window: &Window, cx: &App) -> Div
     focused_field_frame(focused).child(Input::new(state).appearance(false))
 }
 
-pub fn clean_select(
-    state: &Entity<SelectState<SearchableVec<SharedString>>>,
-    small: bool,
+/// Multi-line field in the same frame as inputs. The frame matters
+/// beyond styling: its mouse-down stop-propagation shields the editor
+/// from the app root, which refocuses its own handle on any left click
+/// that bubbles up and would otherwise steal the textarea's focus.
+pub fn clean_textarea(
+    state: &Entity<TextareaState>,
+    height: impl Into<DefiniteLength>,
     window: &Window,
     cx: &App,
 ) -> Div {
     let focused = state.read(cx).focus_handle(cx).is_focused(window);
+    focused_field_frame(focused).child(
+        Textarea::new(state)
+            .appearance(false)
+            .small()
+            .h(height.into())
+            .font_family("Consolas")
+            .text_xs(),
+    )
+}
+
+pub fn clean_select(
+    state: &Entity<SelectState<SearchableVec<SharedString>>>,
+    _small: bool,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let focused = state.read(cx).focus_handle(cx).is_focused(window);
+    // Selects always render at the field height (Medium, same as
+    // inputs). The `small` tier is kept in the signature for existing
+    // call sites but no longer lowers the trigger.
     let sel = Select::new(state).appearance(false).w_full();
-    focused_field_frame(focused).child(if small { sel.small() } else { sel })
+    focused_field_frame(focused).child(sel)
 }
 
 pub fn clean_switch(
