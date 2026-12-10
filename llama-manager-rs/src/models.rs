@@ -20,7 +20,6 @@ pub struct ToastItem {
 pub enum Tab {
     Overview,
     Models,
-    Configuration,
     Logs,
     Releases,
     Settings,
@@ -31,7 +30,6 @@ impl Tab {
         match self {
             Tab::Overview => "Overview",
             Tab::Models => "Models",
-            Tab::Configuration => "Configuration",
             Tab::Logs => "Console Logs",
             Tab::Releases => "Releases",
             Tab::Settings => "Settings",

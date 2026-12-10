@@ -340,7 +340,7 @@ impl LlamaManagerApp {
         let profile = self.launcher_profile(cx);
         let mut cfg = self.collect_server_config(cx);
         if models_mgr::is_projector_file(Path::new(&cfg.model_path)) {
-            let msg = "Selected file is a vision projector (mmproj), not a main model. Choose a .gguf model and put the projector in Configuration → Vision (--mmproj).";
+            let msg = "Selected file is a vision projector (mmproj), not a main model. Choose a .gguf model and put the projector in Models → Vision Projector (--mmproj).";
             self.status_message = msg.into();
             self.push_log(format!("[error] {msg}"));
             self.push_toast(ToastKind::Error, "Invalid Model", msg.to_string(), cx);
@@ -1222,8 +1222,8 @@ impl LlamaManagerApp {
                 self.push_log(format!("[config] Saved {}", cfg.model_path));
                 self.push_toast(
                     ToastKind::Success,
-                    "Configuration Saved",
-                    format!("Saved launch profile for {name}."),
+                    "Settings Saved",
+                    format!("Saved settings for {name}."),
                     cx,
                 );
             }

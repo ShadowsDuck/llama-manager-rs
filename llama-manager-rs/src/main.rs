@@ -630,7 +630,6 @@ impl Render for LlamaManagerApp {
         let content: gpui_kit::AnyElement = match self.active_tab {
             Tab::Overview => self.render_overview(window, cx).into_any_element(),
             Tab::Models => self.render_models(window, cx).into_any_element(),
-            Tab::Configuration => self.render_config(window, cx).into_any_element(),
             Tab::Logs => self.render_logs(window, cx).into_any_element(),
             Tab::Releases => self.render_releases(window, cx).into_any_element(),
             Tab::Settings => self.render_settings(window, cx).into_any_element(),
@@ -729,13 +728,6 @@ impl Render for LlamaManagerApp {
                                         "nav-models",
                                         Tab::Models,
                                         LucideIcon::Layers,
-                                        window,
-                                        cx,
-                                    ))
-                                    .child(self.nav_button(
-                                        "nav-config",
-                                        Tab::Configuration,
-                                        LucideIcon::SlidersHorizontal,
                                         window,
                                         cx,
                                     ))

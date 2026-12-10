@@ -18,7 +18,6 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, rgb,
 };
 
-pub mod config;
 pub mod logs;
 pub mod models;
 pub mod overview;
