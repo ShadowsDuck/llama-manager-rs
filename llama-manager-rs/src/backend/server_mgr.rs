@@ -178,6 +178,11 @@ pub fn save_model_config(app_data_dir: &Path, model_path: &Path, cfg: &ServerCon
     fs::write(path, json).map_err(|e| e.to_string())
 }
 
+/// True for bind addresses that listen on all interfaces (LAN-exposed).
+pub fn is_lan_bind_host(host: &str) -> bool {
+    matches!(host.trim(), "0.0.0.0" | "::" | "*")
+}
+
 pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
     let mut args = vec![
         "--host".into(),
@@ -803,5 +808,16 @@ mod tests {
         assert_eq!(loaded.main_gpu, 1);
         assert_eq!(loaded.port, 18099);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lan_bind_hosts_are_detected() {
+        assert!(is_lan_bind_host("0.0.0.0"));
+        assert!(is_lan_bind_host(" 0.0.0.0 "));
+        assert!(is_lan_bind_host("::"));
+        assert!(is_lan_bind_host("*"));
+        assert!(!is_lan_bind_host("127.0.0.1"));
+        assert!(!is_lan_bind_host("localhost"));
+        assert!(!is_lan_bind_host(""));
     }
 }

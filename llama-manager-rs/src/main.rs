@@ -86,6 +86,9 @@ pub struct LlamaManagerApp {
     /// Last loaded/saved config for the selected model. Dirty = collected
     /// config differs from this snapshot.
     pub loaded_config_snapshot: Option<backend::server_mgr::ServerConfig>,
+    /// One-shot confirmation for LAN-bound starts (H-13): first Start with
+    /// a 0.0.0.0-style host warns, second Start proceeds.
+    pub lan_start_pending: bool,
 
     // Data collections
     pub local_models: Vec<LocalModel>,
@@ -252,6 +255,7 @@ impl LlamaManagerApp {
             models_subview: ModelsSubview::Installed,
             selected_model_path: None,
             loaded_config_snapshot: None,
+            lan_start_pending: false,
 
             local_models,
             curated_models: default_curated_models(),

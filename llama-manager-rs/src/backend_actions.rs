@@ -357,6 +357,19 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         }
+        // H-13: warn and require a second Start click before binding all interfaces.
+        if server_mgr::is_lan_bind_host(&cfg.host) && !self.lan_start_pending {
+            self.lan_start_pending = true;
+            let msg = format!(
+                "Host {} exposes the API on all network interfaces. Press Start again to confirm.",
+                cfg.host
+            );
+            self.push_log(format!("[warn] {msg}"));
+            self.push_toast(ToastKind::Warning, "LAN Binding", msg, cx);
+            cx.notify();
+            return;
+        }
+        self.lan_start_pending = false;
         let _ = server_mgr::save_model_config(
             &self.app_data_dir,
             Path::new(&cfg.model_path),

@@ -608,6 +608,8 @@ impl LlamaManagerApp {
         let dirty = self.is_config_dirty(cx);
         let status = self.model_status_label(&model.path);
         let is_running = self.instances.iter().any(|i| i.model_path == model.path);
+        let lan_host =
+            crate::backend::server_mgr::is_lan_bind_host(&self.host_input.read(cx).value());
         let same_filename = {
             let file_name = Path::new(&model.path)
                 .file_name()
@@ -1058,7 +1060,15 @@ impl LlamaManagerApp {
                                                 .text_xs()
                                                 .text_color(muted)
                                                 .child("Use 127.0.0.1 for local isolation, or 0.0.0.0 to allow LAN requests."),
-                                        ),
+                                        )
+                                        .when(lan_host, |host| {
+                                            host.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(warning())
+                                                    .child("LAN bind: starting will ask you to confirm."),
+                                            )
+                                        }),
                                 )
                                 .child(
                                     v_flex()
