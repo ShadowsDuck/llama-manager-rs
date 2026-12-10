@@ -15,7 +15,7 @@ use super::cmd_exec::{hidden_command, listener_pid, port_available, process_name
 use super::job_object::JobHandle;
 use super::release_mgr::server_exe_name;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoraAdapterConfig {
     pub path: String,
@@ -23,7 +23,7 @@ pub struct LoraAdapterConfig {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfig {
     pub model_path: String,

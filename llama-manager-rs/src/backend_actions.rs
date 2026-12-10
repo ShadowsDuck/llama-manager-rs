@@ -16,8 +16,11 @@ use crate::backend::{
     server_mgr::{self, ServerConfig},
     settings,
 };
+use gpui_kit::component::{WindowExt as _, button::ButtonVariant};
+
 use crate::models::{
-    BackendOption, ExecMode, HfModelFile, InstalledVersion, LocalModel, ReleaseEntry, ToastKind,
+    BackendOption, ExecMode, HfModelFile, InstalledVersion, LocalModel, ModelsSubview,
+    ReleaseEntry, Tab, ToastKind,
 };
 
 /// Compares two paths, tolerating separators/case and missing directories
@@ -35,6 +38,11 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 
 impl LlamaManagerApp {
     pub fn active_model_path(&self, cx: &App) -> Option<String> {
+        if let Some(path) = &self.selected_model_path
+            && self.local_models.iter().any(|m| &m.path == path)
+        {
+            return Some(path.clone());
+        }
         let selected_name = self.model_select.read(cx).selected_value().cloned();
         if let Some(name) = selected_name {
             if let Some(m) = self.local_models.iter().find(|m| m.filename == name) {
@@ -42,6 +50,11 @@ impl LlamaManagerApp {
             }
         }
         self.local_models.first().map(|m| m.path.clone())
+    }
+
+    pub fn selected_model(&self) -> Option<&LocalModel> {
+        let path = self.selected_model_path.as_ref()?;
+        self.local_models.iter().find(|m| &m.path == path)
     }
 
     pub fn instance(&self, id: u64) -> Option<&instance::ServerInstance> {
@@ -553,6 +566,15 @@ impl LlamaManagerApp {
                 is_external: m.is_external,
             })
             .collect();
+        // Keep the panel selection stable across refreshes when the model
+        // still exists (selection identity is the path, not the row index).
+        if let Some(selected) = &self.selected_model_path
+            && self.local_models.iter().any(|m| &m.path == selected)
+        {
+            for m in &mut self.local_models {
+                m.is_active = &m.path == selected;
+            }
+        }
     }
 
     pub fn sync_select_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -805,6 +827,17 @@ impl LlamaManagerApp {
             _ => "auto",
         }
         .to_string();
+        // Fields without UI controls keep their loaded values instead of
+        // being reset to defaults on every save.
+        if let Some(snapshot) = &self.loaded_config_snapshot
+            && snapshot.model_path == cfg.model_path
+        {
+            cfg.draft_spec_type = snapshot.draft_spec_type.clone();
+            cfg.draft_max_tokens = snapshot.draft_max_tokens;
+            cfg.draft_gpu_layers = snapshot.draft_gpu_layers;
+            cfg.lora_adapters = snapshot.lora_adapters.clone();
+            cfg.device = snapshot.device.clone();
+        }
         cfg
     }
 
@@ -976,6 +1009,8 @@ impl LlamaManagerApp {
         self.launcher_model_params =
             gguf_parser::extract_model_parameters(Path::new(&model_path)).ok();
         self.apply_server_config_to_ui(&cfg, window, cx);
+        self.selected_model_path = Some(model_path.clone());
+        self.loaded_config_snapshot = Some(self.collect_server_config(cx));
         self.push_log(format!(
             "[config] Loaded profile for {}",
             Path::new(&model_path)
@@ -985,23 +1020,184 @@ impl LlamaManagerApp {
         ));
     }
 
-    pub fn select_model_by_index(
+    /// Selects a model by stable path identity, loads its saved config into
+    /// the shared form fields, and refreshes the dirty snapshot. Switching
+    /// away while dirty is refused so edits are never discarded silently.
+    pub fn select_model_by_path(
         &mut self,
-        idx: usize,
+        path: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if idx >= self.local_models.len() {
+        let Some(idx) = self.local_models.iter().position(|m| m.path == path) else {
+            return;
+        };
+        let switching = self.selected_model_path.as_deref() != Some(path);
+        if switching && self.is_config_dirty(cx) {
+            self.push_toast(
+                ToastKind::Warning,
+                "Unsaved Changes",
+                "Save or Reset the current model settings before switching models.",
+                cx,
+            );
+            cx.notify();
             return;
         }
         for (i, item) in self.local_models.iter_mut().enumerate() {
             item.is_active = i == idx;
         }
+        self.selected_model_path = Some(path.to_string());
         self.model_select.update(cx, |sel, cx| {
             sel.set_selected_index(Some(IndexPath::default().row(idx)), window, cx);
         });
         self.load_active_model_config(window, cx);
         cx.notify();
+    }
+
+    /// Deep link used by Overview and the catalog Configure action: open the
+    /// unified Models page with the settings panel showing `path`.
+    pub fn open_model_settings(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_model_by_path(path, window, cx);
+        if self.selected_model_path.as_deref() == Some(path) {
+            self.models_subview = ModelsSubview::Installed;
+            self.active_tab = Tab::Models;
+        }
+        cx.notify();
+    }
+
+    pub fn is_config_dirty(&self, cx: &App) -> bool {
+        match &self.loaded_config_snapshot {
+            Some(snapshot) => self.collect_server_config(cx) != *snapshot,
+            None => false,
+        }
+    }
+
+    pub fn reset_model_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(snapshot) = self.loaded_config_snapshot.clone() {
+            self.apply_server_config_to_ui(&snapshot, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Running state of one model, derived from live instances by path.
+    pub fn model_status_label(&self, path: &str) -> String {
+        let matching: Vec<&instance::ServerInstance> = self
+            .instances
+            .iter()
+            .filter(|i| i.model_path == path)
+            .collect();
+        if matching.is_empty() {
+            return "Stopped".into();
+        }
+        if matching.iter().all(|i| !i.is_ready()) {
+            return "Loading".into();
+        }
+        if matching.len() == 1 {
+            "Running".into()
+        } else {
+            format!("Running ({})", matching.len())
+        }
+    }
+
+    pub fn delete_model_by_path(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.instances.iter().any(|i| i.model_path == path) {
+            self.push_toast(
+                ToastKind::Warning,
+                "Server Running",
+                "Stop the running server for this model before deleting it.",
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        let Some(model) = self.local_models.iter().find(|m| m.path == path).cloned() else {
+            return;
+        };
+        match models_mgr::delete_model(
+            &self.app_data_dir,
+            Path::new(&model.path),
+            model.is_external,
+        ) {
+            Ok(()) => {
+                self.push_toast(
+                    ToastKind::Success,
+                    "Model Removed",
+                    format!("Removed {}", model.filename),
+                    cx,
+                );
+                self.push_log(format!("[models] Removed {}", model.path));
+                let was_selected = self.selected_model_path.as_deref() == Some(path);
+                if was_selected {
+                    self.selected_model_path = None;
+                    self.loaded_config_snapshot = None;
+                }
+                self.refresh_models_from_disk(cx);
+                self.sync_select_models(window, cx);
+                if was_selected
+                    && let Some(first) = self.local_models.first().map(|m| m.path.clone())
+                {
+                    self.select_model_by_path(&first, window, cx);
+                }
+            }
+            Err(e) => {
+                self.push_log(format!("[error] Delete model {} failed: {e}", model.path));
+                self.push_toast(ToastKind::Error, "Delete Failed", e, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Asks for confirmation before deleting a model file (or unlinking an
+    /// external registration). Deletion itself happens in
+    /// `delete_model_by_path`, which checks the `Result`.
+    pub fn confirm_delete_model(
+        &mut self,
+        path: &str,
+        filename: &str,
+        is_external: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.instances.iter().any(|i| i.model_path == path) {
+            self.push_toast(
+                ToastKind::Warning,
+                "Server Running",
+                "Stop the running server for this model before deleting it.",
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        let weak = cx.weak_entity();
+        let dialog_path = path.to_string();
+        let description = if is_external {
+            format!(
+                "Unlink the registration for {filename}? The external file itself will not be deleted."
+            )
+        } else {
+            format!("Delete {filename} from disk? This cannot be undone.")
+        };
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let weak = weak.clone();
+            let dialog_path = dialog_path.clone();
+            alert
+                .confirm()
+                .title("Delete model")
+                .description(description.clone())
+                .ok_text("Delete")
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, _window, cx| {
+                    let _ = weak.update_in(cx, |this, window, cx| {
+                        this.delete_model_by_path(&dialog_path, window, cx);
+                    });
+                    true
+                })
+        });
     }
 
     pub fn save_current_model_config(&mut self, cx: &mut Context<Self>) {
@@ -1013,6 +1209,7 @@ impl LlamaManagerApp {
         }
         match server_mgr::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg) {
             Ok(()) => {
+                self.loaded_config_snapshot = Some(cfg.clone());
                 let name = Path::new(&cfg.model_path)
                     .file_name()
                     .and_then(|n| n.to_str())

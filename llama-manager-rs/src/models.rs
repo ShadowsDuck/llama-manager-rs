@@ -39,6 +39,15 @@ impl Tab {
     }
 }
 
+/// Subview of the unified Models page: the installed catalog (with the
+/// per-model settings panel) or Discover (curated + Hugging Face downloads).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ModelsSubview {
+    #[default]
+    Installed,
+    Discover,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum RuntimePhase {
     #[default]

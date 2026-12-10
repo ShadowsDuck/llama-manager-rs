@@ -17,7 +17,7 @@ use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, IndexPath, Sizable as _,
     button::ButtonVariants as _,
     h_flex,
-    input::InputState,
+    input::{InputEvent, InputState},
     scroll::ScrollableElement as _,
     select::{SearchableVec, SelectEvent, SelectState},
     slider::{SliderEvent, SliderState},
@@ -30,8 +30,8 @@ use gpui_kit::component::{
 };
 
 use models::{
-    BackendOption, CuratedModel, ExecMode, HfModelFile, InstalledVersion,
-    LocalModel, ReleaseEntry, Tab, ToastItem, ToastKind, default_backends,
+    BackendOption, CuratedModel, ExecMode, HfModelFile, InstalledVersion, LocalModel,
+    ModelsSubview, ReleaseEntry, Tab, ToastItem, ToastKind, default_backends,
     default_curated_models, default_installed_versions, default_local_models, default_releases,
 };
 use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle};
@@ -79,6 +79,13 @@ pub struct LlamaManagerApp {
     pub enable_metrics: bool,
     pub enable_jinja: bool,
     pub config_adv_open: bool,
+    pub models_subview: ModelsSubview,
+    /// Waste-free selection identity for the unified Models page: the absolute
+    /// model path of the row shown in the settings panel.
+    pub selected_model_path: Option<String>,
+    /// Last loaded/saved config for the selected model. Dirty = collected
+    /// config differs from this snapshot.
+    pub loaded_config_snapshot: Option<backend::server_mgr::ServerConfig>,
 
     // Data collections
     pub local_models: Vec<LocalModel>,
@@ -120,6 +127,7 @@ pub struct LlamaManagerApp {
     pub mmproj_input: Entity<InputState>,
     pub draft_model_input: Entity<InputState>,
     pub hf_repo_input: Entity<InputState>,
+    pub models_search: Entity<InputState>,
     pub models_dir_input: Entity<InputState>,
     pub appdata_dir_input: Entity<InputState>,
 
@@ -241,6 +249,9 @@ impl LlamaManagerApp {
             enable_metrics: true,
             enable_jinja: true,
             config_adv_open: false,
+            models_subview: ModelsSubview::Installed,
+            selected_model_path: None,
+            loaded_config_snapshot: None,
 
             local_models,
             curated_models: default_curated_models(),
@@ -303,6 +314,9 @@ impl LlamaManagerApp {
             hf_repo_input: cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder("e.g. bartowski/Llama-3.2-3B-Instruct-GGUF")
+            }),
+            models_search: cx.new(|cx| {
+                InputState::new(window, cx).placeholder("Search models by name or quant")
             }),
             models_dir_input: cx.new(|cx| {
                 InputState::new(window, cx).default_value(app_settings.models_dir.clone())
@@ -399,10 +413,14 @@ impl LlamaManagerApp {
             window,
             |this, _, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(name)) = event {
-                    for m in &mut this.local_models {
-                        m.is_active = &m.filename == name;
+                    let path = this
+                        .local_models
+                        .iter()
+                        .find(|m| &m.filename == name)
+                        .map(|m| m.path.clone());
+                    if let Some(path) = path {
+                        this.select_model_by_path(&path, window, cx);
                     }
-                    this.load_active_model_config(window, cx);
                     cx.notify();
                 }
             },
@@ -429,6 +447,62 @@ impl LlamaManagerApp {
             },
         );
         app._subscriptions.push(sub_gpu);
+        // Re-render on text/select edits so the Models search filter and the
+        // settings dirty state stay current while typing.
+        let notify_inputs = [
+            app.models_search.clone(),
+            app.host_input.clone(),
+            app.port_input.clone(),
+            app.context_input.clone(),
+            app.max_predict_input.clone(),
+            app.temp_input.clone(),
+            app.top_p_input.clone(),
+            app.top_k_input.clone(),
+            app.min_p_input.clone(),
+            app.typical_input.clone(),
+            app.repeat_penalty_input.clone(),
+            app.repeat_last_n_input.clone(),
+            app.presence_penalty_input.clone(),
+            app.frequency_penalty_input.clone(),
+            app.seed_input.clone(),
+            app.batch_input.clone(),
+            app.micro_batch_input.clone(),
+            app.parallel_slots_input.clone(),
+            app.threads_http_input.clone(),
+            app.threads_batch_input.clone(),
+            app.rope_scale_input.clone(),
+            app.rope_freq_base_input.clone(),
+            app.main_gpu_input.clone(),
+            app.extra_args_input.clone(),
+            app.mmproj_input.clone(),
+            app.draft_model_input.clone(),
+        ];
+        for entity in &notify_inputs {
+            app._subscriptions
+                .push(cx.subscribe(entity, |_, _, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        cx.notify();
+                    }
+                }));
+        }
+        let notify_selects = [
+            app.cache_k_select.clone(),
+            app.cache_v_select.clone(),
+            app.rope_scaling_select.clone(),
+            app.split_mode_select.clone(),
+            app.reasoning_format_select.clone(),
+            app.reasoning_effort_select.clone(),
+        ];
+        for entity in &notify_selects {
+            app._subscriptions.push(cx.subscribe(
+                entity,
+                |_, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
+                    if matches!(event, SelectEvent::Confirm(_)) {
+                        cx.notify();
+                    }
+                },
+            ));
+        }
 
         if data_dir_fallback {
             let saved_dir = app.app_settings.app_data_dir.clone();
@@ -547,7 +621,7 @@ impl Render for LlamaManagerApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let active_title = self.active_tab.title();
-        let full_height_tab = matches!(self.active_tab, Tab::Logs);
+        let full_height_tab = matches!(self.active_tab, Tab::Logs | Tab::Models);
 
         let content: gpui_kit::AnyElement = match self.active_tab {
             Tab::Overview => self.render_overview(window, cx).into_any_element(),

@@ -241,8 +241,10 @@ impl LlamaManagerApp {
                             .text_color(secondary)
                             .cursor_pointer()
                             .hover(move |style| style.text_color(theme::text_primary()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.active_tab = crate::models::Tab::Configuration;
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if let Some(path) = this.active_model_path(cx) {
+                                    this.open_model_settings(&path, window, cx);
+                                }
                                 cx.notify();
                             }))
                             .child("Edit in Model"),
@@ -281,6 +283,7 @@ impl LlamaManagerApp {
         let warning = theme::warning();
         let negative = theme::negative();
         let endpoint_for_copy = endpoint.clone();
+        let edit_path = server.model_path.clone();
 
         v_flex()
             .w_full()
@@ -371,8 +374,8 @@ impl LlamaManagerApp {
                             .text_color(secondary)
                             .cursor_pointer()
                             .hover(move |style| style.text_color(theme::text_primary()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.active_tab = crate::models::Tab::Configuration;
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_model_settings(&edit_path, window, cx);
                                 cx.notify();
                             }))
                             .child("Edit in Model"),
