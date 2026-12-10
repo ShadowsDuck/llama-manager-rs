@@ -107,13 +107,14 @@ Never claim GUI verification based only on compilation, automated tests, or inst
 
 6. **Update documentation:** Update matching `BACKLOG.md` and `TESTING.md` entries only for verified work. Items awaiting GUI checks remain "pending user verify".
 
-7. **Commit:** When repository changes are produced and applicable automated checks pass, commit your own changes without asking:
+7. **Commit:** Do not stage or commit on your own. Wait for an explicit commit instruction from the user in that turn (for example, "commit" or "commit ได้เลย"); only then commit the agent's changes for the current/last task. Until then, leave changes unstaged in the working tree and report "No commit — awaiting your commit instruction." When the user gives that instruction:
 
    - Use one conventional commit per task (`fix:`, `feat:`, `chore:`, etc.) in English via the `git-commit` skill.
    - Stage only your changes. Never use `git add .` or `git add -A`.
    - If a file contains both user changes and your changes, stage only your hunks. `git add -p` is interactive and may not work for you; instead, build a patch containing only your hunks and apply it with `git apply --cached <patch>`. Never stage the entire file in this case.
    - Inspect `git diff --cached` before committing.
    - If changes cannot be reliably isolated, do not commit. Explain and ask how to proceed.
+   - If anything about the commit is in doubt (scope, message, overlapping user changes, or failing checks), ask the user before staging or committing.
    - Never commit pre-existing user changes. Never push, amend, or rebase.
    - A commit is not equivalent to "DONE". Mention pending GUI verification in the commit body and keep the backlog status "pending user verify".
    - Do not create empty commits for review/investigation tasks. Report "No commit" when no repository changes were made.
@@ -125,7 +126,7 @@ Report in Thai; keep technical terms in English. Commit messages must be in Engl
 **Tasks that changed the repository** — end with:
 
 - Changed files and brief descriptions.
-- Commit hash, or "No commit" with reason.
+- Commit hash, or "No commit" with reason (for example, "No commit — awaiting your commit instruction").
 - Commands run and results (including baseline vs. after comparison).
 - Verification performed directly by the agent.
 - Remaining user actions and GUI results ("reported by user").
