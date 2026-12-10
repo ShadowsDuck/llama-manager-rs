@@ -15,7 +15,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, AnyView, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px, relative,
 };
@@ -846,11 +846,12 @@ impl LlamaManagerApp {
                                     .opacity(0.)
                                     .group_hover("Context", |style| style.opacity(1.))
                                     .tooltip(move |window, cx| {
-                                        Tooltip::new(
-                                            "How many tokens the model keeps in memory. Larger values use more VRAM for the KV cache. Type a number, or drag to a power-of-two step.",
+                                        build_hint_tooltip(
+                                            "How many tokens the model keeps in memory. Larger values use more VRAM for the KV cache. Type a number, or drag to a power-of-two step."
+                                                .into(),
+                                            window,
+                                            cx,
                                         )
-                                        .max_w(px(260.))
-                                        .build(window, cx)
                                     })
                                     .child(
                                         Icon::new(LucideIcon::Info)
@@ -1025,9 +1026,7 @@ impl LlamaManagerApp {
                                     .text_xs()
                                     .text_color(text_muted())
                                     .tooltip(move |window, cx| {
-                                        Tooltip::new(mmproj_tooltip.clone())
-                                            .max_w(px(260.))
-                                            .build(window, cx)
+                                        build_hint_tooltip(mmproj_tooltip.clone().into(), window, cx)
                                     })
                                     .child(mmproj_value),
                             )
@@ -2655,6 +2654,17 @@ fn switch_box(switch: impl IntoElement) -> gpui_kit::Div {
     div().flex_shrink_0().child(switch)
 }
 
+/// Build a settings hint tooltip whose text wraps inside a fixed-width
+/// frame. Plain `Tooltip::new` text is measured as one long line, so a
+/// max-width on the popup alone does not wrap it and the oversized popup
+/// lands far from its trigger. Placement stays the library default:
+/// centered on the trigger, above or below as space allows.
+fn build_hint_tooltip(hint: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
+    Tooltip::element(move |_, _| div().w(px(228.)).child(hint.clone()))
+        .max_w(px(260.))
+        .build(window, cx)
+}
+
 /// One settings row: label plus an info tooltip on the left, the control on
 /// the right. Mirrors the demo panel instead of the old card-in-card sections.
 /// The info icon stays hidden until the row is hovered (GPUI group hover),
@@ -2693,9 +2703,7 @@ fn panel_row(
                         .cursor_default()
                         .opacity(0.)
                         .group_hover(label, |style| style.opacity(1.))
-                        .tooltip(move |window, cx| {
-                            Tooltip::new(hint).max_w(px(260.)).build(window, cx)
-                        })
+                        .tooltip(move |window, cx| build_hint_tooltip(hint.into(), window, cx))
                         .child(
                             Icon::new(LucideIcon::Info)
                                 .xsmall()
