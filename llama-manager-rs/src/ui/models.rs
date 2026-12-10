@@ -7,12 +7,10 @@ use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, Selectable as _, Sizable as _,
     button::{ButtonGroup, ButtonVariants as _},
     h_flex,
+    input::Textarea,
     scroll::ScrollableElement as _,
     slider::Slider,
-    table::{
-        Column, ColumnSort, DataTable, Table, TableBody, TableCell, TableDelegate, TableHead,
-        TableHeader, TableRow, TableState,
-    },
+    table::{Column, ColumnSort, DataTable, TableDelegate, TableState},
     tooltip::Tooltip,
     v_flex,
 };
@@ -418,10 +416,16 @@ impl LlamaManagerApp {
                     .pb(px(8.))
                     .child(
                         v_flex()
-                            .flex_1()
-                            .min_w_0()
+                            .max_w(px(360.))
+                            .flex_shrink_0()
                             .gap(px(1.))
-                            .child(div().text_sm().font_semibold().child("Models"))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .whitespace_nowrap()
+                                    .child("Models"),
+                            )
                             .child(
                                 div()
                                     .min_w_0()
@@ -432,6 +436,7 @@ impl LlamaManagerApp {
                                     .child(models_dir.clone()),
                             ),
                     )
+                    .child(div().flex_1().min_w_0())
                     .child(
                         crate::ui::btn("models-dir-settings")
                             .small()
@@ -495,136 +500,38 @@ impl LlamaManagerApp {
     ) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let selected = self.selected_model().cloned();
-        let cfg = self.collect_server_config(cx);
-        let query = self
-            .profiles_search
-            .read(cx)
-            .value()
-            .to_string()
-            .to_lowercase();
-
-        let port = if cfg.port == 0 {
-            "auto".to_string()
-        } else {
-            cfg.port.to_string()
-        };
-        let context = if cfg.context_size <= 0 {
-            "Auto".to_string()
-        } else {
-            cfg.context_size.to_string()
-        };
-        let gpu = if cfg.execution_mode == "cpu" {
-            "CPU only".to_string()
-        } else if cfg.gpu_layers >= 99 {
-            "Auto".to_string()
-        } else {
-            format!("Manual · {}", cfg.gpu_layers.max(0))
-        };
         let subtitle = match &selected {
             Some(model) => model.filename.to_string(),
             None => "Select a model to see its default profile".to_string(),
         };
-        let matches = query.is_empty() || "default".contains(&query);
+        self.sync_profiles_table(cx);
+        let profiles_table = self.profiles_table.clone();
+        let has_rows = profiles_table
+            .as_ref()
+            .is_some_and(|table| !table.read(cx).delegate().rows().is_empty());
+        let empty_msg = if selected.is_none() {
+            "Select a model to see its default profile."
+        } else {
+            "No profiles match the search."
+        };
 
-        let body: AnyElement = Table::new()
-            .small()
-            .bg(bg_card())
-            .child(
-                TableHeader::new().child(
-                    TableRow::new()
-                        .child(
-                            TableHead::new()
-                                .flex_1()
-                                .min_w(px(140.))
-                                .text_xs()
-                                .child("Name"),
-                        )
-                        .child(
-                            TableHead::new()
-                                .w(px(110.))
-                                .min_w(px(84.))
-                                .text_xs()
-                                .child("Port"),
-                        )
-                        .child(
-                            TableHead::new()
-                                .w(px(90.))
-                                .min_w(px(76.))
-                                .text_xs()
-                                .child("Context"),
-                        )
-                        .child(
-                            TableHead::new()
-                                .w(px(140.))
-                                .min_w(px(104.))
-                                .text_xs()
-                                .child("GPU"),
-                        )
-                        .child(
-                            TableHead::new()
-                                .w(px(36.))
-                                .min_w(px(36.))
-                                .text_xs()
-                                .child(""),
-                        ),
-                ),
-            )
-            .child(
-                TableBody::new().child(match (&selected, matches) {
-                    (Some(_), true) => TableRow::new()
-                        .bg(step())
-                        .child(
-                            TableCell::new().flex_1().min_w(px(140.)).child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_medium()
-                                    .child("Default"),
-                            ),
-                        )
-                        .child(
-                            TableCell::new()
-                                .w(px(110.))
-                                .min_w(px(84.))
-                                .child(mono_cell(port)),
-                        )
-                        .child(
-                            TableCell::new()
-                                .w(px(90.))
-                                .min_w(px(76.))
-                                .child(mono_cell(context)),
-                        )
-                        .child(
-                            TableCell::new()
-                                .w(px(140.))
-                                .min_w(px(104.))
-                                .child(mono_cell(gpu)),
-                        )
-                        .child(TableCell::new().w(px(36.)).min_w(px(36.)).child(div())),
-                    (Some(_), false) => TableRow::new().child(
-                        TableCell::new().col_span(5).child(
-                            div()
-                                .px(px(8.))
-                                .py(px(10.))
-                                .text_xs()
-                                .text_color(text_muted())
-                                .child("No profiles match the search."),
-                        ),
-                    ),
-                    (None, _) => TableRow::new().child(
-                        TableCell::new().col_span(5).child(
-                            div()
-                                .px(px(8.))
-                                .py(px(10.))
-                                .text_xs()
-                                .text_color(text_muted())
-                                .child("Select a model to see its default profile."),
-                        ),
-                    ),
-                }),
-            )
-            .into_any_element();
+        let body: AnyElement = match (profiles_table, has_rows) {
+            (Some(table), true) => div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .child(DataTable::new(&table).bordered(false).small())
+                .into_any_element(),
+            _ => div()
+                .flex_1()
+                .min_h_0()
+                .px(px(16.))
+                .py(px(10.))
+                .text_xs()
+                .text_color(muted)
+                .child(empty_msg)
+                .into_any_element(),
+        };
 
         v_flex()
             .w_full()
@@ -646,10 +553,16 @@ impl LlamaManagerApp {
                     .pb(px(8.))
                     .child(
                         v_flex()
-                            .flex_1()
-                            .min_w_0()
+                            .max_w(px(360.))
+                            .flex_shrink_0()
                             .gap(px(1.))
-                            .child(div().text_sm().font_semibold().child("Profiles"))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .whitespace_nowrap()
+                                    .child("Profiles"),
+                            )
                             .child(
                                 div()
                                     .min_w_0()
@@ -659,13 +572,14 @@ impl LlamaManagerApp {
                                     .child(subtitle),
                             ),
                     )
+                    .child(div().flex_1().min_w_0())
                     .child(div().w(px(200.)).flex_shrink_0().child(clean_input(
                         &self.profiles_search,
                         window,
                         cx,
                     ))),
             )
-            .child(div().w_full().min_w_0().px(px(8.)).pb(px(8.)).child(body))
+            .child(body)
     }
 
     fn render_model_panel(
@@ -911,6 +825,8 @@ impl LlamaManagerApp {
         if want("context ctx tokens -c --ctx-size") {
             memory.push(
                 v_flex()
+                    .id("panel-ctx-row")
+                    .group("Context")
                     .w_full()
                     .min_w_0()
                     .gap(px(6.))
@@ -927,10 +843,13 @@ impl LlamaManagerApp {
                                 div()
                                     .id("panel-ctx-info")
                                     .cursor_default()
+                                    .opacity(0.)
+                                    .group_hover("Context", |style| style.opacity(1.))
                                     .tooltip(move |window, cx| {
                                         Tooltip::new(
                                             "How many tokens the model keeps in memory. Larger values use more VRAM for the KV cache. Type a number, or drag to a power-of-two step.",
                                         )
+                                        .max_w(px(260.))
                                         .build(window, cx)
                                     })
                                     .child(
@@ -945,7 +864,7 @@ impl LlamaManagerApp {
                             .w_full()
                             .min_w_0()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(px(16.))
                             .child(
                                 div()
                                     .flex_1()
@@ -1078,6 +997,7 @@ impl LlamaManagerApp {
                         .w(px(206.))
                         .gap(px(4.))
                         .items_center()
+                        .justify_end()
                         .when(!has_mmproj, |row| {
                             row.child(
                                 crate::ui::btn("panel-link-mmproj")
@@ -1105,7 +1025,9 @@ impl LlamaManagerApp {
                                     .text_xs()
                                     .text_color(text_muted())
                                     .tooltip(move |window, cx| {
-                                        Tooltip::new(mmproj_tooltip.clone()).build(window, cx)
+                                        Tooltip::new(mmproj_tooltip.clone())
+                                            .max_w(px(260.))
+                                            .build(window, cx)
                                     })
                                     .child(mmproj_value),
                             )
@@ -1892,7 +1814,13 @@ impl LlamaManagerApp {
                             .gap(px(4.))
                             .px(px(8.))
                             .py(px(5.))
-                            .child(clean_input(&self.extra_args_input, window, cx))
+                            .child(
+                                Textarea::new(&self.extra_args_input)
+                                    .small()
+                                    .h(px(72.))
+                                    .font_family("Consolas")
+                                    .text_xs(),
+                            )
                             .child(div().text_xs().text_color(muted).child(
                                 "Passed to llama-server as-is. Flags this app owns are refused.",
                             ))
@@ -2208,22 +2136,22 @@ impl TableDelegate for ModelsTableDelegate {
     fn column(&self, col_ix: usize, _: &App) -> Column {
         match col_ix {
             0 => Column::new("name", "Name")
-                .width(px(300.))
-                .min_width(px(200.))
+                .width(px(240.))
+                .min_width(px(150.))
                 .sortable(),
             1 => Column::new("quant", "Quant")
-                .width(px(88.))
-                .min_width(px(76.))
+                .width(px(84.))
+                .min_width(px(72.))
                 .sortable(),
             2 => Column::new("size", "Size")
-                .width(px(88.))
-                .min_width(px(76.))
+                .width(px(80.))
+                .min_width(px(68.))
                 .sortable(),
             3 => Column::new("status", "Status")
-                .width(px(128.))
-                .min_width(px(108.))
+                .width(px(112.))
+                .min_width(px(100.))
                 .sortable(),
-            _ => Column::new("actions", "").width(px(84.)).min_width(px(84.)),
+            _ => Column::new("actions", "").width(px(76.)).min_width(px(76.)),
         }
     }
 
@@ -2259,47 +2187,23 @@ impl TableDelegate for ModelsTableDelegate {
                 .gap(px(6.))
                 .child(
                     div()
-                        .flex_shrink_0()
-                        .w(px(3.))
-                        .h(px(14.))
-                        .rounded(px(2.))
-                        .bg(if row.status.starts_with("Running") {
-                            accent()
-                        } else {
-                            raised()
-                        }),
-                )
-                .child(
-                    v_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap(px(0.))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(text_primary())
-                                .child(SharedString::from(row.filename.clone())),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(text_muted())
-                                .child(format!(
-                                    "{}{}",
-                                    row.size,
-                                    if row.is_external {
-                                        "  ·  external"
-                                    } else {
-                                        ""
-                                    }
-                                )),
-                        ),
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(text_primary())
+                        .child(SharedString::from(row.filename.clone())),
                 )
+                .when(row.is_external, |this| {
+                    this.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(text_muted())
+                            .child("external"),
+                    )
+                })
                 .into_any_element(),
             1 => h_flex()
                 .size_full()
@@ -2369,6 +2273,153 @@ impl TableDelegate for ModelsTableDelegate {
     }
 }
 
+/// One row of the Profiles DataTable. Named profiles are not persisted yet,
+/// so the only row today is the saved default for the selected model.
+#[derive(Clone, PartialEq)]
+pub struct ProfileRow {
+    pub name: String,
+    pub port: String,
+    pub context: String,
+    pub gpu: String,
+}
+
+/// Delegate for the Profiles table, mirroring `ModelsTableDelegate` so both
+/// cards share the same header, sorting and row treatment.
+#[derive(Default)]
+pub struct ProfilesTableDelegate {
+    base: Vec<ProfileRow>,
+    rows: Vec<ProfileRow>,
+    sort_col: usize,
+    sort: ColumnSort,
+}
+
+impl ProfilesTableDelegate {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn rows(&self) -> &[ProfileRow] {
+        &self.rows
+    }
+
+    pub fn set_rows(&mut self, rows: Vec<ProfileRow>) {
+        self.base = rows;
+        self.rows = self.base.clone();
+        self.apply_sort();
+    }
+
+    fn apply_sort(&mut self) {
+        let mut rows = self.base.clone();
+        let col = self.sort_col;
+        match self.sort {
+            ColumnSort::Ascending => rows.sort_by(|a, b| compare_profile_rows(col, a, b)),
+            ColumnSort::Descending => rows.sort_by(|a, b| compare_profile_rows(col, b, a)),
+            ColumnSort::Default => {}
+        }
+        self.rows = rows;
+    }
+}
+
+fn compare_profile_rows(col: usize, a: &ProfileRow, b: &ProfileRow) -> Ordering {
+    let (x, y) = match col {
+        1 => (a.port.as_str(), b.port.as_str()),
+        2 => (a.context.as_str(), b.context.as_str()),
+        3 => (a.gpu.as_str(), b.gpu.as_str()),
+        _ => (a.name.as_str(), b.name.as_str()),
+    };
+    match (x.parse::<i64>(), y.parse::<i64>()) {
+        (Ok(p), Ok(q)) => p.cmp(&q),
+        _ => x.to_lowercase().cmp(&y.to_lowercase()),
+    }
+}
+
+impl TableDelegate for ProfilesTableDelegate {
+    fn columns_count(&self, _: &App) -> usize {
+        4
+    }
+
+    fn rows_count(&self, _: &App) -> usize {
+        self.rows.len()
+    }
+
+    fn column(&self, col_ix: usize, _: &App) -> Column {
+        match col_ix {
+            0 => Column::new("name", "Name")
+                .width(px(240.))
+                .min_width(px(150.))
+                .sortable(),
+            1 => Column::new("port", "Port")
+                .width(px(104.))
+                .min_width(px(84.))
+                .sortable(),
+            2 => Column::new("context", "Context")
+                .width(px(104.))
+                .min_width(px(84.))
+                .sortable(),
+            _ => Column::new("gpu", "GPU")
+                .width(px(150.))
+                .min_width(px(110.))
+                .sortable(),
+        }
+    }
+
+    fn perform_sort(
+        &mut self,
+        col_ix: usize,
+        sort: ColumnSort,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) {
+        self.sort_col = col_ix;
+        self.sort = sort;
+        self.apply_sort();
+        cx.notify();
+    }
+
+    fn render_td(
+        &mut self,
+        row_ix: usize,
+        col_ix: usize,
+        _window: &mut Window,
+        _cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        let Some(row) = self.rows.get(row_ix).cloned() else {
+            return div().into_any_element();
+        };
+        match col_ix {
+            0 => h_flex()
+                .size_full()
+                .min_w_0()
+                .items_center()
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(text_primary())
+                        .child(SharedString::from(row.name.clone())),
+                )
+                .into_any_element(),
+            1 => h_flex()
+                .size_full()
+                .items_center()
+                .child(mono_cell(row.port))
+                .into_any_element(),
+            2 => h_flex()
+                .size_full()
+                .items_center()
+                .child(mono_cell(row.context))
+                .into_any_element(),
+            _ => h_flex()
+                .size_full()
+                .items_center()
+                .child(mono_cell(row.gpu))
+                .into_any_element(),
+        }
+    }
+}
+
 impl LlamaManagerApp {
     /// Point the context slider at the ladder step nearest the numeric
     /// input. Called after a config loads and while the input is typed, so
@@ -2434,6 +2485,57 @@ impl LlamaManagerApp {
         }
         table.update(cx, |table, cx| {
             table.delegate_mut().set_rows(rows);
+            table.refresh(cx);
+            cx.notify();
+        });
+    }
+
+    /// Rebuild the Profiles table row from the selected model's saved config
+    /// and the profiles search text. Only the default profile exists today,
+    /// so the table holds at most that one row. Called from the profiles
+    /// card render so edits in the settings panel stay reflected.
+    pub fn sync_profiles_table(&mut self, cx: &mut Context<Self>) {
+        let Some(table) = self.profiles_table.clone() else {
+            return;
+        };
+        let query = self.profiles_search.read(cx).value().trim().to_lowercase();
+        let rows: Vec<ProfileRow> = match self.selected_model() {
+            Some(_) if query.is_empty() || "default".contains(&query) => {
+                let cfg = self.collect_server_config(cx);
+                vec![ProfileRow {
+                    name: "Default".to_string(),
+                    port: if cfg.port == 0 {
+                        "auto".to_string()
+                    } else {
+                        cfg.port.to_string()
+                    },
+                    context: if cfg.context_size <= 0 {
+                        "Auto".to_string()
+                    } else {
+                        cfg.context_size.to_string()
+                    },
+                    gpu: if cfg.execution_mode == "cpu" {
+                        "CPU only".to_string()
+                    } else if cfg.gpu_layers >= 99 {
+                        "Auto".to_string()
+                    } else {
+                        format!("Manual · {}", cfg.gpu_layers.max(0))
+                    },
+                }]
+            }
+            _ => Vec::new(),
+        };
+
+        if table.read(cx).delegate().rows() == rows.as_slice() {
+            return;
+        }
+        table.update(cx, |table, cx| {
+            table.delegate_mut().set_rows(rows);
+            if table.delegate().rows().is_empty() {
+                table.clear_selection(cx);
+            } else {
+                table.set_selected_row(0, cx);
+            }
             table.refresh(cx);
             cx.notify();
         });
@@ -2555,8 +2657,16 @@ fn switch_box(switch: impl IntoElement) -> gpui_kit::Div {
 
 /// One settings row: label plus an info tooltip on the left, the control on
 /// the right. Mirrors the demo panel instead of the old card-in-card sections.
-fn panel_row(label: &'static str, hint: &'static str, control: impl IntoElement) -> gpui_kit::Div {
+/// The info icon stays hidden until the row is hovered (GPUI group hover),
+/// matching the demo; its tooltip shows on hovering the icon itself.
+fn panel_row(
+    label: &'static str,
+    hint: &'static str,
+    control: impl IntoElement,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     h_flex()
+        .id(format!("panel-row:{label}"))
+        .group(label)
         .w_full()
         .min_w_0()
         .items_center()
@@ -2581,7 +2691,11 @@ fn panel_row(label: &'static str, hint: &'static str, control: impl IntoElement)
                     div()
                         .id(label)
                         .cursor_default()
-                        .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
+                        .opacity(0.)
+                        .group_hover(label, |style| style.opacity(1.))
+                        .tooltip(move |window, cx| {
+                            Tooltip::new(hint).max_w(px(260.)).build(window, cx)
+                        })
                         .child(
                             Icon::new(LucideIcon::Info)
                                 .xsmall()
@@ -2597,14 +2711,14 @@ fn panel_group(label: &'static str, rows: Vec<AnyElement>, cx: &gpui_kit::App) -
     v_flex()
         .w_full()
         .min_w_0()
-        .pt(px(4.))
+        .pt(px(6.))
         .child(
             div()
                 .px(px(8.))
                 .py(px(4.))
                 .text_xs()
                 .font_semibold()
-                .text_color(muted)
+                .text_color(muted.opacity(0.5))
                 .child(label),
         )
         .children(rows)

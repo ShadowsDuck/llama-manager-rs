@@ -712,7 +712,7 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | `AutoDetectMMProj` | ⚠️ | `gguf_parser::extract_model_parameters` | P1 | Rust หา mmproj ในโฟลเดอร์เดียวกับโมเดล; projector ถูกกรองออกจาก model list (H-14) |
 | `OpenFolderInExplorer` | ⚠️ | `ui/settings.rs` | P2 | Windows only → M-09 |
 | `SelectFolderDialog` / `SelectFileDialog` | ✅ | `rfd` | — | |
-| **Unified Models view** (catalog + Model settings panel + Discover) | ⚠️ | `ui/models.rs` | P1 | FP-UnifiedModels — Phase 1–2B เสร็จ: `Tab::Configuration` ถูกลบ, settings อยู่กับโมเดลที่เลือก; 2026-12-10 ปรับโครงหน้า Models ตาม demo model-v4 (DataTable ไม่ยุบเมื่อจอแคบ, Profiles card เป็น Table แถว Default, panel แบนชิดขวาพร้อม groups/advanced + command preview ตาม demo, topbar มี Start/Stop ของโมเดลที่เลือก); pending user verify |
+| **Unified Models view** (catalog + Model settings panel + Discover) | ⚠️ | `ui/models.rs` | P1 | FP-UnifiedModels — Phase 1–2B เสร็จ: `Tab::Configuration` ถูกลบ, settings อยู่กับโมเดลที่เลือก; 2026-12-10 ปรับโครงหน้า Models ตาม demo model-v4 (DataTable ไม่ยุบเมื่อจอแคบ, Profiles card เป็น DataTable แถว Default แบบเดียวกับ Models, panel แบนชิดขวาพร้อม groups/advanced + command preview ตาม demo, topbar มี Start/Stop ของโมเดลที่เลือก); แก้รอบ 2026-12-10: ตาราง Models ไม่เบี้ยว/แถวชื่อบรรทัดเดียว, tooltip setting max-w 260px, ไอคอน i โผล่เมื่อ hover แถว, หัวข้อกลุ่ม opacity 50% + spacing เพิ่ม 2px, Vision switch ชิดขวาสุด, Extra arguments เป็น textarea 3 บรรทัด, Context slider–input ห่าง 16px; pending user verify 7 จุดนี้ |
 | **`SaveSnippetDialog`** | ❌ | — | P2 | FP-SaveSnippet |
 
 ### 3.3 Server config & launch

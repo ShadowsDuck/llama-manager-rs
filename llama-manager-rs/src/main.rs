@@ -14,7 +14,7 @@ use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, IndexPath, Sizable as _,
     button::ButtonVariants as _,
     h_flex,
-    input::{InputEvent, InputState},
+    input::{InputEvent, InputState, TextareaState},
     scroll::ScrollableElement as _,
     select::{SearchableVec, SelectEvent, SelectState},
     slider::{SliderEvent, SliderState},
@@ -34,7 +34,7 @@ use models::{
     ModelsSubview, ReleaseEntry, Tab, ToastItem, ToastKind, default_backends,
     default_curated_models, default_installed_versions, default_local_models, default_releases,
 };
-use ui::models::{CTX_STEPS, ModelsTableDelegate};
+use ui::models::{CTX_STEPS, ModelsTableDelegate, ProfilesTableDelegate};
 use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle};
 use ui::{btn, status_pill};
 
@@ -129,7 +129,7 @@ pub struct LlamaManagerApp {
     pub rope_scale_input: Entity<InputState>,
     pub rope_freq_base_input: Entity<InputState>,
     pub main_gpu_input: Entity<InputState>,
-    pub extra_args_input: Entity<InputState>,
+    pub extra_args_input: Entity<TextareaState>,
     pub mmproj_input: Entity<InputState>,
     pub draft_model_input: Entity<InputState>,
     pub hf_repo_input: Entity<InputState>,
@@ -137,6 +137,7 @@ pub struct LlamaManagerApp {
     pub profiles_search: Entity<InputState>,
     pub panel_search: Entity<InputState>,
     pub models_table: Option<Entity<TableState<ModelsTableDelegate>>>,
+    pub profiles_table: Option<Entity<TableState<ProfilesTableDelegate>>>,
     pub models_version: u64,
     pub models_dir_input: Entity<InputState>,
     pub appdata_dir_input: Entity<InputState>,
@@ -349,8 +350,11 @@ impl LlamaManagerApp {
             rope_scale_input: cx.new(|cx| InputState::new(window, cx).default_value("1.0")),
             rope_freq_base_input: cx.new(|cx| InputState::new(window, cx).default_value("0")),
             main_gpu_input: cx.new(|cx| InputState::new(window, cx).default_value("0")),
-            extra_args_input: cx
-                .new(|cx| InputState::new(window, cx).placeholder("--alias my-model")),
+            extra_args_input: cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .placeholder("--alias my-model")
+                    .rows(3)
+            }),
             mmproj_input: cx.new(|cx| {
                 InputState::new(window, cx).placeholder("No vision projector linked (Optional)")
             }),
@@ -365,6 +369,7 @@ impl LlamaManagerApp {
                 .new(|cx| InputState::new(window, cx).placeholder("Search profiles")),
             panel_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search settings")),
             models_table: None,
+            profiles_table: None,
             models_version: 0,
             models_dir_input: cx.new(|cx| {
                 InputState::new(window, cx).default_value(app_settings.models_dir.clone())
@@ -494,6 +499,17 @@ impl LlamaManagerApp {
         app.models_table = Some(models_table);
         app._subscriptions.push(sub_models_table);
 
+        // Profiles catalog table: same DataTable treatment as Models. The
+        // delegate is stateless (no back-reference); sync_profiles_table
+        // feeds it the one default-profile row from the selected model.
+        let profiles_table = cx.new(|cx| {
+            TableState::new(ProfilesTableDelegate::new(), window, cx)
+                .row_header(false)
+                .col_movable(false)
+                .col_resizable(false)
+        });
+        app.profiles_table = Some(profiles_table);
+
         let sub_model = cx.subscribe_in(
             &app.model_select,
             window,
@@ -562,7 +578,6 @@ impl LlamaManagerApp {
             app.rope_scale_input.clone(),
             app.rope_freq_base_input.clone(),
             app.main_gpu_input.clone(),
-            app.extra_args_input.clone(),
             app.mmproj_input.clone(),
             app.draft_model_input.clone(),
         ];
@@ -574,6 +589,14 @@ impl LlamaManagerApp {
                     }
                 }));
         }
+        app._subscriptions.push(cx.subscribe(
+            &app.extra_args_input,
+            |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        ));
         app._subscriptions.push(cx.subscribe_in(
             &app.context_input,
             window,
