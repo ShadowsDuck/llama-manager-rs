@@ -712,7 +712,7 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | `AutoDetectMMProj` | ⚠️ | `gguf_parser::extract_model_parameters` | P1 | Rust หา mmproj ในโฟลเดอร์เดียวกับโมเดล; projector ถูกกรองออกจาก model list (H-14) |
 | `OpenFolderInExplorer` | ⚠️ | `ui/settings.rs` | P2 | Windows only → M-09 |
 | `SelectFolderDialog` / `SelectFileDialog` | ✅ | `rfd` | — | |
-| **Unified Models view** (catalog + Model settings panel + Discover) | ⚠️ | `ui/models.rs` | P1 | FP-UnifiedModels — Phase 1–2B เสร็จ: `Tab::Configuration` ถูกลบ, settings อยู่กับโมเดลที่เลือก; pending user verify |
+| **Unified Models view** (catalog + Model settings panel + Discover) | ⚠️ | `ui/models.rs` | P1 | FP-UnifiedModels — Phase 1–2B เสร็จ: `Tab::Configuration` ถูกลบ, settings อยู่กับโมเดลที่เลือก; 2026-12-10 ปรับโครงหน้า Models ตาม demo model-v4 (DataTable ไม่ยุบเมื่อจอแคบ, Profiles card เป็น Table แถว Default, panel แบนชิดขวาพร้อม groups/advanced + command preview ตาม demo, topbar มี Start/Stop ของโมเดลที่เลือก); pending user verify |
 | **`SaveSnippetDialog`** | ❌ | — | P2 | FP-SaveSnippet |
 
 ### 3.3 Server config & launch
@@ -740,7 +740,7 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | Vision projector (`--mmproj`) | ✅ | `server_mgr::build_server_args` | — | |
 | **LoRA config** (`--lora`) | ✅ | `server_mgr::build_server_args` | — | |
 | **LoRA UI** (เพิ่ม/ลบ adapter + scale) | ❌ | `ui/models.rs` Adapters | P1 | FP-LoRA-UI / M-04 — panel แสดงรายการ read-only และ preserve ค่าเดิมเมื่อ Save; เพิ่ม/ลบ/scale ยังไม่ทำ |
-| **Profiles** (named per-model configurations) | ❌ | — | P2 | FP-Profiles — มี disabled placeholder card ใน Models panel เท่านั้น (ไม่มี persistence/behavior) เป็น debt จาก unified Models plan |
+| **Profiles** (named per-model configurations) | ❌ | — | P2 | FP-Profiles — Profiles card แสดง Default profile (config ที่ Save ล่าสุดของโมเดล) เป็นแถวตารางเท่านั้น; การสร้าง/สลับ named profiles และ persistence ยังไม่ทำ (ปุ่ม Save as new profile disabled) เป็น debt จาก unified Models plan |
 | **Runtime LoRA hot-swap** (`/lora-adapters`) | ❌ | — | P2 | FP-LoRA-Hotswap |
 | Parallel / rope / cache / threads | ✅ | `server_mgr::build_server_args` | — | |
 | Sampling ค่า 0 (greedy) | ⚠️ | `server_mgr::build_server_args` | P1 | ค่า 0 ถูก omit → H-11 |

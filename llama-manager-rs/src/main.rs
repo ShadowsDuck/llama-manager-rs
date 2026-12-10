@@ -6,10 +6,7 @@ mod models;
 mod ui;
 
 use std::path::PathBuf;
-use std::sync::{
-    Arc, Mutex,
-    atomic::AtomicBool,
-};
+use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
@@ -21,8 +18,11 @@ use gpui_kit::component::{
     scroll::ScrollableElement as _,
     select::{SearchableVec, SelectEvent, SelectState},
     slider::{SliderEvent, SliderState},
+    table::{TableEvent, TableState},
     v_flex,
-};use gpui_kit::{
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, Window,
@@ -34,6 +34,7 @@ use models::{
     ModelsSubview, ReleaseEntry, Tab, ToastItem, ToastKind, default_backends,
     default_curated_models, default_installed_versions, default_local_models, default_releases,
 };
+use ui::models::{CTX_STEPS, ModelsTableDelegate};
 use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle};
 use ui::{btn, status_pill};
 
@@ -102,6 +103,8 @@ pub struct LlamaManagerApp {
     // Sliders
     pub ngl_slider: Entity<SliderState>,
     pub threads_slider: Entity<SliderState>,
+    pub ctx_slider: Entity<SliderState>,
+    pub panel_est_open: bool,
 
     // Input states
     pub host_input: Entity<InputState>,
@@ -131,6 +134,10 @@ pub struct LlamaManagerApp {
     pub draft_model_input: Entity<InputState>,
     pub hf_repo_input: Entity<InputState>,
     pub models_search: Entity<InputState>,
+    pub profiles_search: Entity<InputState>,
+    pub panel_search: Entity<InputState>,
+    pub models_table: Option<Entity<TableState<ModelsTableDelegate>>>,
+    pub models_version: u64,
     pub models_dir_input: Entity<InputState>,
     pub appdata_dir_input: Entity<InputState>,
 
@@ -166,10 +173,8 @@ impl LlamaManagerApp {
             "q8_0 (Balanced VRAM)".into(),
             "q4_0 (Minimal VRAM)".into(),
         ];
-        let rope_modes: Vec<SharedString> =
-            vec!["none".into(), "linear".into(), "yarn".into()];
-        let split_modes: Vec<SharedString> =
-            vec!["none".into(), "layer".into(), "row".into()];
+        let rope_modes: Vec<SharedString> = vec!["none".into(), "linear".into(), "yarn".into()];
+        let split_modes: Vec<SharedString> = vec!["none".into(), "layer".into(), "row".into()];
         let reasoning_formats: Vec<SharedString> = vec![
             "None (Standard / Auto)".into(),
             "DeepSeek Legacy (<think>)".into(),
@@ -189,8 +194,39 @@ impl LlamaManagerApp {
 
         let threads_max = hw_info.threads.max(16) as f32;
         let default_threads = (hw_info.cores.max(1)).min(hw_info.threads) as f32;
-        let ngl_slider = cx.new(|_| SliderState::new().min(0.0).max(99.0).step(1.0).default_value(99.0));
-        let threads_slider = cx.new(|_| SliderState::new().min(1.0).max(threads_max).step(1.0).default_value(default_threads));
+        let ngl_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(99.0)
+                .step(1.0)
+                .default_value(99.0)
+        });
+        let threads_slider = cx.new(|_| {
+            SliderState::new()
+                .min(1.0)
+                .max(threads_max)
+                .step(1.0)
+                .default_value(default_threads)
+        });
+        let ctx_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max((CTX_STEPS.len() - 1) as f32)
+                .step(1.0)
+                .default_value(5.0)
+        });
+        let sub_ctx = cx.subscribe_in(
+            &ctx_slider,
+            window,
+            |this, _, event: &SliderEvent, window, cx| {
+                let (SliderEvent::Change(val) | SliderEvent::Release(val)) = event;
+                let index = val.start().round().clamp(0.0, (CTX_STEPS.len() - 1) as f32) as usize;
+                let text = CTX_STEPS[index].to_string();
+                this.context_input
+                    .update(cx, |input, cx| input.set_value(text, window, cx));
+                cx.notify();
+            },
+        );
 
         let sub_ngl = cx.subscribe(&ngl_slider, |this, _, event: &SliderEvent, cx| {
             let (SliderEvent::Change(val) | SliderEvent::Release(val)) = event;
@@ -252,6 +288,7 @@ impl LlamaManagerApp {
             enable_metrics: true,
             enable_jinja: true,
             config_adv_open: false,
+            panel_est_open: false,
             models_subview: ModelsSubview::Installed,
             selected_model_path: None,
             loaded_config_snapshot: None,
@@ -266,7 +303,11 @@ impl LlamaManagerApp {
             console_logs: {
                 let mut logs: Vec<SharedString> = vec![
                     format!("[init] App data: {}", app_data_dir.display()).into(),
-                    format!("[hw] {} · {} ({})", hw_info.platform_display, hw_info.gpu_name, hw_info.vram).into(),
+                    format!(
+                        "[hw] {} · {} ({})",
+                        hw_info.platform_display, hw_info.gpu_name, hw_info.vram
+                    )
+                    .into(),
                     format!("[hw] Recommended backend: {}", hw_info.recommended_backend).into(),
                 ];
                 if data_dir_fallback {
@@ -284,6 +325,7 @@ impl LlamaManagerApp {
 
             ngl_slider,
             threads_slider,
+            ctx_slider,
 
             host_input: cx.new(|cx| InputState::new(window, cx).default_value("127.0.0.1")),
             port_input: cx.new(|cx| InputState::new(window, cx).default_value("8080")),
@@ -316,17 +358,20 @@ impl LlamaManagerApp {
                 InputState::new(window, cx).placeholder("No drafter model linked (Optional)")
             }),
             hf_repo_input: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder("e.g. bartowski/Llama-3.2-3B-Instruct-GGUF")
+                InputState::new(window, cx).placeholder("e.g. bartowski/Llama-3.2-3B-Instruct-GGUF")
             }),
-            models_search: cx.new(|cx| {
-                InputState::new(window, cx).placeholder("Search models by name or quant")
-            }),
+            models_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search models")),
+            profiles_search: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Search profiles")),
+            panel_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search settings")),
+            models_table: None,
+            models_version: 0,
             models_dir_input: cx.new(|cx| {
                 InputState::new(window, cx).default_value(app_settings.models_dir.clone())
             }),
             appdata_dir_input: cx.new(|cx| {
-                InputState::new(window, cx).default_value(app_data_dir.to_string_lossy().to_string())
+                InputState::new(window, cx)
+                    .default_value(app_data_dir.to_string_lossy().to_string())
             }),
 
             model_select: cx.new(|cx| {
@@ -410,8 +455,45 @@ impl LlamaManagerApp {
                 )
             }),
 
-            _subscriptions: vec![sub_ngl, sub_threads],
+            _subscriptions: vec![sub_ngl, sub_threads, sub_ctx],
         };
+
+        // Models catalog table: DataTable owns sorting, the fixed-left name
+        // column and horizontal scrolling. The delegate reaches back through a
+        // weak handle for live run status and row actions.
+        let models_table = {
+            let weak = cx.entity().downgrade();
+            cx.new(|cx| {
+                TableState::new(ModelsTableDelegate::new(weak), window, cx)
+                    .row_header(false)
+                    .col_movable(false)
+                    .col_resizable(false)
+            })
+        };
+        let sub_models_table = cx.subscribe_in(
+            &models_table,
+            window,
+            |this, table, event: &TableEvent, window, cx| {
+                let TableEvent::SelectRow(index) = event else {
+                    return;
+                };
+                let Some(path) = table.read(cx).delegate().row_path(*index) else {
+                    return;
+                };
+                if this.selected_model_path.as_deref() == Some(path.as_str()) {
+                    return;
+                }
+                this.select_model_by_path(&path, window, cx);
+                // Switching away was refused because the panel is dirty, so
+                // put the table selection back where the app still points.
+                if this.selected_model_path.as_deref() != Some(path.as_str()) {
+                    this.sync_models_table_selection(cx);
+                }
+            },
+        );
+        app.models_table = Some(models_table);
+        app._subscriptions.push(sub_models_table);
+
         let sub_model = cx.subscribe_in(
             &app.model_select,
             window,
@@ -434,7 +516,8 @@ impl LlamaManagerApp {
             |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
                 if let SelectEvent::Confirm(Some(name)) = event {
                     this.app_settings.default_model = name.to_string();
-                    let _ = backend::settings::save_settings(&this.bootstrap_dir, &this.app_settings);
+                    let _ =
+                        backend::settings::save_settings(&this.bootstrap_dir, &this.app_settings);
                     cx.notify();
                 }
             },
@@ -455,6 +538,8 @@ impl LlamaManagerApp {
         // settings dirty state stay current while typing.
         let notify_inputs = [
             app.models_search.clone(),
+            app.profiles_search.clone(),
+            app.panel_search.clone(),
             app.host_input.clone(),
             app.port_input.clone(),
             app.context_input.clone(),
@@ -489,6 +574,41 @@ impl LlamaManagerApp {
                     }
                 }));
         }
+        app._subscriptions.push(cx.subscribe_in(
+            &app.context_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.sync_ctx_slider(window, cx);
+                }
+            },
+        ));
+        app._subscriptions.push(cx.subscribe_in(
+            &app.models_search,
+            window,
+            |this, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.sync_models_table(cx);
+                }
+            },
+        ));
+        app._subscriptions.push(cx.subscribe_in(
+            &app.cache_k_select,
+            window,
+            |this, sel, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
+                if matches!(event, SelectEvent::Confirm(_)) {
+                    let row = match sel.read(cx).selected_value() {
+                        Some(v) if v.starts_with("q8_0") => 1,
+                        Some(v) if v.starts_with("q4_0") => 2,
+                        _ => 0,
+                    };
+                    this.cache_v_select.update(cx, |sel_v, cx| {
+                        sel_v.set_selected_index(Some(IndexPath::default().row(row)), window, cx)
+                    });
+                    cx.notify();
+                }
+            },
+        ));
         let notify_selects = [
             app.cache_k_select.clone(),
             app.cache_v_select.clone(),
@@ -523,6 +643,8 @@ impl LlamaManagerApp {
         app.sync_select_models(window, cx);
         app.refresh_versions_and_backends();
         app.load_active_model_config(window, cx);
+        app.sync_models_table(cx);
+        app.sync_models_table_selection(cx);
         app.detect_hardware_async(cx);
         app.load_gpu_devices_async(window, cx);
         app.spawn_ui_poller(cx);
@@ -638,11 +760,7 @@ impl Render for LlamaManagerApp {
         let pill_label = if self.instances.is_empty() {
             "No server running".to_string()
         } else {
-            let loading = self
-                .instances
-                .iter()
-                .filter(|i| !i.is_ready())
-                .count();
+            let loading = self.instances.iter().filter(|i| !i.is_ready()).count();
             if loading > 0 {
                 format!("{} running · {} loading", self.instances.len(), loading)
             } else {
@@ -650,6 +768,19 @@ impl Render for LlamaManagerApp {
             }
         };
         let pill_active = !self.instances.is_empty();
+        let is_models_tab = matches!(self.active_tab, Tab::Models);
+        let models_instance = self.selected_model_path.as_deref().and_then(|path| {
+            self.instances
+                .iter()
+                .find(|instance| instance.model_path == path)
+                .map(|instance| (instance.id, instance.is_ready()))
+        });
+        let models_badge_label = match &self.selected_model_path {
+            Some(path) => self.model_status_label(path),
+            None => "No model selected".to_string(),
+        };
+        let models_instance_id = models_instance.map(|(id, _)| id);
+        let models_loading = models_instance.is_some_and(|(_, ready)| !ready);
         let active_dl = self.active_download.clone();
         let active_toasts = self.toasts.clone();
 
@@ -676,168 +807,233 @@ impl Render for LlamaManagerApp {
                     )
                     .bg(bg_app())
                     .text_color(theme.foreground)
-            // Left Sidebar (#272727)
-            .child(
-                v_flex()
-                    .w(px(232.))
-                    .h_full()
-                    .p(px(14.))
-                    .justify_between()
-                    .border_r_1()
-                    .border_color(border_subtle())
-                    .bg(bg_sidebar())
+                    // Left Sidebar (#272727)
                     .child(
                         v_flex()
-                            .gap(px(16.))
+                            .w(px(232.))
+                            .h_full()
+                            .p(px(14.))
+                            .justify_between()
+                            .border_r_1()
+                            .border_color(border_subtle())
+                            .bg(bg_sidebar())
                             .child(
-                                h_flex()
-                                    .px(px(6.))
-                                    .gap(px(10.))
-                                    .items_center()
+                                v_flex()
+                                    .gap(px(16.))
                                     .child(
-                                        Icon::new(LucideIcon::Cpu)
-                                            .text_color(theme.foreground),
+                                        h_flex()
+                                            .px(px(6.))
+                                            .gap(px(10.))
+                                            .items_center()
+                                            .child(
+                                                Icon::new(LucideIcon::Cpu)
+                                                    .text_color(theme.foreground),
+                                            )
+                                            .child(
+                                                v_flex()
+                                                    .child(
+                                                        div()
+                                                            .text_sm()
+                                                            .font_semibold()
+                                                            .child("Llama Manager"),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .text_color(theme.muted_foreground)
+                                                            .child("llama.cpp runtime"),
+                                                    ),
+                                            ),
                                     )
                                     .child(
                                         v_flex()
-                                            .child(
-                                                div()
-                                                    .text_sm()
-                                                    .font_semibold()
-                                                    .child("Llama Manager"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(theme.muted_foreground)
-                                                    .child("llama.cpp runtime"),
-                                            ),
+                                            .gap(px(4.))
+                                            .child(self.nav_button(
+                                                "nav-overview",
+                                                Tab::Overview,
+                                                LucideIcon::LayoutDashboard,
+                                                window,
+                                                cx,
+                                            ))
+                                            .child(self.nav_button(
+                                                "nav-models",
+                                                Tab::Models,
+                                                LucideIcon::Layers,
+                                                window,
+                                                cx,
+                                            ))
+                                            .child(self.nav_button(
+                                                "nav-logs",
+                                                Tab::Logs,
+                                                LucideIcon::Terminal,
+                                                window,
+                                                cx,
+                                            ))
+                                            .child(self.nav_button(
+                                                "nav-releases",
+                                                Tab::Releases,
+                                                LucideIcon::Boxes,
+                                                window,
+                                                cx,
+                                            ))
+                                            .child(self.nav_button(
+                                                "nav-settings",
+                                                Tab::Settings,
+                                                LucideIcon::Settings,
+                                                window,
+                                                cx,
+                                            )),
                                     ),
                             )
+                            // Sidebar Hardware Footer
                             .child(
                                 v_flex()
-                                    .gap(px(4.))
-                                    .child(self.nav_button(
-                                        "nav-overview",
-                                        Tab::Overview,
-                                        LucideIcon::LayoutDashboard,
-                                        window,
-                                        cx,
+                                    .w_full()
+                                    .p(px(10.))
+                                    .gap(px(6.))
+                                    .rounded(px(8.))
+                                    .bg(bg_card())
+                                    .border_1()
+                                    .border_color(border_subtle())
+                                    .text_xs()
+                                    .child(hw_row(
+                                        "Platform",
+                                        self.hw_info.platform_display.clone(),
+                                        theme.muted_foreground,
                                     ))
-                                    .child(self.nav_button(
-                                        "nav-models",
-                                        Tab::Models,
-                                        LucideIcon::Layers,
-                                        window,
-                                        cx,
+                                    .child(hw_row(
+                                        "GPU",
+                                        self.hw_info.gpu_name.clone(),
+                                        theme.muted_foreground,
                                     ))
-                                    .child(self.nav_button(
-                                        "nav-logs",
-                                        Tab::Logs,
-                                        LucideIcon::Terminal,
-                                        window,
-                                        cx,
+                                    .child(hw_row(
+                                        "Backend",
+                                        self.app_settings.active_backend.to_uppercase(),
+                                        theme.foreground,
                                     ))
-                                    .child(self.nav_button(
-                                        "nav-releases",
-                                        Tab::Releases,
-                                        LucideIcon::Boxes,
-                                        window,
-                                        cx,
-                                    ))
-                                    .child(self.nav_button(
-                                        "nav-settings",
-                                        Tab::Settings,
-                                        LucideIcon::Settings,
-                                        window,
-                                        cx,
+                                    .child(hw_row(
+                                        "VRAM",
+                                        self.hw_info.vram.clone(),
+                                        theme.muted_foreground,
                                     )),
                             ),
                     )
-                    // Sidebar Hardware Footer
+                    // Main Content Column (#181818)
                     .child(
                         v_flex()
-                            .w_full()
-                            .p(px(10.))
-                            .gap(px(6.))
-                            .rounded(px(8.))
-                            .bg(bg_card())
-                            .border_1()
-                            .border_color(border_subtle())
-                            .text_xs()
-                            .child(hw_row("Platform", self.hw_info.platform_display.clone(), theme.muted_foreground))
-                            .child(hw_row("GPU", self.hw_info.gpu_name.clone(), theme.muted_foreground))
-                            .child(hw_row("Backend", self.app_settings.active_backend.to_uppercase(), theme.foreground))
-                            .child(hw_row("VRAM", self.hw_info.vram.clone(), theme.muted_foreground)),
-                    ),
-            )
-            // Main Content Column (#181818)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_hidden()
-                    // Topbar
-                    .child(
-                        h_flex()
-                            .w_full()
+                            .flex_1()
                             .min_w_0()
-                            .h(px(56.))
-                            .px(px(20.))
-                            .justify_between()
-                            .items_center()
-                            .gap(px(12.))
-                            .border_b_1()
-                            .border_color(border_subtle())
-                            .child(
-                                div()
-                                    .text_base()
-                                    .font_semibold()
-                                    .truncate()
-                                    .child(active_title),
-                            )
+                            .h_full()
+                            .overflow_hidden()
+                            // Topbar
                             .child(
                                 h_flex()
-                                    .gap(px(10.))
+                                    .w_full()
+                                    .min_w_0()
+                                    .h(px(56.))
+                                    .px(px(20.))
+                                    .justify_between()
                                     .items_center()
-                                    .child(status_pill(pill_label, pill_active))
+                                    .gap(px(12.))
+                                    .border_b_1()
+                                    .border_color(border_subtle())
                                     .child(
-                                        btn("topbar-stop-all")
-                                            .small()
-                                            .px(px(12.))
-                                            .danger()
-                                            .icon(LucideIcon::Square)
-                                            .label("Stop all")
-                                            .disabled(!pill_active)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.stop_all_instances(cx);
-                                            })),
+                                        div()
+                                            .text_base()
+                                            .font_semibold()
+                                            .truncate()
+                                            .child(active_title),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .gap(px(10.))
+                                            .items_center()
+                                            .when(!is_models_tab, |row| {
+                                                row.child(status_pill(
+                                                    pill_label.clone(),
+                                                    pill_active,
+                                                ))
+                                                .child(
+                                                    btn("topbar-stop-all")
+                                                        .small()
+                                                        .px(px(12.))
+                                                        .danger()
+                                                        .icon(LucideIcon::Square)
+                                                        .label("Stop all")
+                                                        .disabled(!pill_active)
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            this.stop_all_instances(cx);
+                                                        })),
+                                                )
+                                            })
+                                            .when(is_models_tab, |row| {
+                                                let running = models_instance_id.is_some();
+                                                let mut start_btn = btn("topbar-model-start-stop")
+                                                    .small()
+                                                    .label(if models_loading {
+                                                        "Loading"
+                                                    } else if running {
+                                                        "Stop"
+                                                    } else {
+                                                        "Start"
+                                                    });
+                                                if !running {
+                                                    start_btn = start_btn.primary();
+                                                }
+                                                if (running && models_loading)
+                                                    || (!running
+                                                        && self.selected_model_path.is_none())
+                                                {
+                                                    start_btn = start_btn.disabled(true);
+                                                }
+                                                row.child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(theme.muted_foreground)
+                                                        .child(format!(
+                                                            "{} models",
+                                                            self.local_models.len()
+                                                        )),
+                                                )
+                                                .child(status_pill(
+                                                    models_badge_label.clone(),
+                                                    running && !models_loading,
+                                                ))
+                                                .child(start_btn.on_click(cx.listener(
+                                                    move |this, _, _, cx| match models_instance_id {
+                                                        Some(id) => this.stop_instance(id, cx),
+                                                        None => this.start_instance(cx),
+                                                    },
+                                                )))
+                                            }),
                                     ),
-                            ),
-                    )
-                    // View Body
-                    .child(if full_height_tab {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .w_full()
-                            .p(px(20.))
-                            .overflow_hidden()
-                            .child(content)
-                            .into_any_element()
-                    } else {
-                        v_flex()
-                            .id("main-pane-scroll")
-                            .flex_1()
-                            .min_w_0()
-                            .w_full()
-                            .p(px(20.))
-                            .overflow_y_scrollbar()
-                            .child(content)
-                            .into_any_element()
-                    }),
-            )
+                            )
+                            // View Body
+                            .child(if full_height_tab {
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .w_full()
+                                    .p(if matches!(self.active_tab, Tab::Models) {
+                                        px(0.)
+                                    } else {
+                                        px(20.)
+                                    })
+                                    .overflow_hidden()
+                                    .child(content)
+                                    .into_any_element()
+                            } else {
+                                v_flex()
+                                    .id("main-pane-scroll")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .w_full()
+                                    .p(px(20.))
+                                    .overflow_y_scrollbar()
+                                    .child(content)
+                                    .into_any_element()
+                            }),
+                    ),
             )
             // Bottom-Right Floating Toast Stack
             .child(
@@ -890,7 +1086,15 @@ fn hw_row(
         .justify_between()
         .items_center()
         .child(div().text_color(val_color.opacity(0.8)).child(label))
-        .child(div().flex_1().truncate().text_right().font_medium().text_color(val_color).child(value.into()))
+        .child(
+            div()
+                .flex_1()
+                .truncate()
+                .text_right()
+                .font_medium()
+                .text_color(val_color)
+                .child(value.into()),
+        )
 }
 
 fn main() {

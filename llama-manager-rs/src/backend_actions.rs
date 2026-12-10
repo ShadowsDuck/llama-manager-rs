@@ -1,8 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{
-    Arc, Mutex,
-    atomic::Ordering,
-};
+use std::sync::{Arc, Mutex, atomic::Ordering};
 use std::time::Duration;
 
 use gpui_kit::component::IndexPath;
@@ -245,6 +242,9 @@ impl LlamaManagerApp {
                     .await;
                 let _ = this.update(cx, |app, cx| {
                     app.sync_instances();
+                    // Row status is part of the table snapshot, so refresh it
+                    // when a server starts, loads or stops.
+                    app.sync_models_table(cx);
                     if !app.instances.is_empty() {
                         cx.notify();
                     }
@@ -370,11 +370,7 @@ impl LlamaManagerApp {
             return;
         }
         self.lan_start_pending = false;
-        let _ = server_mgr::save_model_config(
-            &self.app_data_dir,
-            Path::new(&cfg.model_path),
-            &cfg,
-        );
+        let _ = server_mgr::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg);
 
         // Per-model config is authoritative: no launch preset or launcher
         // GPU selection overrides its context, KV cache, device, or main GPU.
@@ -534,12 +530,9 @@ impl LlamaManagerApp {
                         format!("Model replied: {text}"),
                         cx,
                     ),
-                    Err(error) => app.push_toast(
-                        ToastKind::Error,
-                        "Test Request Failed",
-                        error,
-                        cx,
-                    ),
+                    Err(error) => {
+                        app.push_toast(ToastKind::Error, "Test Request Failed", error, cx)
+                    }
                 }
                 cx.notify();
             });
@@ -547,7 +540,8 @@ impl LlamaManagerApp {
         .detach();
     }
 
-    pub fn refresh_models_from_disk(&mut self, _cx: &mut Context<Self>) {
+    pub fn refresh_models_from_disk(&mut self, cx: &mut Context<Self>) {
+        self.models_version = self.models_version.wrapping_add(1);
         let models_dir = PathBuf::from(&self.app_settings.models_dir);
         let disk_models = models_mgr::list_local_models(&models_dir, &self.app_data_dir);
         let default_model = self.app_settings.default_model.clone();
@@ -578,13 +572,17 @@ impl LlamaManagerApp {
                 m.is_active = &m.path == selected;
             }
         }
+        self.sync_models_table(cx);
     }
 
     pub fn sync_select_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let names: Vec<SharedString> = if self.local_models.is_empty() {
             vec!["No models installed".into()]
         } else {
-            self.local_models.iter().map(|m| m.filename.clone()).collect()
+            self.local_models
+                .iter()
+                .map(|m| m.filename.clone())
+                .collect()
         };
         let active_idx = self
             .local_models
@@ -691,20 +689,68 @@ impl LlamaManagerApp {
         }
         .to_string();
         cfg.host = self.host_input.read(cx).value().to_string();
-        cfg.port = self.port_input.read(cx).value().trim().parse().unwrap_or(8080);
+        cfg.port = self
+            .port_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(8080);
         cfg.gpu_layers = self.gpu_layers as i32;
         cfg.threads = self.cpu_threads as i32;
-        cfg.context_size = self.context_input.read(cx).value().trim().parse().unwrap_or(4096);
-        cfg.max_predict = self.max_predict_input.read(cx).value().trim().parse().unwrap_or(-1);
+        cfg.context_size = self
+            .context_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(4096);
+        cfg.max_predict = self
+            .max_predict_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(-1);
         cfg.flash_attention = self.flash_attention;
         cfg.router_mode = self.router_mode;
         cfg.extra_args = self.extra_args_input.read(cx).value().to_string();
 
-        cfg.temperature = self.temp_input.read(cx).value().trim().parse().unwrap_or(0.7);
-        cfg.top_p = self.top_p_input.read(cx).value().trim().parse().unwrap_or(0.9);
-        cfg.top_k = self.top_k_input.read(cx).value().trim().parse().unwrap_or(40);
-        cfg.min_p = self.min_p_input.read(cx).value().trim().parse().unwrap_or(0.05);
-        cfg.typical_p = self.typical_input.read(cx).value().trim().parse().unwrap_or(1.0);
+        cfg.temperature = self
+            .temp_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(0.7);
+        cfg.top_p = self
+            .top_p_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(0.9);
+        cfg.top_k = self
+            .top_k_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(40);
+        cfg.min_p = self
+            .min_p_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(0.05);
+        cfg.typical_p = self
+            .typical_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(1.0);
         cfg.repeat_penalty = self
             .repeat_penalty_input
             .read(cx)
@@ -733,9 +779,21 @@ impl LlamaManagerApp {
             .trim()
             .parse()
             .unwrap_or(0.0);
-        cfg.seed = self.seed_input.read(cx).value().trim().parse().unwrap_or(-1);
+        cfg.seed = self
+            .seed_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(-1);
 
-        cfg.batch_size = self.batch_input.read(cx).value().trim().parse().unwrap_or(512);
+        cfg.batch_size = self
+            .batch_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(512);
         cfg.micro_batch_size = self
             .micro_batch_input
             .read(cx)
@@ -784,7 +842,13 @@ impl LlamaManagerApp {
         // Overview always needs the Prometheus endpoint for live tok/s.
         cfg.metrics = true;
 
-        cfg.main_gpu = self.main_gpu_input.read(cx).value().trim().parse().unwrap_or(0);
+        cfg.main_gpu = self
+            .main_gpu_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(0);
         cfg.split_mode = self
             .split_mode_select
             .read(cx)
@@ -879,6 +943,7 @@ impl LlamaManagerApp {
         self.context_input.update(cx, |i, cx| {
             i.set_value(cfg.context_size.to_string(), window, cx)
         });
+        self.sync_ctx_slider(window, cx);
         self.max_predict_input.update(cx, |i, cx| {
             i.set_value(cfg.max_predict.to_string(), window, cx)
         });
@@ -934,12 +999,10 @@ impl LlamaManagerApp {
         self.main_gpu_input.update(cx, |i, cx| {
             i.set_value(cfg.main_gpu.to_string(), window, cx)
         });
-        self.extra_args_input.update(cx, |i, cx| {
-            i.set_value(cfg.extra_args.clone(), window, cx)
-        });
-        self.mmproj_input.update(cx, |i, cx| {
-            i.set_value(cfg.mmproj_path.clone(), window, cx)
-        });
+        self.extra_args_input
+            .update(cx, |i, cx| i.set_value(cfg.extra_args.clone(), window, cx));
+        self.mmproj_input
+            .update(cx, |i, cx| i.set_value(cfg.mmproj_path.clone(), window, cx));
         self.draft_model_input.update(cx, |i, cx| {
             i.set_value(cfg.draft_model_path.clone(), window, cx)
         });
@@ -1054,6 +1117,7 @@ impl LlamaManagerApp {
             sel.set_selected_index(Some(IndexPath::default().row(idx)), window, cx);
         });
         self.load_active_model_config(window, cx);
+        self.sync_models_table_selection(cx);
         cx.notify();
     }
 
@@ -1363,7 +1427,10 @@ impl LlamaManagerApp {
         self.refresh_versions_and_backends();
         self.sync_release_installed_flags();
         if failed.is_empty() {
-            self.push_log(format!("[release] Uninstalled all {} backend(s)", ids.len()));
+            self.push_log(format!(
+                "[release] Uninstalled all {} backend(s)",
+                ids.len()
+            ));
             self.push_toast(
                 ToastKind::Success,
                 "All Backends Removed",
@@ -1376,10 +1443,7 @@ impl LlamaManagerApp {
             self.push_toast(
                 ToastKind::Error,
                 "Uninstall Failed",
-                format!(
-                    "Could not remove {} backend(s): {detail}",
-                    failed.len()
-                ),
+                format!("Could not remove {} backend(s): {detail}", failed.len()),
                 cx,
             );
         }
@@ -1431,12 +1495,7 @@ impl LlamaManagerApp {
                 }
                 self.status_message = params.summary.clone().into();
                 self.push_log(format!("[gguf] {}", params.summary));
-                self.push_toast(
-                    ToastKind::Success,
-                    "GGUF Auto-Detected",
-                    params.summary,
-                    cx,
-                );
+                self.push_toast(ToastKind::Success, "GGUF Auto-Detected", params.summary, cx);
             }
             Err(e) => {
                 self.status_message = format!("GGUF inspect failed: {e}").into();
@@ -1563,14 +1622,23 @@ impl LlamaManagerApp {
     }
 
     pub fn run_troubleshoot_diagnostics(&mut self, cx: &mut Context<Self>) {
-        let port: u16 = self.port_input.read(cx).value().trim().parse().unwrap_or(8080);
+        let port: u16 = self
+            .port_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(8080);
         let bin_dir = release_mgr::resolve_active_bin_dir(
             &self.app_data_dir,
             &self.app_settings.active_version,
             &self.app_settings.active_backend,
         );
         let lines = server_mgr::run_troubleshoot_checks(&self.app_data_dir, &bin_dir, port);
-        self.troubleshoot_report = lines.iter().map(|s| SharedString::from(s.clone())).collect();
+        self.troubleshoot_report = lines
+            .iter()
+            .map(|s| SharedString::from(s.clone()))
+            .collect();
         for l in &lines {
             self.push_log(l.clone());
         }
@@ -1762,10 +1830,8 @@ impl LlamaManagerApp {
 
                         for (row_idx, r) in list.into_iter().enumerate() {
                             let variants = release_mgr::available_variants_for_release(&r);
-                            let default_pos = variants
-                                .iter()
-                                .position(|v| v == &preferred)
-                                .unwrap_or(0);
+                            let default_pos =
+                                variants.iter().position(|v| v == &preferred).unwrap_or(0);
                             let selected_variant = variants
                                 .get(default_pos)
                                 .cloned()
@@ -1785,14 +1851,19 @@ impl LlamaManagerApp {
                             });
                             let sub = cx.subscribe(
                                 &sel,
-                                move |this, _, ev: &SelectEvent<SearchableVec<SharedString>>, cx| {
+                                move |this,
+                                      _,
+                                      ev: &SelectEvent<SearchableVec<SharedString>>,
+                                      cx| {
                                     if let SelectEvent::Confirm(Some(lbl)) = ev {
                                         let v = release_mgr::variant_from_dropdown_label(lbl);
                                         if let Some(entry) = this.releases.get_mut(row_idx) {
                                             entry.selected_variant = v.to_string();
-                                            entry.installed = this.installed_versions.iter().any(|iv| {
-                                                iv.version == entry.tag && iv.variant == entry.selected_variant
-                                            });
+                                            entry.installed =
+                                                this.installed_versions.iter().any(|iv| {
+                                                    iv.version == entry.tag
+                                                        && iv.variant == entry.selected_variant
+                                                });
                                         }
                                         cx.notify();
                                     }
@@ -1905,9 +1976,10 @@ impl LlamaManagerApp {
                         let _ = settings::save_settings(&app.bootstrap_dir, &app.app_settings);
                         app.refresh_versions_and_backends();
                         for r in &mut app.releases {
-                            r.installed = app.installed_versions.iter().any(|iv| {
-                                iv.version == r.tag && iv.variant == r.selected_variant
-                            });
+                            r.installed = app
+                                .installed_versions
+                                .iter()
+                                .any(|iv| iv.version == r.tag && iv.variant == r.selected_variant);
                         }
                         app.status_message = format!("Installed & activated {}", info.id).into();
                         app.push_log(format!("[releases] Installed {}", info.id));

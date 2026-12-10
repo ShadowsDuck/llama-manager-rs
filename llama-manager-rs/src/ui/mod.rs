@@ -1,7 +1,5 @@
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::{
-    StyledExt as _, Switch as BaseSwitch, SwitchThumb, SwitchTrack, spring,
-};
+use gpui_kit::base::{StyledExt as _, Switch as BaseSwitch, SwitchThumb, SwitchTrack, spring};
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -131,9 +129,13 @@ pub fn accent_badge(label: impl Into<SharedString>) -> Tag {
 
 pub fn success_badge(label: impl Into<SharedString>) -> Tag {
     let green: gpui_kit::Hsla = rgb(0x10B981).into();
-    Tag::custom(green.opacity(0.16), rgb(0x34D399).into(), green.opacity(0.4))
-        .small()
-        .child(label.into())
+    Tag::custom(
+        green.opacity(0.16),
+        rgb(0x34D399).into(),
+        green.opacity(0.4),
+    )
+    .small()
+    .child(label.into())
 }
 
 pub fn neutral_badge(label: impl Into<SharedString>) -> Tag {
@@ -300,13 +302,12 @@ pub fn clean_switch(
 }
 
 pub fn table_container(_cx: &App) -> Div {
+    // No border or background of its own: tables sit directly on the card
+    // surface, so wrapping them here would draw a second frame.
     v_flex()
         .w_full()
         .min_w_0()
         .rounded(px(8.))
-        .border_1()
-        .border_color(theme::border_subtle())
-        .bg(theme::bg_input())
         .overflow_hidden()
 }
 
@@ -475,14 +476,29 @@ pub fn status_toast(
             spread_radius: px(0.),
             inset: false,
         }])
-        .child(div().pt(px(1.)).child(Icon::new(icon).small().text_color(color)))
+        .child(
+            div()
+                .pt(px(1.))
+                .child(Icon::new(icon).small().text_color(color)),
+        )
         .child(
             v_flex()
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.))
-                .child(div().text_xs().font_semibold().text_color(color).child(toast.title.clone()))
-                .child(div().text_xs().text_color(theme.muted_foreground).child(toast.message.clone())),
+                .child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(color)
+                        .child(toast.title.clone()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(toast.message.clone()),
+                ),
         )
         .child(
             btn(("close-toast", toast.id as usize))
@@ -507,8 +523,18 @@ pub fn troubleshoot_report_card(
                 .w_full()
                 .justify_between()
                 .items_center()
-                .child(div().text_xs().font_semibold().child("System Diagnostics Report"))
-                .child(btn("close-diag-btn").xsmall().label("Dismiss").on_click(on_close)),
+                .child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .child("System Diagnostics Report"),
+                )
+                .child(
+                    btn("close-diag-btn")
+                        .xsmall()
+                        .label("Dismiss")
+                        .on_click(on_close),
+                ),
         )
         .child(
             v_flex()

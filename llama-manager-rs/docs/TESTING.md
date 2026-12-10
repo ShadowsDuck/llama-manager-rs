@@ -242,9 +242,11 @@ tests/settings_persist.rs
 | Models: ค้นหาด้วยชื่อ/quant กรองแถวได้; Refresh แล้วยังเลือกโมเดลเดิม (อ้าง path ไม่ใช่ index) | ☐ | ☐ | ☐ |
 | Models: ลบโมเดล → dialog ยืนยันระบุชื่อไฟล์ (external = unlink ไม่ลบไฟล์จริง); ยกเลิกแล้วไฟล์ยังอยู่; ลบไม่ได้ → error toast จริง | ☐ | ☐ | ☐ |
 | Models panel: โมเดลกำลังรัน/โหลด → สถานะ Running/Loading ตรง Overview + ข้อความ "Changes apply on next start." | ☐ | ☐ | ☐ |
-| Models panel: Profiles card แสดง "Not available yet." และปุ่ม Save as new profile disabled | ☐ | ☐ | ☐ |
+| Models: Profiles card แสดงแถว Default (Name/Port/Context/GPU) ของโมเดลที่เลือกพร้อม header เสมอ; เปลี่ยนโมเดลแล้วแถวเปลี่ยนตาม; ปุ่ม Save as new profile ยัง disabled (named profiles ยังไม่มี persistence) | ☐ | ☐ | ☐ |
+| Models (demo v4): ย่อหน้าต่างแคบ — header และชื่อไฟล์ไม่ยุบเป็นตัวอักษรแนวตั้ง (ตารางเลื่อนแนวนอนแทน), การ์ด Models/Profiles ไม่มีกรอบซ้อนสองชั้น | ☐ | ☐ | ☐ |
+| Models panel: Context slider กับช่องตัวเลข sync กันทั้งสองทาง; Fit to VRAM ลด Context เมื่อ estimate เกิน VRAM; Vision ใช้ Link file + switch (เปิดแล้วเลือกไฟล์ = มี mmproj, ปิด = ล้างค่า); KV cache type ช่องเดียวเปลี่ยนทั้ง K และ V; โมเดลรันอยู่ + แก้ค่า dirty → ปุ่ม Reload model รีสตาร์ทด้วยค่าใหม่; แถบ Command ท้ายหน้าแสดง args ปัจจุบันและ Copy ได้ | ☐ | ☐ | ☐ |
 | Host 0.0.0.0: panel เตือน LAN bind; Start ครั้งแรกขึ้น LAN Binding, กด Start ครั้งที่สองเริ่ม server ได้ | ☐ | ☐ | ☐ |
-| หน้าต่าง 960×640: catalog + panel 380px ไม่ทับกัน, Configure/Delete ยังกดได้, panel scroll เอง | ☐ | ☐ | ☐ |
+| หน้าต่าง 960×640: catalog + panel ไม่ทับกัน, Configure/Delete ยังกดได้, panel scroll เอง | ☐ | ☐ | ☐ |
 | ดาวน์โหลดโมเดล + resume (H-03) | ☑ | ☐ | ☐ |
 | ตัดเน็ตกลางดาวน์โหลด backend → error + `.part` → retry resume (H-03) | ☑ | ☐ | ☐ |
 | Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |
