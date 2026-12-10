@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Llama Manager – Model v4</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#181818;--side:#272727;--card:#272727;--raised:#323232;--step:#3f3f3f;--line:rgba(252,252,252,.08);--t1:#fcfcfc;--t2:#b8b8b8;--t3:#949494;--accent:#17b88b;--on-accent:#04130d;--warn:#e0a84e;--neg:#e5484d;
+--sans:"Geist","Inter","Segoe UI",system-ui,sans-serif;--mono:"Geist Mono","JetBrains Mono",ui-monospace,Consolas,monospace;color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--t1);font:400 13px/1.45 var(--sans);overflow:hidden}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{display:grid;grid-template-columns:240px 1fr;height:100%}
+.side{background:var(--side);padding:16px 12px;display:flex;flex-direction:column;gap:4px;border-right:1px solid var(--line)}
+.brand{font-weight:600;font-size:14px;padding:4px 12px 16px}
+.nav{display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;border-radius:8px;color:var(--t2);background:none;border:0;text-align:left;width:100%}
+.nav:hover{background:var(--raised);color:var(--t1)}.nav.on{background:var(--step);color:var(--t1)}
+.main{display:grid;grid-template-rows:56px 1fr auto;min-width:0;min-height:0}
+.top{display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid var(--line)}
+.top h1{font-size:15px;font-weight:600;margin:0;flex:1}.top .lbl{color:var(--t3);font-size:12px}.cnt{color:var(--t3);font-size:12px}
+.badge{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 10px;border-radius:12px;background:var(--raised);color:var(--t2);font-size:12px}
+.dot,.badge i{display:inline-block;width:6px;height:6px;border-radius:3px;background:var(--t3);flex:none}
+.badge.live i,.dot.live{background:var(--accent)}.badge.load i,.dot.load{background:var(--warn)}
+.btn{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--raised);display:inline-flex;align-items:center;gap:8px;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--step)}.btn:active{transform:translateY(1px)}
+.btn.pri{background:var(--accent);color:var(--on-accent);border-color:transparent}.btn.pri:hover{background:#1ccb9a}
+.btn.dng{background:var(--neg);color:#fff;border-color:transparent}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none}.btn.sm{height:28px;padding:0 10px}
+.work{display:flex;min-height:0}
+.center{flex:1;min-width:0;display:flex;flex-direction:column;gap:16px;padding:16px;overflow:auto}
+.card{flex:1;min-height:220px;display:flex;flex-direction:column;background:var(--card);border-radius:12px}
+.ch{display:flex;align-items:center;gap:8px;padding:16px 16px 8px;flex-wrap:wrap}
+.ch h3{margin:0;font-size:14px;font-weight:600}.ch .sub{font:400 12px var(--mono);color:var(--t3);max-width:360px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch .sp{flex:1}
+.fld{height:32px;border-radius:8px;border:1px solid transparent;background:var(--raised);padding:0 10px;min-width:0}
+.fld:hover{background:var(--step)}.fld::placeholder{color:var(--t3)}
+.srch{position:relative;width:200px}.srch svg{position:absolute;left:10px;top:8px;color:var(--t3)}.srch input{width:100%;padding-left:32px}
+.tw{overflow:auto;padding:0 8px 8px;flex:1;min-height:0}
+.tr{display:grid;gap:12px;align-items:center;padding:0 8px;min-height:36px;border-radius:8px;cursor:pointer}
+.tr.gm{grid-template-columns:28px minmax(0,1fr) 72px 88px 72px 88px 104px 28px}
+.tr.gp{grid-template-columns:28px minmax(0,1fr) 112px 88px 120px 28px}
+.tr:hover{background:var(--raised)}.tr.on{background:var(--step)}
+.th{position:sticky;top:0;z-index:1;background:var(--card);cursor:default;min-height:32px;color:var(--t3);font-size:12px}.th:hover{background:var(--card)}
+.hb{border:0;background:none;color:inherit;padding:0;display:flex;align-items:center;gap:4px;height:28px;text-align:left}
+.hb:hover,.hb[aria-sort]{color:var(--t1)}.hb svg{width:12px;height:12px}
+.tr .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr .m{font:400 12px var(--mono);color:var(--t2);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.star,.rm{width:28px;height:28px;border:0;background:none;color:var(--t3);border-radius:6px;display:flex;align-items:center;justify-content:center;padding:0}
+.star:hover,.rm:hover{color:var(--t1)}.star[aria-pressed=true]{color:var(--t1)}.star[aria-pressed=true] svg{fill:currentColor}
+.rm{opacity:0}.tr:hover .rm,.tr:focus-within .rm{opacity:1}.rm:hover{color:var(--neg)}.rm:disabled{opacity:.25!important;cursor:not-allowed;color:var(--t3)}
+.none{padding:24px;color:var(--t3);text-align:center}
+.panel{position:relative;width:420px;background:var(--card);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;flex:none}
+.rz{position:absolute;left:-3px;top:0;bottom:0;width:6px;cursor:col-resize;z-index:3}.rz:hover,.rz.on{background:var(--accent);opacity:.6}
+.ph{padding:12px 16px;display:flex;flex-direction:column;gap:12px;border-bottom:1px solid var(--line)}
+.ph .r{display:flex;align-items:center;gap:8px}
+.ph .t{flex:1;min-width:0}.ph .t div{font-size:12px;color:var(--t3)}.ph .t strong{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.est{display:flex;flex-direction:column;gap:6px}
+.eh{display:flex;align-items:center;justify-content:space-between;border:0;background:none;padding:0;color:var(--t2);font-weight:500;height:24px}
+.eh svg{width:14px}.eh[aria-expanded=true] svg{transform:rotate(180deg)}
+.er{display:flex;justify-content:space-between;gap:12px;color:var(--t2);margin-top:4px}
+.er b{font:500 12px var(--mono);color:var(--t1);font-variant-numeric:tabular-nums}.er b.bad{color:var(--warn)}
+.bar{height:6px;background:var(--raised);border-radius:3px;display:flex;gap:1px;overflow:hidden}.bar.over{outline:1px solid var(--warn)}
+.bar span{height:100%;min-width:0}
+.lgd{font:400 11px var(--mono);color:var(--t3)}
+.emsg{color:var(--warn);font-size:12px;margin-top:2px}
+.scroll{overflow:auto;flex:1;padding:0 16px 16px}
+.grp{padding:20px 0 4px;font-size:12px;font-weight:600;color:var(--t3)}
+.gpx[hidden],.row[hidden]{display:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:40px;padding:4px 8px;margin:0 -8px;border-radius:8px}
+.row.col{flex-direction:column;align-items:stretch;gap:6px;padding:8px}
+.rl{display:flex;align-items:center;gap:4px;min-width:0}
+.i{width:20px;height:20px;border:0;background:none;color:var(--t3);border-radius:6px;display:flex;align-items:center;justify-content:center;padding:0;opacity:0}
+.row:hover .i,.row:focus-within .i,.i:focus-visible{opacity:1}.i:hover{color:var(--t1)}.i svg{width:14px;height:14px}
+.ctl{display:flex;align-items:center;gap:8px;justify-content:flex-end;flex:none}.row.col .ctl{width:100%;flex:1}
+.ctl .fld{width:112px;font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:500;text-align:right}
+.ctl .fld.w{width:200px;text-align:left}
+select.fld{font-family:var(--sans);font-weight:400;text-align:left!important;appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23949494' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center}
+.fld::placeholder{font-family:var(--sans);font-weight:400}
+.ta{width:100%!important;height:72px;padding:8px 10px;text-align:left!important;resize:vertical;font:400 12px/1.5 var(--mono)!important}
+.seg{display:flex;background:var(--raised);border-radius:8px;padding:2px}
+.seg button{height:28px;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--t2)}
+.seg button:hover{color:var(--t1)}.seg button[aria-pressed=true]{background:var(--step);color:var(--t1)}
+.sw{width:32px;height:18px;border-radius:6px;background:var(--step);border:0;position:relative;padding:0}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:4px;background:var(--t2)}
+.sw[aria-checked=true]{background:var(--accent)}.sw[aria-checked=true]::after{left:17px;background:var(--on-accent)}.sw:disabled{opacity:.4;cursor:not-allowed}
+.sl2{display:flex;align-items:center;gap:16px;width:100%}.sl2 input[type=range]{flex:1}.sl2 .fld{width:96px}
+input[type=range]{-webkit-appearance:none;appearance:none;height:16px;background:none;margin:0;min-width:0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--t2) var(--p,0%),var(--step) var(--p,0%))}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--step)}
+input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--t2)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:7px;background:var(--t1);margin-top:-5px;border:0}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:7px;background:var(--t1);border:0}
+.pf{padding:12px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.pf .a{display:flex;align-items:center;gap:8px}.pf .st{flex:1;color:var(--t3);font-size:12px}.pf .st.d{color:var(--t1)}
+.sa{display:flex;gap:8px}.sa input{flex:1}
+.cmd{border-top:1px solid var(--line);background:var(--card);padding:12px 24px;display:flex;gap:16px;align-items:flex-start}
+.cmd .t{color:var(--t3);font-size:12px;width:72px;flex:none;padding-top:2px}
+.cmd code{flex:1;font:400 12px/1.6 var(--mono);color:var(--t3);max-height:78px;overflow:auto;word-break:break-all}.cmd code b{font-weight:500;color:var(--t1)}
+#tip{position:fixed;z-index:20;width:260px;background:var(--step);border:1px solid rgba(252,252,252,.16);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;pointer-events:none}
+#dlg{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.55);display:grid;place-items:center}
+#dlg[hidden],#tip[hidden]{display:none}
+.dbox{width:380px;background:var(--card);border:1px solid rgba(252,252,252,.16);border-radius:12px;padding:20px}
+.dbox strong{font-size:15px}.dbox p{color:var(--t2);margin:8px 0 20px}.dbox .da{display:flex;justify-content:flex-end;gap:8px}
+@media(max-width:900px){.app{grid-template-columns:1fr}.side{display:none}.panel{width:340px}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+ <div class="brand">Llama Manager</div>
+ <button class="nav" data-i="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z">Overview</button>
+ <button class="nav on" data-i="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7zM2.5 4.5L8 7.5l5.5-3M8 7.5v7">Model</button>
+ <button class="nav" data-i="M3 2.5h3v11H3zM7.5 2.5h3v11h-3zM11.7 3.2l2.6.7-2.4 9.6-2.6-.7z">Library</button>
+ <button class="nav" data-i="M3 4l3 3-3 3M8 11h5">Console logs</button>
+ <button class="nav" data-i="M8 2v8M4.5 6.5L8 10l3.5-3.5M3 13h10">Releases</button>
+ <button class="nav" data-i="M2 5h12M2 11h12M6 3.5v3M10 9.5v3">Settings</button>
+</aside>
+<section class="main">
+ <header class="top"><h1>Model</h1><span class="lbl">Demo hardware</span><div class="seg"><button data-hw="1">1 GPU</button><button data-hw="2">2 GPUs</button></div><span class="cnt" id="cnt"></span><span class="badge" id="badge"><i></i><span>Stopped</span></span><button class="btn pri" id="go">Start</button></header>
+ <div class="work">
+  <div class="center">
+   <section class="card">
+    <div class="ch"><div><h3>Models</h3><div class="sub">E:\Downloads\LlamaCppWindowsManager\data\models</div></div><span class="sp"></span><button class="btn sm">Choose folder</button><button class="btn sm">Add file</button><div class="srch"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input class="fld" id="mq" placeholder="Search models" aria-label="Search models"></div></div>
+    <div class="tw"><div id="mh"></div><div id="ml"></div></div>
+   </section>
+   <section class="card">
+    <div class="ch"><div><h3>Profiles</h3><div class="sub" id="psub"></div></div><span class="sp"></span><div class="srch"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input class="fld" id="pq" placeholder="Search profiles" aria-label="Search profiles"></div></div>
+    <div class="tw"><div id="phd"></div><div id="pl"></div></div>
+   </section>
+  </div>
+  <aside class="panel" id="panel">
+   <div class="rz" id="rz" title="Drag to resize"></div>
+   <div class="ph">
+    <div class="r"><div class="t"><div>Run settings</div><strong id="pt"></strong></div><label style="color:var(--t2)" for="adv">Advanced</label><button class="sw" id="adv" role="switch" aria-checked="false"></button></div>
+    <div class="est" id="est"></div>
+    <div class="r"><div class="srch" style="flex:1;width:auto"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input class="fld" id="q" placeholder="Search settings" aria-label="Search settings"></div><button class="btn" id="fit">Fit to VRAM</button></div>
+   </div>
+   <div class="scroll" id="rows"></div>
+   <div class="pf">
+    <div class="a"><span class="st" id="st"></span><button class="btn sm" id="reload" hidden>Reload model</button></div>
+    <div class="sa" id="sa" hidden><input class="fld" id="san" placeholder="New profile name" aria-label="New profile name"><button class="btn pri" id="sac">Create</button></div>
+    <div class="a"><button class="btn" id="reset">Reset</button><span style="flex:1"></span><button class="btn" id="sas">Save as new profile</button><button class="btn pri" id="save" disabled>Save</button></div>
+   </div>
+  </aside>
+ </div>
+ <footer class="cmd"><span class="t">Command</span><code id="cmd"></code><button class="btn sm" id="copy" aria-label="Copy command">Copy</button></footer>
+</section>
+</div>
+<div id="tip" role="tooltip" hidden></div>
+<div id="dlg" hidden><div class="dbox" role="dialog" aria-modal="true"><strong id="dt"></strong><p id="dm"></p><div class="da"><button class="btn" id="dc">Cancel</button><button class="btn dng" id="dk">Remove</button></div></div></div>
+<script>
+const $=i=>document.getElementById(i),fmt=n=>n.toLocaleString('en-US'),g1=n=>n.toFixed(1);
+const IC=p=>`<svg viewBox="0 0 16 16"><path d="${p}"/></svg>`;
+const STAR='<svg viewBox="0 0 16 16"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/></svg>',INFO='<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.3v3.4M8 5.2v.1"/></svg>';
+const TRASH=IC('M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v4M9 7v4'),UP=IC('M4 10l4-4 4 4'),DN=IC('M4 6l4 4 4-4'),CH=IC('M4 6l4 4 4-4');
+const HW={1:[{n:'RX 6600 XT',c:8}],2:[{n:'RX 6600 XT',c:8},{n:'RX 6500 XT',c:4}]},RAM=15.9,KVF={f16:1,q8_0:.53,q4_0:.28};
+const M=[
+ {n:'Gemma 4 E4B It Qat UD Q4 K XL',q:'Q4_K_XL',sz:5.0,L:42,arch:'gemma4',tc:131072,fav:1,vis:1,rs:1,f:'gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf',pr:[{n:'Default',fav:1,o:{}},{n:'Long context',fav:0,o:{ctx:131072,kv:'q4_0',port:'8082'}},{n:'Fast',fav:0,o:{ctx:8192,kv:'f16',port:'8083'}}]},
+ {n:'Qwen3.5 9B Instruct',q:'Q4_K_M',sz:5.7,L:36,arch:'qwen3',tc:262144,fav:0,vis:0,rs:1,f:'Qwen3.5-9B-Instruct-Q4_K_M.gguf',pr:[{n:'Default',fav:0,o:{}},{n:'Coding',fav:0,o:{ctx:32768,gpu:'Manual',layers:28}}]},
+ {n:'Typhoon Translate 4B',q:'Q8_0',sz:4.3,L:34,arch:'gemma3',tc:32768,fav:0,vis:0,rs:0,f:'typhoon-translate-4b-Q8_0.gguf',pr:[{n:'Default',fav:1,o:{}}]}];
+const D={ctx:'Auto',gpu:'Auto',layers:99,kv:'q8_0',vision:true,main:'GPU 0',smode:'layer',tsplit:'',threads:'',fa:'auto',slots:1,b:4096,ub:512,cb:true,mmap:true,mlock:false,reason:'auto',effort:'default',budget:'',rfmt:'auto',jinja:'auto',temp:'0.65',topp:'0.95',topk:'40',minp:'0.05',typ:'1',rep:'1',rwin:'64',pres:'0',freq:'0',seed:'',host:'127.0.0.1',port:'',metrics:true,emb:false,hthr:'',router:false,mpath:'',ropes:'auto',ropescale:'',ropebase:'',spec:'none',draft:'auto',dmax:'',dmin:'',lora:'',lorascale:'1',cvec:'',extra:''};
+let mi=0,pi=0,s={},saved='',hw=1,adv=false,estOpen=false,inst=[],dfn=null;
+const SM={k:'name',d:1},SP={k:'name',d:1};
+const fa=['auto','on','off'],A=a=>a.map(x=>({...x,a:1}));
+const G=[
+{g:'Memory',r:[
+ {k:'ctx',t:'ctx',l:'Context',h:'How many tokens the model keeps in memory. Larger values use more VRAM for the KV cache. Type a number, or drag to Auto for the model maximum.',f:'--ctx-size'},
+ {k:'gpu',t:'seg',o:['Auto','Manual','CPU only'],l:'GPU memory',h:'Auto fits as many layers on the GPU as possible. Manual lets you pick the layer count. CPU only runs with --device none.'},
+ {k:'layers',t:'lay',l:'GPU layers',h:'Layers kept on the GPU (-ngl). Setting 0 layers is not the same as CPU only.',v:()=>s.gpu==='Manual',f:'-ngl'},
+ {k:'kv',t:'sel',o:['f16','q8_0','q4_0'],l:'KV cache type',h:'Precision of the attention cache. Lower uses less VRAM at a small cost in quality.',f:'--cache-type-k'},
+ {k:'vision',t:'vis',l:'Vision',h:'Lets the model read images. Needs an mmproj file, which is searched automatically.',f:'--mmproj'},
+ ...A([{k:'mmap',t:'sw',l:'Memory map',h:'Maps the file instead of copying it into RAM. Turn off if the disk is slow.',f:'--no-mmap'},{k:'mlock',t:'sw',l:'Memory lock',h:'Keeps weights in RAM so the OS cannot swap them out.',f:'--mlock'}])]},
+{g:'Multi-GPU',v:()=>hw===2,r:[
+ {k:'main',t:'sel',o:['GPU 0','GPU 1'],l:'Main GPU',h:'GPU that holds scratch buffers and the vision projector.',f:'--main-gpu'},
+ {k:'smode',t:'sel',o:['layer','row','none'],l:'Split mode',h:'How the model is divided between GPUs. None keeps everything on the main GPU.',f:'--split-mode'},
+ {k:'tsplit',t:'x',l:'Tensor split',ph:'Auto',a:1,h:'Share of the model per GPU, such as 2,1. Auto follows VRAM size.',f:'--tensor-split'}]},
+{g:'Thinking',v:()=>M[mi].rs,r:[
+ {k:'reason',t:'sel',o:fa,l:'Reasoning',h:'Whether the model thinks before answering. Only shown for models that support it.',f:'--reasoning'},
+ {k:'effort',t:'sel',o:['default','low','medium','high'],l:'Reasoning effort',h:'How long the model thinks. Higher is slower and often more accurate.',f:'--reasoning-effort'},
+ {k:'budget',t:'n',l:'Token budget',ph:'Auto',h:'Maximum tokens spent on thinking. Auto means no limit.',f:'--reasoning-budget'},
+ ...A([{k:'rfmt',t:'sel',o:['auto','none','deepseek'],l:'Reasoning format',h:'How thinking text is returned to clients.',f:'--reasoning-format'},{k:'jinja',t:'sel',o:fa,l:'Chat template (Jinja)',h:'Uses the template stored in the model file.',f:'--jinja'}])]},
+{g:'Speed',r:[
+ {k:'threads',t:'n',l:'CPU threads',ph:'Auto',h:'Threads used for generation. Auto picks from your CPU.',f:'-t'},
+ {k:'fa',t:'sel',o:fa,l:'Flash attention',h:'Faster attention with less memory. Auto enables it when the backend supports it.',f:'--flash-attn'},
+ {k:'slots',t:'n',l:'Parallel slots',h:'Requests served at once. The context is shared between slots.',f:'--parallel'},
+ ...A([{k:'b',t:'n',l:'Batch size',h:'Tokens processed per step while reading the prompt.',f:'-b'},{k:'ub',t:'n',l:'Micro-batch',h:'Physical batch size. Lower it if you run out of memory.',f:'-ub'},{k:'cb',t:'sw',l:'Continuous batching',h:'Lets slots share each step. Keep on when using more than one slot.',f:'--no-cont-batching'}])]},
+{g:'Sampling',r:[
+ {k:'temp',t:'x',l:'Temperature',h:'Higher is more random. Clients such as WebUI often override this default.',f:'--temp'},
+ {k:'topp',t:'x',l:'Top P',h:'Keeps the smallest set of tokens whose probability adds up to this value.',f:'--top-p'},
+ {k:'topk',t:'x',l:'Top K',h:'Only the K most likely tokens are considered.',f:'--top-k'},
+ {k:'minp',t:'x',l:'Min P',h:'Drops tokens below this share of the top token probability.',f:'--min-p'},
+ ...A([{k:'typ',t:'x',l:'Typical P',h:'Prefers tokens that are as surprising as the average. 1 turns it off.',f:'--typical'},{k:'rep',t:'x',l:'Repeat penalty',h:'Values above 1 discourage repeating text.',f:'--repeat-penalty'},{k:'rwin',t:'x',l:'Repeat window',h:'How many recent tokens the repeat penalty looks at.',f:'--repeat-last-n'},{k:'pres',t:'x',l:'Presence penalty',h:'Penalizes tokens that already appeared.',f:'--presence-penalty'},{k:'freq',t:'x',l:'Frequency penalty',h:'Penalizes tokens by how often they appeared.',f:'--frequency-penalty'},{k:'seed',t:'x',l:'Seed',ph:'Auto',h:'Fixed seed for repeatable output. Auto is random.',f:'--seed'}])]},
+{g:'Server',r:A([{k:'host',t:'x',l:'Host',h:'Address the server listens on. 127.0.0.1 keeps it local.',f:'--host'},{k:'port',t:'x',l:'Port',ph:'Auto',h:'Auto picks the first free port from 8081, so every instance gets its own.',f:'--port'},{k:'metrics',t:'sw',l:'Metrics',h:'Exposes /metrics. Overview stats need this on.',f:'--metrics'},{k:'emb',t:'sw',l:'Embeddings',h:'Enables the embeddings endpoint.',f:'--embeddings'},{k:'hthr',t:'n',l:'HTTP threads',ph:'Auto',h:'Threads handling HTTP requests.',f:'--threads-http'},{k:'router',t:'sw',l:'Router mode',h:'Serves every model in a folder from one server and loads them on demand.',f:'--models-path'},{k:'mpath',t:'x',w:1,l:'Models path',ph:'Models folder',v:()=>s.router,h:'Folder the router loads models from.',f:'--models-path'}])},
+{g:'Context extension',r:A([{k:'ropes',t:'sel',o:['auto','none','linear','yarn'],l:'RoPE scaling',h:'Method for running past the trained context length.',f:'--rope-scaling'},{k:'ropescale',t:'x',l:'RoPE scale',ph:'Auto',h:'Context scaling factor.',f:'--rope-scale'},{k:'ropebase',t:'x',l:'RoPE base',ph:'Auto',h:'Base frequency override.',f:'--rope-freq-base'}])},
+{g:'Speculative decoding',r:A([{k:'spec',t:'sel',o:['none','draft','ngram'],l:'Type',h:'Uses a small draft to guess tokens ahead and speeds up generation.',f:'--spec-type'},{k:'draft',t:'sel',o:['auto','none'],l:'Draft model',h:'Searched in the models folder when set to auto.',f:'-md'},{k:'dmax',t:'n',l:'Draft max',ph:'Auto',h:'Most tokens guessed per step.',f:'--draft-max'},{k:'dmin',t:'n',l:'Draft min',ph:'Auto',h:'Fewest tokens guessed per step.',f:'--draft-min'}])},
+{g:'Adapters',r:A([{k:'lora',t:'x',w:1,l:'LoRA file',ph:'None',h:'Path to a LoRA adapter in .gguf format. Adding it from the UI is not supported yet, so type the path.',f:'--lora'},{k:'lorascale',t:'x',l:'LoRA scale',h:'Strength of the adapter. 1 is full strength.',f:'--lora-scaled'},{k:'cvec',t:'x',w:1,l:'Control vector',ph:'None',h:'Path to a control vector file.',f:'--control-vector'}])},
+{g:'Extra arguments',r:[{k:'extra',t:'ta',l:'Extra arguments',h:'Passed straight to llama-server after the settings above. Quote values with spaces. Nothing runs a shell. Flags this app owns, like the model and port, are refused.'}]}];
+const FLAT={};G.forEach(g=>g.r.forEach(d=>FLAT[d.k]=d));
+const FL=['slots','threads','fa','b','ub','effort','reason','budget','rfmt','temp','topp','topk','minp','typ','rep','rwin','pres','freq','seed','hthr','ropes','ropescale','ropebase','dmax','dmin'];
+const P=()=>M[mi].pr[pi],cur=()=>inst.find(x=>x.m===M[mi]&&x.p===P());
+const steps=()=>{const a=[];for(let c=128;c<=M[mi].tc;c*=2)a.push(c);a.push('Auto');return a};
+const ctxv=()=>s.ctx==='Auto'?M[mi].tc:s.ctx,vis=()=>s.vision&&M[mi].vis;
+const idx=()=>{const st=steps();if(s.ctx==='Auto')return st.length-1;let b=0;st.slice(0,-1).forEach((c,i)=>{if(Math.abs(Math.log2(c/s.ctx))<Math.abs(Math.log2(st[b]/s.ctx)))b=i});return b};
+function ctl(d){const k=`data-k="${d.k}"`;
+ if(d.t==='ctx')return`<div class="sl2"><input type="range" data-k="ctxi" min="0" step="1" aria-label="Context"><input class="fld" data-k="ctxt" aria-label="Context tokens" inputmode="numeric"></div>`;
+ if(d.t==='lay')return`<div class="sl2"><input type="range" ${k} min="0" step="1" aria-label="GPU layers"><input class="fld" type="number" ${k} min="0" aria-label="GPU layers value"></div>`;
+ if(d.t==='seg')return`<div class="seg">${d.o.map(o=>`<button ${k} data-v="${o}">${o}</button>`).join('')}</div>`;
+ if(d.t==='sel')return`<select class="fld" ${k} aria-label="${d.l}">${d.o.map(o=>`<option>${o}</option>`).join('')}</select>`;
+ if(d.t==='sw')return`<button class="sw" role="switch" ${k} aria-label="${d.l}"></button>`;
+ if(d.t==='vis')return`<button class="btn sm" data-lf hidden>Link file</button><button class="sw" role="switch" ${k} aria-label="Vision"></button>`;
+ if(d.t==='n')return`<input class="fld" type="number" inputmode="numeric" ${k} placeholder="${d.ph||''}" aria-label="${d.l}">`;
+ if(d.t==='ta')return`<textarea class="fld ta" ${k} placeholder="--flag value" spellcheck="false" aria-label="Extra arguments"></textarea>`;
+ return`<input class="fld${d.w?' w':''}" ${k} placeholder="${d.ph||''}" spellcheck="false" aria-label="${d.l}">`}
+function rowH(d){return`<div class="row${['ctx','lay','ta'].includes(d.t)?' col':''}" data-r="${d.k}" ${d.a?'data-a':''} data-q="${(d.l+' '+(d.f||'')+' '+d.h).toLowerCase()}"><div class="rl"><span>${d.l}</span><button class="i" data-tip="${d.h}" aria-label="About ${d.l}">${INFO}</button></div><div class="ctl">${ctl(d)}</div></div>`}
+$('rows').innerHTML=G.map((x,i)=>`<section class="gpx" data-gp="${i}"><div class="grp">${x.g}</div>${x.r.map(rowH).join('')}</section>`).join('')+'<div class="none" id="none" hidden>No settings match</div>';
+const mainIdx=()=>Math.min(parseInt(s.main.slice(4))||0,HW[hw].length-1);
+function split(){const g=HW[hw];if(g.length===1||s.smode==='none'){const a=g.map(()=>0);a[mainIdx()]=1;return a}
+ let r=String(s.tsplit).split(/[ ,]+/).map(Number);if(r.length!==g.length||r.some(x=>!(x>0)))r=g.map(x=>x.c);const t=r.reduce((a,b)=>a+b,0);return r.map(x=>x/t)}
+function mem(){const m=M[mi],g=HW[hw],f=s.gpu==='CPU only'?0:s.gpu==='Manual'?Math.min(s.layers,m.L)/m.L:1,sp=split(),kvT=ctxv()/1024*.042*KVF[s.kv],vi=sp.indexOf(Math.max(...sp));
+ return{g:g.map((x,i)=>{const sh=f*sp[i],o=inst.filter(y=>y.p!==P()).reduce((a,y)=>a+(y.use[i]||0),0),w=m.sz*sh,kv=kvT*sh,buf=sh>0?.45:0,v=sh>0&&vis()&&i===vi?.62:0;return{n:x.n,c:x.c,o,w,kv,buf,vis:v,t:w+kv+buf+v}}),ram:.6+(1-f)*(m.sz+kvT)}}
+const ovr=mm=>mm.g.some(x=>x.t>x.c-x.o+1e-9);
+function fitCtx(){const o=s.ctx,st=steps();let r=st[0];for(let i=st.length-2;i>=0;i--){s.ctx=st[i];if(!ovr(mem())){r=st[i];break}}s.ctx=o;return r}
+function cmd(){const m=M[mi],a=['llama-server',...(s.router?['--models-path',s.mpath||'models']:['--model',m.f]),'--host',s.host,'--port',s.port||8081,'--ctx-size',ctxv()];
+ if(s.gpu==='Manual')a.push('-ngl',Math.min(s.layers,m.L));if(s.gpu==='CPU only')a.push('--device','none');
+ if(hw===2){if(mainIdx())a.push('--main-gpu',mainIdx());if(s.smode!=='layer')a.push('--split-mode',s.smode);if(s.tsplit)a.push('--tensor-split',s.tsplit)}
+ a.push('--cache-type-k',s.kv,'--cache-type-v',s.kv);if(vis())a.push('--mmproj','mmproj-F16.gguf');
+ FL.forEach(k=>{if(['effort','reason','budget','rfmt'].includes(k)&&!m.rs)return;if((k==='dmax'||k==='dmin')&&s.spec==='none')return;if(s[k]!==D[k]&&s[k]!=='')a.push(FLAT[k].f,s[k])});
+ if(s.spec!=='none')a.push('--spec-type',s.spec);if(s.jinja==='on')a.push('--jinja');if(s.jinja==='off')a.push('--no-jinja');
+ if(s.lora)s.lorascale!=='1'?a.push('--lora-scaled',s.lora,s.lorascale):a.push('--lora',s.lora);if(s.cvec)a.push('--control-vector',s.cvec);
+ if(!s.mmap)a.push('--no-mmap');if(s.mlock)a.push('--mlock');if(!s.cb)a.push('--no-cont-batching');if(s.metrics)a.push('--metrics');if(s.emb)a.push('--embeddings');
+ if(s.extra.trim())a.push(s.extra.trim());return a}
+function est(mm){const bad=[];
+ const rows=mm.g.map((x,i)=>{const cap=x.c-x.o,ov=x.t>cap+1e-9;if(ov)bad.push([i,x.t-cap]);
+  const seg=[[x.w,'var(--t3)'],[x.kv,'var(--accent)'],[x.buf,'#5a5a5a'],[x.vis,'#7a7a7a']].filter(a=>a[0]>0).map(a=>`<span style="width:${a[0]/cap*100}%;background:${a[1]}"></span>`).join('');
+  return`<div class="er"><span>${mm.g.length>1?'GPU '+i+' · ':'VRAM · '}${x.n}</span><b class="${ov?'bad':''}">${g1(x.t)} / ${g1(cap)} GB</b></div><div class="bar${ov?' over':''}">${seg}</div>`+(estOpen?`<div class="lgd">Weights ${g1(x.w)} · KV ${g1(x.kv)} · Buffers ${g1(x.buf)}${x.vis?' · Vision '+g1(x.vis):''}${x.o?' · Other instances '+g1(x.o):''}</div>`:'')}).join('');
+ $('est').innerHTML=`<button class="eh" data-est aria-expanded="${estOpen}">Memory estimate${CH}</button>${rows}<div class="er"><span>RAM</span><b>${g1(mm.ram)} / ${g1(RAM)} GB</b></div><div class="bar"><span style="width:${mm.ram/RAM*100}%;background:var(--t3)"></span></div>`+(bad.length?`<div class="emsg">Over by ${g1(bad[0][1])} GB${mm.g.length>1?' on GPU '+bad[0][0]:''}. Fit to VRAM sets Context to ${fmt(fitCtx())}.</div>`:'')}
+const run=m=>inst.filter(x=>x.m===m);
+const pctx=p=>{const c={...D,...p.o}.ctx;return c==='Auto'?M[mi].tc:c},pport=p=>{const r=inst.find(x=>x.p===p);return r?r.port:+p.o.port||0};
+const MV={name:m=>m.n.toLowerCase(),arch:m=>m.arch,quant:m=>m.q,size:m=>m.sz,ctx:m=>m.tc,status:m=>run(m).length?0:1};
+const PV={name:p=>p.n.toLowerCase(),port:pport,ctx:pctx,gpu:p=>({...D,...p.o}).gpu};
+function order(list,V,S,isP){return list.map((x,i)=>({x,i})).sort((a,b)=>{if(!!a.x.fav!==!!b.x.fav)return a.x.fav?-1:1;
+ if(isP&&S.k==='name'){const da=a.x.n==='Default',db=b.x.n==='Default';if(da!==db)return da?-1:1}
+ const va=V[S.k](a.x),vb=V[S.k](b.x),c=typeof va==='string'?va.localeCompare(vb):va-vb;return c*S.d||a.x.n.localeCompare(b.x.n)})}
+function head(cols,S,t,cls){return`<div class="tr th ${cls}"><span></span>${cols.map(([k,l])=>`<button class="hb" data-s="${t}:${k}" ${S.k===k?`aria-sort="${S.d>0?'ascending':'descending'}"`:''}>${l}${S.k===k?(S.d>0?UP:DN):''}</button>`).join('')}<span></span></div>`}
+function tables(){const mq=$('mq').value.toLowerCase(),pq=$('pq').value.toLowerCase();
+ $('mh').innerHTML=head([['name','Name'],['arch','Arch'],['quant','Quant'],['size','Size'],['ctx','Context'],['status','Status']],SM,'m','gm');
+ $('ml').innerHTML=order(M.filter(m=>m.n.toLowerCase().includes(mq)),MV,SM).map(({x:m})=>{const i=M.indexOf(m),r=run(m).length,st=run(m).some(x=>x.st==='live')?'live':'load';
+  return`<div class="tr gm${i===mi?' on':''}" tabindex="0" data-m="${i}"><button class="star" data-fm="${i}" aria-pressed="${!!m.fav}" aria-label="Favorite">${STAR}</button><span class="n">${m.n}</span><span class="m">${m.arch}</span><span class="m">${m.q}</span><span class="m">${g1(m.sz)} GB</span><span class="m">${fmt(m.tc)}</span><span class="m">${r?`<i class="dot ${st}"></i>${r>1?r+' running':'Running'}`:'<span style="color:var(--t3)">Stopped</span>'}</span><button class="rm" data-rm="m${i}" aria-label="Remove model from Llama Manager" title="Remove from Llama Manager" ${M.length<2?'disabled':''}>${TRASH}</button></div>`}).join('')||'<div class="none">No models match</div>';
+ $('psub').textContent=M[mi].n;
+ $('phd').innerHTML=head([['name','Name'],['port','Port'],['ctx','Context'],['gpu','GPU']],SP,'p','gp');
+ $('pl').innerHTML=order(M[mi].pr.filter(p=>p.n.toLowerCase().includes(pq)),PV,SP,1).map(({x:p})=>{const i=M[mi].pr.indexOf(p),o={...D,...p.o},r=inst.find(x=>x.p===p),c=o.ctx==='Auto'?'Auto':o.ctx>=1024?o.ctx/1024+'k':o.ctx,pt=r?r.port:o.port||'auto';
+  return`<div class="tr gp${i===pi?' on':''}" tabindex="0" data-p="${i}"><button class="star" data-fp="${i}" aria-pressed="${!!p.fav}" aria-label="Favorite">${STAR}</button><span class="n">${p.n}</span><span class="m">${r?`<i class="dot ${r.st}"></i>`:''}${pt}</span><span class="m">${c}</span><span class="m">${o.gpu==='Manual'?'Manual · '+Math.min(o.layers,M[mi].L):o.gpu}</span><button class="rm" data-rm="p${i}" aria-label="Delete profile" title="${p.n==='Default'?'Default profile cannot be deleted':'Delete profile'}" ${p.n==='Default'?'disabled':''}>${TRASH}</button></div>`}).join('')||'<div class="none">No profiles match</div>'}
+function load(){s={...D,...P().o};if(s.ctx!=='Auto'&&s.ctx>M[mi].tc)s.ctx='Auto';saved=JSON.stringify(s)}
+function upd(){
+ const m=M[mi],mm=mem(),over=ovr(mm),c=cur();est(mm);
+ document.querySelectorAll('[data-hw]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.hw===hw));
+ document.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k,act=document.activeElement===e;
+  if(e.dataset.v)e.setAttribute('aria-pressed',s[k]===e.dataset.v);
+  else if(e.classList.contains('sw')){e.setAttribute('aria-checked',!!(k==='vision'?vis():s[k]));if(k==='vision')e.disabled=!m.vis}
+  else if(e.type==='range'){let v,mx;if(k==='ctxi'){mx=steps().length-1;v=idx()}else{mx=m.L;v=Math.min(s.layers,m.L)}e.max=mx;e.value=v;e.style.setProperty('--p',v/mx*100+'%')}
+  else if(!act){if(k==='ctxt')e.value=s.ctx==='Auto'?'Auto':s.ctx;else if(k==='layers')e.value=Math.min(s.layers,m.L);else e.value=s[k]}});
+ document.querySelector('[data-lf]').hidden=!!m.vis;
+ const q=$('q').value.trim().toLowerCase();let any=false;
+ document.querySelectorAll('.row').forEach(r=>{const d=FLAT[r.dataset.r];let sh=(!d.v||d.v())&&(!r.hasAttribute('data-a')||adv||q);if(q&&!r.dataset.q.includes(q))sh=false;r.hidden=!sh});
+ document.querySelectorAll('.gpx').forEach(g=>{const d=G[g.dataset.gp],n=[...g.querySelectorAll('.row')].some(r=>!r.hidden);g.hidden=!n||(d.v&&!d.v());if(!g.hidden)any=true});
+ $('none').hidden=any;
+ const dirty=JSON.stringify(s)!==saved;$('st').textContent=dirty?'Unsaved changes':'All changes saved';$('st').className='st'+(dirty?' d':'');$('save').disabled=!dirty;
+ $('reload').hidden=!(c&&c.st==='live'&&JSON.stringify(s)!==c.applied);
+ const bl=!c&&over&&s.gpu!=='CPU only';$('go').disabled=(c&&c.st==='load')||bl;$('go').title=bl?'Not enough VRAM. Use Fit to VRAM.':'';
+ $('go').textContent=!c?'Start':c.st==='load'?'Loading':'Stop';$('go').className='btn'+(c?'':' pri');
+ const st=c?c.st:'stop';$('badge').className='badge '+st;$('badge').lastChild.textContent=!c?'Stopped':c.st==='load'?'Loading':'Ready on '+c.port;
+ $('cnt').textContent=inst.length?inst.length+' running':'';
+ $('pt').textContent=m.n+' / '+P().n;$('cmd').innerHTML=cmd().map(t=>String(t).startsWith('-')?`<b>${t}</b>`:t).join(' ');tables()}
+function ask(t,msg,fn,ok){$('dk').textContent=ok||'Remove';$('dt').textContent=t;$('dm').textContent=msg;dfn=fn;$('dlg').hidden=false;$('dc').focus()}
+const closeDlg=()=>{$('dlg').hidden=true;dfn=null};
+$('dc').onclick=closeDlg;$('dk').onclick=()=>{const f=dfn;closeDlg();f&&f()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDlg();if((e.key==='Enter'||e.key===' ')&&e.target.matches('.tr:not(.th)')){e.preventDefault();e.target.click()}});
+document.addEventListener('input',e=>{const t=e.target,k=t.dataset.k;if(!k||k==='ctxt')return;if(k==='ctxi'){s.ctx=steps()[+t.value]}else{let v=t.value;if(t.type==='range'||(t.type==='number'&&['layers','slots','b','ub'].includes(k)))v=+v;s[k]=v}upd()});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.k==='ctxt'){const n=parseInt(t.value.replace(/\D/g,''));s.ctx=n?Math.max(128,Math.min(M[mi].tc,n)):'Auto';t.value=s.ctx;upd()}});
+document.addEventListener('click',e=>{const t=e.target,b=t.closest('[data-k]');
+ if(b&&b.dataset.v){s[b.dataset.k]=b.dataset.v;return upd()}
+ if(b&&b.classList.contains('sw')){s[b.dataset.k]=!s[b.dataset.k];return upd()}
+ const h=t.closest('[data-hw]');if(h){hw=+h.dataset.hw;return upd()}
+ if(t.closest('[data-est]')){estOpen=!estOpen;return upd()}
+ const hb=t.closest('[data-s]');if(hb){const[tb,k]=hb.dataset.s.split(':'),S=tb==='m'?SM:SP;if(S.k===k)S.d*=-1;else{S.k=k;S.d=1}return upd()}
+ const rm=t.closest('[data-rm]');if(rm){const ty=rm.dataset.rm[0],i=+rm.dataset.rm.slice(1);
+  if(ty==='m')ask('Remove model?',`${M[i].n} is removed from Llama Manager together with its profiles. The file on disk is not deleted.`,()=>{const x=M[mi],r=M[i];inst=inst.filter(y=>y.m!==r);M.splice(i,1);mi=M.indexOf(x);if(mi<0){mi=0;pi=0;load()}upd()});
+  else ask('Delete profile?',`${M[mi].pr[i].n} will be deleted. The model is not affected.`,()=>{const x=P(),r=M[mi].pr[i];inst=inst.filter(y=>y.p!==r);M[mi].pr.splice(i,1);pi=M[mi].pr.indexOf(x);if(pi<0){pi=0;load()}upd()},'Delete');return}
+ const fm=t.closest('[data-fm]');if(fm){M[+fm.dataset.fm].fav^=1;return upd()}
+ const fp=t.closest('[data-fp]');if(fp){M[mi].pr[+fp.dataset.fp].fav^=1;return upd()}
+ const mo=t.closest('[data-m]');if(mo){mi=+mo.dataset.m;pi=0;load();return upd()}
+ const po=t.closest('[data-p]');if(po){pi=+po.dataset.p;load();upd()}});
+$('mq').oninput=upd;$('pq').oninput=upd;$('q').oninput=upd;
+$('adv').onclick=()=>{adv=!adv;$('adv').setAttribute('aria-checked',adv);upd()};
+$('fit').onclick=()=>{s.ctx=fitCtx();upd()};
+$('reset').onclick=()=>{s=JSON.parse(saved);upd()};
+$('save').onclick=()=>{P().o={...s};saved=JSON.stringify(s);upd()};
+$('sas').onclick=()=>{$('sa').hidden=!$('sa').hidden;$('san').focus()};
+$('sac').onclick=()=>{const n=$('san').value.trim();if(!n)return;M[mi].pr.push({n,fav:0,o:{...s}});pi=M[mi].pr.length-1;saved=JSON.stringify(s);$('san').value='';$('sa').hidden=true;upd()};
+$('san').onkeydown=e=>{if(e.key==='Enter')$('sac').click()};
+function boot(it){const sn=JSON.stringify(s),use=mem().g.map(x=>x.t);it.st='load';upd();setTimeout(()=>{it.st='live';it.applied=sn;it.use=use;upd()},1200)}
+$('go').onclick=()=>{const c=cur();if(c){inst=inst.filter(x=>x!==c);upd();return}
+ let port=+s.port||0;if(!port){port=8081;while(inst.some(x=>x.port===port))port++}
+ const it={m:M[mi],p:P(),port,st:'load',use:[],applied:''};inst.push(it);boot(it)};
+$('reload').onclick=()=>boot(cur());
+$('copy').onclick=()=>{try{navigator.clipboard.writeText(cmd().join(' '))}catch(_){}};
+const rz=$('rz');rz.onpointerdown=e=>{rz.setPointerCapture(e.pointerId);rz.classList.add('on')};
+rz.onpointermove=e=>{if(rz.classList.contains('on'))$('panel').style.width=Math.max(360,Math.min(720,innerWidth-e.clientX))+'px'};
+rz.onpointerup=()=>rz.classList.remove('on');
+const tip=$('tip');
+function showTip(b){tip.textContent=b.dataset.tip;tip.hidden=false;const r=b.getBoundingClientRect(),h=tip.offsetHeight;let t=r.bottom+6;if(t+h>innerHeight-8)t=r.top-h-6;tip.style.left=Math.max(8,Math.min(r.left-8,innerWidth-276))+'px';tip.style.top=t+'px'}
+document.addEventListener('mouseover',e=>{const b=e.target.closest('.i');if(b)showTip(b)});
+document.addEventListener('mouseout',e=>{if(e.target.closest('.i'))tip.hidden=true});
+document.addEventListener('focusin',e=>{if(e.target.matches('.i'))showTip(e.target)});
+document.addEventListener('focusout',()=>tip.hidden=true);
+document.querySelectorAll('.nav').forEach(n=>n.insertAdjacentHTML('afterbegin',`<svg viewBox="0 0 16 16"><path d="${n.dataset.i}"/></svg>`));
+load();upd();
+</script>
+</body>
+</html>
