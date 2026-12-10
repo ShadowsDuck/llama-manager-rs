@@ -101,6 +101,8 @@ Warnings เดิม (ไม่เกี่ยวกับงานใหม่
 - sampling = 0 → argument ยังถูกส่ง (H-11)
 - model config path ต่างกันเมื่อ path ต่างกัน (H-12)
 - build_server_args กับ config ว่าง → ไม่ panic
+- saved_config_round_trips_to_launch_args: ค่า context/KV/device/main_gpu/port ที่ Save ถูกส่งเข้า args ตรง ๆ (Phase 2B, ทำแล้ว)
+- lan_bind_hosts_are_detected: 0.0.0.0/::/* เท่านั้นที่ถือเป็น LAN bind (Phase 2B, ทำแล้ว)
 ```
 
 ### `release_mgr`
@@ -206,7 +208,7 @@ tests/settings_persist.rs
 | Overview v10: เพิ่มโมเดลที่ 2 → tabs 2 อัน, Start พร้อมกันได้ | ☐ | ☐ | ☐ |
 | Overview v10: Stop ราย instance + Stop all | ☐ | ☐ | ☐ |
 | Overview v10: port ชน → เลื่อนไป port ถัดไปอัตโนมัติ | ☐ | ☐ | ☐ |
-| Overview v10: Profile Default/Long context/Fast เปลี่ยน context + KV ตอน Start | ☐ | ☐ | ☐ |
+| Overview v10: Start ใช้ context/KV/device/main-gpu จาก per-model config ที่ Save ใน Models panel (ไม่มี launch preset override) | ☐ | ☐ | ☐ |
 | Overview v10: VRAM เกิน → warning แต่ Start ยังได้ | ☐ | ☐ | ☐ |
 | Overview v10: Stats popover แสดงค่าจริงจาก `/metrics` | ☐ | ☐ | ☐ |
 | Overview v10: Send test request ได้คำตอบจริง | ☐ | ☐ | ☐ |
@@ -232,12 +234,22 @@ tests/settings_persist.rs
 | Uninstall All backends (toast + refresh) | ☑ | ☐ | ☐ |
 | Uninstall ตอน `.exe` ถูก process อื่นล็อก → error จริง + path | ☑ | ☐ | ☐ |
 | สลับ CUDA/Vulkan/CPU (C-04) | ☑ | ☐ | — |
-| Vision/Draft/LoRA อยู่หน้า Config + Overview summary (H-14) | ☑ | ☐ | ☐ |
+| Vision/Draft อยู่ใน Models panel (Memory/Speculative) + Overview summary (H-14) | ☑ | ☐ | ☐ |
+| Models: sidebar ไม่มี Configuration; Installed/Discover สลับได้, Discover มี Curated + Hugging Face เหมือนเดิม | ☐ | ☐ | ☐ |
+| Models panel: เลือกแถว → โหลดค่าที่ Save; แก้ค่า → Unsaved changes และ Save กดได้; Save → All changes saved; Reset คืนค่าเดิมโดยไม่เขียนไฟล์ | ☐ | ☐ | ☐ |
+| Models panel: สลับโมเดลขณะ dirty → เตือนและไม่สลับจน Save หรือ Reset | ☐ | ☐ | ☐ |
+| Models panel: ไม่มีโมเดล → empty state "Select a model to configure."; Auto-detect from GGUF เปลี่ยนค่าและเข้า dirty state | ☐ | ☐ | ☐ |
+| Models: ค้นหาด้วยชื่อ/quant กรองแถวได้; Refresh แล้วยังเลือกโมเดลเดิม (อ้าง path ไม่ใช่ index) | ☐ | ☐ | ☐ |
+| Models: ลบโมเดล → dialog ยืนยันระบุชื่อไฟล์ (external = unlink ไม่ลบไฟล์จริง); ยกเลิกแล้วไฟล์ยังอยู่; ลบไม่ได้ → error toast จริง | ☐ | ☐ | ☐ |
+| Models panel: โมเดลกำลังรัน/โหลด → สถานะ Running/Loading ตรง Overview + ข้อความ "Changes apply on next start." | ☐ | ☐ | ☐ |
+| Models panel: Profiles card แสดง "Not available yet." และปุ่ม Save as new profile disabled | ☐ | ☐ | ☐ |
+| Host 0.0.0.0: panel เตือน LAN bind; Start ครั้งแรกขึ้น LAN Binding, กด Start ครั้งที่สองเริ่ม server ได้ | ☐ | ☐ | ☐ |
+| หน้าต่าง 960×640: catalog + panel 380px ไม่ทับกัน, Configure/Delete ยังกดได้, panel scroll เอง | ☐ | ☐ | ☐ |
 | ดาวน์โหลดโมเดล + resume (H-03) | ☑ | ☐ | ☐ |
 | ตัดเน็ตกลางดาวน์โหลด backend → error + `.part` → retry resume (H-03) | ☑ | ☐ | ☐ |
 | Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |
 | ปุ่ม `Open WebUI` (server รัน / ไม่รัน) | ☐ | ☐ | ☐ |
-| ปุ่ม `Config` ในการ์ด Execution Mode → หน้า Configuration | ☐ | ☐ | ☐ |
+| `Edit in Model` (Overview launcher/detail) → Models panel ของโมเดลที่เลือก | ☐ | ☐ | ☐ |
 | Default Effort = `Off` → args มี `--reasoning off` | ☐ | ☐ | ☐ |
 | เปลี่ยน app data dir + restart (C-05) | ☑ | ☐ | ☐ |
 | ลบ app data dir แล้วเปิดแอป → ใช้ default + toast, dir เดิมไม่ถูกสร้าง (C-05) | ☑ | ☐ | ☐ |

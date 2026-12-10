@@ -108,8 +108,7 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
 | File | Tab / responsibility |
 |---|---|
 | `ui/overview.rs` | Overview v10 (instance tabs, launcher/detail, live stats, GPU memory), WebUI launcher |
-| `ui/models.rs` | Installed/curated/Hugging Face models |
-| `ui/config.rs` | Server & model parameters |
+| `ui/models.rs` | Unified Models: installed catalog + Discover + per-model settings panel |
 | `ui/logs.rs` | Console log viewer |
 | `ui/releases.rs` | Installed versions + GitHub releases |
 | `ui/settings.rs` | Backend, models dir, app data dir |
@@ -133,7 +132,7 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
 
 - App/runtime: `app_data_dir`, `hw_info`, `app_settings`, `llama_pids`, `download_cancel`, `active_download`
 - UI feedback: `toasts`, `next_toast_id`, `troubleshoot_report`, `status_message`, `hf_loading`, `releases_loading`
-- Navigation: `active_tab`, `overview_linked_open`, `config_adv_open`
+- Navigation: `active_tab`, `overview_linked_open`, `config_adv_open`, `models_subview`, `selected_model_path`, `loaded_config_snapshot`, `lan_start_pending`
 - Instances: `instances`, `selected_instance`, `next_instance_id`, `show_launcher`, `launcher_gpu`, `gpu_devices`, `gpu_devices_loading`, `launcher_model_size`, `launcher_model_params`
 - Server config: `backend_installed`, `exec_mode`, `gpu_layers`, `cpu_threads`, flags ต่าง ๆ
 - Data: `local_models`, `curated_models`, `hf_results`, `installed_versions`, `releases`, `backends`, `console_logs`
@@ -151,6 +150,8 @@ Dependencies อยู่ใน `Cargo.toml`; เวอร์ชันจริ�
 - `sync_select_models()`
 - `refresh_versions_and_backends()`
 - `collect_server_config()` / `apply_server_config_to_ui()`
+- `select_model_by_path()` / `open_model_settings()` / `is_config_dirty()` / `reset_model_settings()`
+- `confirm_delete_model()` / `delete_model_by_path()` / `model_status_label()`
 - `load_active_model_config()` / `save_current_model_config()`
 - `start_instance()` / `stop_instance()` / `stop_all_instances()` / `send_test_request()`
 - `load_gpu_devices_async()` / `spawn_instance_poller()`

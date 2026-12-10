@@ -117,7 +117,7 @@
 | H-10 | High | TODO | P1 | — | S | import โมเดลใหม่ → โมเดลที่เลือกยังอยู่ |
 | H-11 | High | TODO | P1 | — | S | ตั้ง temp 0 → greedy จริง |
 | H-12 | High | TODO | P1 | — | M | ชื่อซ้ำคนละ dir → config แยก + migrate ของเก่า |
-| H-13 | High | TODO | P1 | — | S | `0.0.0.0` → warning + ยืนยัน; API key ทำงาน |
+| H-13 | High | DOING | P1 | — | S | `0.0.0.0` → warning + ยืนยันก่อน Start (กด Start ซ้ำ) ทำแล้วใน Phase 2B, pending user verify; API key ยังไม่ทำ |
 | H-14 | High | DONE | P1 | — | S | ไฟล์ mmproj เลือกเป็น main model ไม่ได้; ลิงก์ผ่าน Vision Projector เท่านั้น |
 
 > **ID ที่ถูกตัดออก (ไม่นำกลับมาใช้):** `H-08`, `M-05`, `M-16`, `M-17`
@@ -567,7 +567,7 @@ refresh releases หลายครั้ง → subscription เก่าไม
 
 **ตำแหน่ง**
 - `src/backend/server_mgr.rs` — `build_server_args()` (`--host`)
-- `src/ui/config.rs` — ช่อง host/port
+- `src/ui/models.rs` — ช่อง host ใน Model settings panel; `backend_actions::start_instance` — จุดยืนยัน
 
 **อาการ**
 ผู้ใช้ตั้ง host เป็น `0.0.0.0` แล้ว API เปิดให้ทุกเครื่องใน LAN เข้าถึงได้ โดยไม่มีคำเตือนและไม่มี API key
@@ -584,6 +584,10 @@ refresh releases หลายครั้ง → subscription เก่าไม
 **Acceptance criteria**
 - ตั้ง `0.0.0.0` → มี warning + ต้องยืนยันก่อน start
 - ถ้าเปิด API key → request ที่ไม่มี key ถูกปฏิเสธ
+
+> **สถานะ 2026-12-10 — DOING (code complete, pending user verify):** panel เตือนเมื่อ host เป็น LAN bind
+> (`server_mgr::is_lan_bind_host`) และ `start_instance` ต้องกด Start ครั้งที่สองเพื่อยืนยัน;
+> เหลือ API key (`--api-key`) และสถานะ "เปิดให้ LAN" ใน topbar
 
 > ย้ายมาจาก L-07 เดิม เพราะเป็นความเสี่ยงด้านความปลอดภัย ไม่ใช่เรื่องความสะอาด
 
@@ -634,9 +638,9 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 |---|---|---|---|---|---|---|---|
 | M-01 | Medium | P1 | — | S | `models_mgr.rs` — `format_mod_time()` | แสดง `20000d ago` แทน `2d ago` | ใช้ `SystemTime::now().duration_since(mtime)` แล้ว format relative |
 | M-02 | Medium | P1 | — | S | `main.rs` — slider + subscriber | slider max = `threads.max(16)` แต่ clamp `1.0..16.0` → 32 threads ลากเกิน 16 ไม่ได้ | ใช้ค่า max เดียวกันทั้ง slider และ clamp |
-| M-03 | Medium | P2 | — | S | `main.rs`, `ui/config.rs` | `-ngl` slider max 99 → โมเดล >99 layers offload ไม่เต็ม | เพิ่ม max หรือ numeric input; เช็ก `--help` ว่า `-1`/`all` หมายถึงอะไร |
-| M-04 | Medium | P1 | — | S | `ui/overview.rs`, `ui/config.rs` | ปุ่ม LoRA ไม่มี handler | เชื่อม handler หรือซ่อน/disable + tooltip; ดู FP-LoRA-UI |
-| M-06 | Medium | P1 | — | S | `ui/models.rs` | `delete_model` ignore error → toast "Model Removed" เสมอ | ตรวจ `Result` แล้วแสดง error |
+| M-03 | Medium | P2 | — | S | `main.rs`, `ui/models.rs` | `-ngl` slider max 99 → โมเดล >99 layers offload ไม่เต็ม | เพิ่ม max หรือ numeric input; เช็ก `--help` ว่า `-1`/`all` หมายถึงอะไร |
+| M-04 | Medium | P1 | — | S | `ui/models.rs` | LoRA UI ไม่มี handler เพิ่ม/ลบ/scale (panel แสดง read-only + preserve on save) | เชื่อม handler; ดู FP-LoRA-UI |
+| M-06 | Medium | P1 | — | S | `ui/models.rs` | `delete_model` ignore error → toast "Model Removed" เสมอ | ตรวจ `Result` แล้วแสดง error — **แก้แล้ว (Phase 2, pending user verify):** confirmation dialog ก่อนลบ + toast error จริงเมื่อลบไม่ได้ |
 | M-07 | Medium | P1 | — | S | `models_mgr.rs`, `server_mgr.rs` | ไม่ตรวจ magic `GGUF` → ไฟล์ผิดชนิดหลุดเข้าไป | อ่าน 4 bytes แรก เทียบ `GGUF` |
 | M-08 | Medium | P1 | — | S | `main.rs` field, set หลายจุดใน `backend_actions.rs` | `status_message` เป็น dead state ไม่ถูก render | แสดงใน topbar/status bar หรือลบทิ้ง |
 | M-09 | Medium | P2 | — | S | `ui/settings.rs` | ใช้ `explorer` อย่างเดียว → Linux/macOS ใช้ไม่ได้ | แยก opener ตาม OS (`open`, `xdg-open`, `explorer`) |
@@ -701,13 +705,14 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | `ImportModel(sourcePath)` — copy เข้า models/ | ✅ | `backend_actions::import_gguf_async` | — | |
 | **hardlink / symlink import** (`createSymlink`) | ❌ | — | P1 | FP-Import |
 | **Drag-and-drop import** | ❌ | — | P1 | FP-Import |
-| `DeleteModel` | ⚠️ | `models_mgr::delete_model` | P1 | UI ไม่เช็ค error → M-06 |
+| `DeleteModel` | ✅ | `backend_actions::delete_model_by_path` | P1 | confirmation dialog + ตรวจ `Result` แล้ว (M-06, pending user verify) |
 | `SetModelsDir` | ✅ | `backend/settings.rs` | — | |
 | `FetchHFRepo` | ⚠️ | `models_mgr::fetch_hf_repo_ggufs` | P1 | ไม่ใส่ `?blobs=true` → M-14 |
 | `DownloadModel` (progress/resume/cancel) | ✅ | `models_mgr::download_model_with_progress` | — | ตรวจขนาด/resume ผ่าน `download.rs`; verified Windows (H-03) |
 | `AutoDetectMMProj` | ⚠️ | `gguf_parser::extract_model_parameters` | P1 | Rust หา mmproj ในโฟลเดอร์เดียวกับโมเดล; projector ถูกกรองออกจาก model list (H-14) |
 | `OpenFolderInExplorer` | ⚠️ | `ui/settings.rs` | P2 | Windows only → M-09 |
 | `SelectFolderDialog` / `SelectFileDialog` | ✅ | `rfd` | — | |
+| **Unified Models view** (catalog + Model settings panel + Discover) | ⚠️ | `ui/models.rs` | P1 | FP-UnifiedModels — Phase 1–2B เสร็จ: `Tab::Configuration` ถูกลบ, settings อยู่กับโมเดลที่เลือก; pending user verify |
 | **`SaveSnippetDialog`** | ❌ | — | P2 | FP-SaveSnippet |
 
 ### 3.3 Server config & launch
@@ -717,12 +722,12 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | ฟีเจอร์ (Go) | สถานะ | ตำแหน่ง Rust | Priority | หมายเหตุ |
 |---|---|---|---|---|
 | `GetServerConfig` / `SaveServerConfig` | ✅ | `backend_actions::collect_server_config` | — | |
-| `GetModelConfig` / `SaveModelConfig` | ⚠️ | `server_mgr::model_config_path` | P1 | key ชนเมื่อชื่อไฟล์ซ้ำ → H-12 |
+| `GetModelConfig` / `SaveModelConfig` | ⚠️ | `server_mgr::model_config_path` | P1 | key ชนเมื่อชื่อไฟล์ซ้ำ → H-12 (panel แสดง hint เมื่อชื่อไฟล์ซ้ำ) |
 | `DetectModelParameters` (GGUF) | ✅ | `gguf_parser::extract_model_parameters` | — | |
 | `AutoDetectAndApplyModelConfig` | ✅ | `backend_actions::auto_detect_active_gguf` | — | |
-| `StartServer` / `StopServer` / `GetServerStatus` | ⚠️ | `backend_actions::start_instance` / `stop_instance` / `stop_all_instances` | P1 | multi-instance แล้ว; unit test ผ่าน แต่รอผู้ใช้ตรวจ GUI |
+| `StartServer` / `StopServer` / `GetServerStatus` | ⚠️ | `backend_actions::start_instance` / `stop_instance` / `stop_all_instances` | P1 | multi-instance แล้ว; per-model config เป็นแหล่งความจริงตอน Start (ไม่มี preset override); unit test ผ่าน แต่รอผู้ใช้ตรวจ GUI |
 | **Overview v10 multi-instance** (tabs, launcher/detail, Stop per instance, Stop all) | ⚠️ | `ui/overview.rs`, `backend/instance.rs` | P1 | รอผู้ใช้ตรวจ GUI |
-| **GPU selection** (`--device` / `--main-gpu`) | ⚠️ | `instance::list_devices`, `backend_actions::start_instance` | P1 | เครื่องนี้มี GPU เดียว → multi-GPU ยังไม่ทดสอบ |
+| **GPU selection** (`--device` / `--main-gpu`) | ⚠️ | `instance::list_devices`, `backend_actions::start_instance` | P1 | per-model `device`/`main-gpu` ถูกใช้ตรง ๆ (launcher ไม่ override แล้ว); เครื่องนี้มี GPU เดียว → multi-GPU ยังไม่ทดสอบ |
 | **VRAM estimate + guard** | ⚠️ | `log_parse::estimate_memory` | P1 | เตือนอย่างเดียว ไม่บล็อก Start; รอตรวจค่าเทียบของจริง |
 | **Stats popover + live metrics** (`/metrics`, `/slots`, `/props`) | ✅ | `runtime_metrics::sample`, `ui/overview.rs` | P1 | ต้องมี `--metrics`; ผู้ใช้ตรวจ Stats/VRAM บน Windows แล้ว |
 | **Send test request** | ⚠️ | `runtime_metrics::test_request` | P1 | ยิง `/v1/chat/completions` จริง; รอผู้ใช้ตรวจ GUI |
@@ -734,7 +739,8 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | Speculative decoding (draft model) | ✅ | `server_mgr::build_server_args` | — | |
 | Vision projector (`--mmproj`) | ✅ | `server_mgr::build_server_args` | — | |
 | **LoRA config** (`--lora`) | ✅ | `server_mgr::build_server_args` | — | |
-| **LoRA UI** (เพิ่ม/ลบ adapter + scale) | ❌ | `ui/config.rs` Linked Assets | P1 | FP-LoRA-UI / M-04 (ย้ายจาก Overview แล้ว, H-14) |
+| **LoRA UI** (เพิ่ม/ลบ adapter + scale) | ❌ | `ui/models.rs` Adapters | P1 | FP-LoRA-UI / M-04 — panel แสดงรายการ read-only และ preserve ค่าเดิมเมื่อ Save; เพิ่ม/ลบ/scale ยังไม่ทำ |
+| **Profiles** (named per-model configurations) | ❌ | — | P2 | FP-Profiles — มี disabled placeholder card ใน Models panel เท่านั้น (ไม่มี persistence/behavior) เป็น debt จาก unified Models plan |
 | **Runtime LoRA hot-swap** (`/lora-adapters`) | ❌ | — | P2 | FP-LoRA-Hotswap |
 | Parallel / rope / cache / threads | ✅ | `server_mgr::build_server_args` | — | |
 | Sampling ค่า 0 (greedy) | ⚠️ | `server_mgr::build_server_args` | P1 | ค่า 0 ถูก omit → H-11 |

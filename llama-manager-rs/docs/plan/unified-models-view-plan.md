@@ -768,24 +768,27 @@ Decisions are confirmed (see §7.1). Remaining work:
 - [x] Confirm new-flag verification is allowed. **Resolved: allowed, using the
       installed backend's `llama-server --help`.**
 - [ ] Record the exact `llama-server --help` output for the flags in §4.4.
-- [ ] Record the current Clippy baseline and test baseline before edits.
-- [ ] Add the disabled Profiles placeholder card to `docs/BACKLOG.md` as debt.
+  - Deferred (2026-12-10): เครื่องนี้เพิ่งลง Windows ใหม่และยังไม่มี `llama-server` backend ติดตั้งอยู่
+    จึง verify flags ไม่ได้ Phase 1–2B ใช้เฉพาะ flags/fields เดิมเท่านั้น (ไม่มี flag ใหม่);
+    ให้ทำ checklist นี้ก่อน Phase 4 เมื่อติดตั้ง backend แล้ว
+- [x] Record the current Clippy baseline and test baseline before edits. (2026-12-10: `cargo check` ผ่าน, `cargo test` 50 ผ่าน, `cargo clippy` exit 0 มี warning เดิม 25 (bin) / 27 (test), `cargo fmt --check` มี diff เดิมหลายไฟล์ — ดูรายงานงาน Phase 0–2B)
+- [x] Add the disabled Profiles placeholder card to `docs/BACKLOG.md` as debt. (FP-Profiles ใน §3.3)
 
 Exit criteria: decisions recorded in this plan or `BACKLOG.md`; no unresolved
 question blocks phase 1.
 
 ### Phase 1 — Shell, navigation, and selection
 
-- [ ] Keep `Tab::Configuration` as a temporary fallback during Phase 1. Do not
+- [x] Keep `Tab::Configuration` as a temporary fallback during Phase 1. Do not
       remove the nav item until Phase 2 proves field parity in the new panel.
-- [ ] Update Overview deep links to `Tab::Models` plus model selection.
-- [ ] Add `selected_model_path` and path-based selection helpers.
-- [ ] Add the `Installed` / `Discover` subview switch using an existing
+- [x] Update Overview deep links to `Tab::Models` plus model selection.
+- [x] Add `selected_model_path` and path-based selection helpers.
+- [x] Add the `Installed` / `Discover` subview switch using an existing
       component.
-- [ ] Move curated/HF cards into `Discover` without changing their behavior.
-- [ ] Keep the existing models table as the starting point; remove
+- [x] Move curated/HF cards into `Discover` without changing their behavior.
+- [x] Keep the existing models table as the starting point; remove
       index-based actions.
-- [ ] Add the right panel scaffold with an empty state.
+- [x] Add the right panel scaffold with an empty state.
 
 Exit criteria: navigation works; `cargo check`, tests, Clippy, and fmt pass;
 every existing field still has a reachable UI; old deep links open the correct
@@ -793,17 +796,17 @@ model. The old Configuration page may still exist as a fallback.
 
 ### Phase 2 — Panel with existing fields
 
-- [ ] Render the panel header (filename, path, size/quant, status).
-- [ ] Reuse `clean_input`, `clean_select`, `clean_switch`, `Slider`.
-- [ ] Group `Memory`, `Speed`, `Server`, and Advanced.
-- [ ] Wire `apply_server_config_to_ui` / `collect_server_config`.
-- [ ] Add `loaded_config_snapshot` and dirty comparison.
-- [ ] Add `Save` and `Reset` in a sticky footer.
-- [ ] Add the `Changes apply on next start` note.
-- [ ] Add Auto-detect, and make it update dirty state.
-- [ ] Add delete confirmation and `Result` handling.
-- [ ] Add running/loading/stopped status by model path.
-- [ ] Add the disabled `Profiles` placeholder card after `Extra arguments`.
+- [x] Render the panel header (filename, path, size/quant, status).
+- [x] Reuse `clean_input`, `clean_select`, `clean_switch`, `Slider`.
+- [x] Group `Memory`, `Speed`, `Server`, and Advanced.
+- [x] Wire `apply_server_config_to_ui` / `collect_server_config`.
+- [x] Add `loaded_config_snapshot` and dirty comparison.
+- [x] Add `Save` and `Reset` in a sticky footer.
+- [x] Add the `Changes apply on next start` note.
+- [x] Add Auto-detect, and make it update dirty state.
+- [x] Add delete confirmation and `Result` handling.
+- [x] Add running/loading/stopped status by model path.
+- [x] Add the disabled `Profiles` placeholder card after `Extra arguments`.
 
 Exit criteria: all existing `ServerConfig` fields are reachable in the panel;
 save/load round trip works; no regressions in Overview/launcher; tests pass.
@@ -812,15 +815,15 @@ save/load round trip works; no regressions in Overview/launcher; tests pass.
 
 Keep these separate from the UI merge.
 
-- [ ] Remove the silent launch override of context/KV and device in
+- [x] Remove the silent launch override of context/KV and device in
       `start_instance()`; per-model config wins. If a launch preset remains,
       make it explicit opt-in and label it.
-- [ ] Add the `0.0.0.0` host warning/confirmation (H-13).
-- [ ] After field parity is proven, remove `Tab::Configuration` from
+- [x] Add the `0.0.0.0` host warning/confirmation (H-13).
+- [x] After field parity is proven, remove `Tab::Configuration` from
       `src/models.rs`, the nav item and render arm in `src/main.rs`, and delete
       the standalone renderer in `src/ui/config.rs`.
-- [ ] Update `Tab::title` and any remaining `Tab::Configuration` references.
-- [ ] Add a config round-trip test proving the saved values reach
+- [x] Update `Tab::title` and any remaining `Tab::Configuration` references.
+- [x] Add a config round-trip test proving the saved values reach
       `build_server_args` unchanged.
 
 Exit criteria: the launcher uses the saved per-model config; `Configuration` is
