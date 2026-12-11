@@ -100,7 +100,6 @@ pub struct LocalModel {
     pub path: String,
     pub quant: SharedString,
     pub size: SharedString,
-    pub modified: SharedString,
     pub is_active: bool,
     pub is_external: bool,
 }

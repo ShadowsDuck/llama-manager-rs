@@ -60,7 +60,6 @@ fn build_local_models(
             path: m.path,
             quant: m.quant.into(),
             size: m.size_formatted.into(),
-            modified: m.modified_at.into(),
             is_external: m.is_external,
         })
         .collect();
@@ -2302,7 +2301,6 @@ mod tests {
             size_bytes: 2 * 1024 * 1024,
             size_formatted: "2.00 MB".into(),
             quant: "Q4_K_M".into(),
-            modified_at: "0d ago".into(),
             is_external: false,
         }
     }

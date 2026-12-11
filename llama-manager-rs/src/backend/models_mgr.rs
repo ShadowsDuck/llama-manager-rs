@@ -12,7 +12,6 @@ pub struct ModelInfo {
     pub size_bytes: u64,
     pub size_formatted: String,
     pub quant: String,
-    pub modified_at: String,
     pub is_external: bool,
 }
 
@@ -130,7 +129,6 @@ pub fn list_local_models(models_dir: &Path, app_data_dir: &Path) -> Vec<ModelInf
                 path: ext_path.to_string_lossy().to_string(),
                 size_bytes: meta.len(),
                 size_formatted: format_bytes(meta.len()),
-                modified_at: format_mod_time(&meta),
                 is_external: true,
             });
         }
@@ -191,18 +189,9 @@ fn walk_models_dir(
             path: path.to_string_lossy().to_string(),
             size_bytes: meta.len(),
             size_formatted: format_bytes(meta.len()),
-            modified_at: format_mod_time(&meta),
             is_external: false,
         });
     }
-}
-
-fn format_mod_time(meta: &fs::Metadata) -> String {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| format!("{}d ago", d.as_secs() / 86400))
-        .unwrap_or_else(|| "Ready".to_string())
 }
 
 pub fn register_external_model(
@@ -230,7 +219,6 @@ pub fn register_external_model(
         path: path_str,
         size_bytes: meta.len(),
         size_formatted: format_bytes(meta.len()),
-        modified_at: format_mod_time(&meta),
         is_external: true,
     })
 }
