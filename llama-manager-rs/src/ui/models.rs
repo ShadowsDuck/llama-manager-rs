@@ -487,7 +487,7 @@ impl LlamaManagerApp {
                                 this.refresh_models_from_disk_async(
                                     window,
                                     cx,
-                                    crate::backend_actions::ModelsScanCompletion::NoFollowUp,
+                                    crate::backend_actions::ModelsScanCompletion::KeepSelection,
                                 );
                             })),
                     )
