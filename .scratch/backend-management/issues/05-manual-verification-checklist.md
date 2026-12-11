@@ -1,7 +1,12 @@
-# Backend management — spec
+# 05: Manual verification checklist
 
-พื้นที่: การติดตั้ง/ถอน/สลับ backend จาก release assets
+**What to build:** รวมแถว manual verification ของพื้นที่การจัดการ backend (ติดตั้ง/ถอน/สลับ variant) ที่ยังต้องตรวจโดยผู้ใช้ไว้ในที่เดียว เพื่อไล่ตรวจตามแพลตฟอร์มจนครบ
 
+**Blocked by:** None (can start immediately)
+
+**Status:** ready-for-agent
+
+- [ ] ตรวจครบทุกแถวตามสถานะแพลตฟอร์ม
 
 ## Manual verification checklist
 

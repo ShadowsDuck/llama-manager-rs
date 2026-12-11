@@ -34,12 +34,12 @@ Read only what the task needs. Paths are relative to `llama-manager-rs/`.
 
 | Task | Doc |
 |---|---|
-| Feature specs + manual verification checklists | `.scratch/<feature>/spec.md` |
+| Manual verification checklists | `.scratch/<feature>/issues/` (per-feature checklist tickets) |
 | Issue tickets | `.scratch/<feature>/issues/` |
 | Agent workflow conventions | `../docs/agents/` |
 
 - Active work lives in `.scratch/<feature>/issues/` (see `## Agent skills`).
-- For architecture/behavior, trust the code and the relevant `.scratch/<feature>/spec.md`. Report doc drift to the user.
+- For architecture/behavior, trust the code and the relevant `.scratch/<feature>/issues/` tickets. Report doc drift to the user.
 
 ## Hard Constraints
 

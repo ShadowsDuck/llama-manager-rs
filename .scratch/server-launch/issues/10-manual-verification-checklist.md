@@ -1,7 +1,12 @@
-# Server launch — spec
+# 10: Manual verification checklist
 
-พื้นที่: การ start/stop/restart `llama-server`, Overview launcher และ runtime state ที่ผู้ใช้เห็น
+**What to build:** รวมแถว manual verification ของพื้นที่ server launch และ Overview ที่ยังต้องตรวจโดยผู้ใช้ไว้ในที่เดียว เพื่อไล่ตรวจตามแพลตฟอร์มจนครบ
 
+**Blocked by:** None (can start immediately)
+
+**Status:** ready-for-agent
+
+- [ ] ตรวจครบทุกแถวตามสถานะแพลตฟอร์ม
 
 ## Manual verification checklist
 
@@ -33,6 +38,8 @@
 | ปิดแอประหว่างรัน → ไม่มี orphan | ☑ | ☐ | ☐ |
 | เปิดแอปซ้อน → ถูกปฏิเสธ | ☑ | ☐ | ☐ |
 | ปุ่ม `Open WebUI` (server รัน / ไม่รัน) | ☐ | ☐ | ☐ |
+| Default Effort = `Off` → args มี `--reasoning off` | ☐ | ☐ | ☐ |
+| Host 0.0.0.0: panel เตือน LAN bind; Start ครั้งแรกขึ้น LAN Binding, กด Start ครั้งที่สองเริ่ม server ได้ | ☐ | ☐ | ☐ |
 
 ## โควตาเทสที่เกี่ยว (migrated from TESTING.md)
 
