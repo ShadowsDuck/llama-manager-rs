@@ -479,6 +479,19 @@ impl LlamaManagerApp {
                             })),
                     )
                     .child(
+                        crate::ui::btn_disableable("models-refresh", scan_disabled)
+                            .small()
+                            .label("Refresh")
+                            .icon(LucideIcon::RefreshCw)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.refresh_models_from_disk_async(
+                                    window,
+                                    cx,
+                                    crate::backend_actions::ModelsScanCompletion::NoFollowUp,
+                                );
+                            })),
+                    )
+                    .child(
                         div()
                             .w(px(200.))
                             .flex_shrink_0()
