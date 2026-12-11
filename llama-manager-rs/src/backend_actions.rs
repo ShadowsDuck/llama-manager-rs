@@ -37,7 +37,7 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 pub enum ModelsScanCompletion {
     NoFollowUp,
     LoadActiveConfig,
-    SelectFirstAndLoad,
+    SelectActiveAndLoad,
 }
 
 fn build_local_models(
@@ -47,13 +47,8 @@ fn build_local_models(
 ) -> Vec<LocalModel> {
     let mut models: Vec<LocalModel> = disk_models
         .into_iter()
-        .enumerate()
-        .map(|(i, m)| LocalModel {
-            is_active: if !default_model.is_empty() {
-                m.name == default_model || m.path == default_model
-            } else {
-                i == 0
-            },
+        .map(|m| LocalModel {
+            is_active: false,
             filename: m.name.into(),
             path: m.path,
             quant: m.quant.into(),
@@ -62,14 +57,47 @@ fn build_local_models(
             is_external: m.is_external,
         })
         .collect();
-    if let Some(selected) = selected_path
-        && models.iter().any(|m| m.path == selected)
-    {
+    let default_path = (!default_model.is_empty())
+        .then(|| {
+            models
+                .iter()
+                .find(|m| m.filename.as_ref() == default_model || m.path == default_model)
+                .map(|m| m.path.clone())
+        })
+        .flatten();
+    let active = selected_path
+        .filter(|selected| models.iter().any(|m| m.path == **selected))
+        .map(str::to_string)
+        .or(default_path)
+        .or_else(|| models.first().map(|m| m.path.clone()));
+    if let Some(active) = active {
         for m in &mut models {
-            m.is_active = m.path == selected;
+            m.is_active = m.path == active;
         }
     }
     models
+}
+
+fn default_model_select_choices(
+    models: &[LocalModel],
+    default_model: &str,
+) -> (Vec<SharedString>, Option<usize>) {
+    if models.is_empty() {
+        return (vec!["No models installed".into()], Some(0));
+    }
+    let mut choices: Vec<SharedString> = models.iter().map(|m| m.filename.clone()).collect();
+    if default_model.is_empty() {
+        return (choices, Some(0));
+    }
+    if let Some(index) = models
+        .iter()
+        .position(|m| m.filename.as_ref() == default_model || m.path == default_model)
+    {
+        return (choices, Some(index));
+    }
+    choices.push(format!("{default_model} (missing)").into());
+    let index = choices.len() - 1;
+    (choices, Some(index))
 }
 
 impl LlamaManagerApp {
@@ -78,6 +106,15 @@ impl LlamaManagerApp {
             && self.local_models.iter().any(|m| &m.path == path)
         {
             return Some(path.clone());
+        }
+        let default_model = &self.app_settings.default_model;
+        if !default_model.is_empty()
+            && let Some(m) = self
+                .local_models
+                .iter()
+                .find(|m| m.filename.as_ref() == default_model || &m.path == default_model)
+        {
+            return Some(m.path.clone());
         }
         let selected_name = self.model_select.read(cx).selected_value().cloned();
         if let Some(name) = selected_name
@@ -613,14 +650,37 @@ impl LlamaManagerApp {
                     build_local_models(disk_models, &default_model, selected_path.as_deref());
                 app.sync_models_table(cx);
                 app.sync_select_models(window, cx);
+                let selection_lost = selected_path
+                    .as_deref()
+                    .is_some_and(|path| !app.local_models.iter().any(|m| m.path == path));
+                if app.local_models.is_empty() {
+                    app.selected_model_path = None;
+                    app.loaded_config_snapshot = None;
+                } else if selection_lost {
+                    app.selected_model_path = app
+                        .local_models
+                        .iter()
+                        .find(|m| m.is_active)
+                        .map(|m| m.path.clone());
+                    app.loaded_config_snapshot = None;
+                }
                 match completion {
-                    ModelsScanCompletion::NoFollowUp => {}
+                    ModelsScanCompletion::NoFollowUp => {
+                        if selection_lost {
+                            app.load_active_model_config(window, cx);
+                        }
+                    }
                     ModelsScanCompletion::LoadActiveConfig => {
                         app.load_active_model_config(window, cx);
                     }
-                    ModelsScanCompletion::SelectFirstAndLoad => {
-                        if let Some(first) = app.local_models.first().map(|m| m.path.clone()) {
-                            app.select_model_by_path(&first, window, cx);
+                    ModelsScanCompletion::SelectActiveAndLoad => {
+                        if let Some(active) = app
+                            .local_models
+                            .iter()
+                            .find(|m| m.is_active)
+                            .map(|m| m.path.clone())
+                        {
+                            app.select_model_by_path(&active, window, cx);
                         }
                     }
                 }
@@ -644,14 +704,20 @@ impl LlamaManagerApp {
             .iter()
             .position(|m| m.is_active)
             .unwrap_or(0);
+        let (default_choices, default_idx) =
+            default_model_select_choices(&self.local_models, &self.app_settings.default_model);
 
         self.model_select.update(cx, |sel, cx| {
             sel.set_items(SearchableVec::new(names.clone()), window, cx);
             sel.set_selected_index(Some(IndexPath::default().row(active_idx)), window, cx);
         });
         self.default_model_select.update(cx, |sel, cx| {
-            sel.set_items(SearchableVec::new(names), window, cx);
-            sel.set_selected_index(Some(IndexPath::default().row(active_idx)), window, cx);
+            sel.set_items(SearchableVec::new(default_choices), window, cx);
+            sel.set_selected_index(
+                default_idx.map(|index| IndexPath::default().row(index)),
+                window,
+                cx,
+            );
         });
     }
 
@@ -1279,7 +1345,7 @@ impl LlamaManagerApp {
                 self.local_models.retain(|m| m.path != path);
                 self.sync_models_table(cx);
                 let completion = if was_selected {
-                    ModelsScanCompletion::SelectFirstAndLoad
+                    ModelsScanCompletion::SelectActiveAndLoad
                 } else {
                     ModelsScanCompletion::NoFollowUp
                 };
@@ -2258,5 +2324,71 @@ mod tests {
         ];
         let built = build_local_models(disk, "/models/b.gguf", Some("/models/gone.gguf"));
         assert_eq!(active_paths(&built), vec!["/models/b.gguf"]);
+    }
+
+    #[test]
+    fn missing_selected_and_default_falls_back_to_first() {
+        let disk = vec![
+            disk_model("a.gguf", "/models/a.gguf"),
+            disk_model("b.gguf", "/models/b.gguf"),
+        ];
+        let built = build_local_models(
+            disk,
+            "/models/gone-default.gguf",
+            Some("/models/gone-selected.gguf"),
+        );
+        assert_eq!(active_paths(&built), vec!["/models/a.gguf"]);
+    }
+
+    fn built_models(items: &[(&str, &str)]) -> Vec<LocalModel> {
+        let disk = items
+            .iter()
+            .map(|(name, path)| disk_model(name, path))
+            .collect();
+        build_local_models(disk, "", None)
+    }
+
+    #[test]
+    fn default_choice_follows_default_not_active_model() {
+        let models = built_models(&[("a.gguf", "/models/a.gguf"), ("b.gguf", "/models/b.gguf")]);
+        let (choices, index) = default_model_select_choices(&models, "b.gguf");
+        assert_eq!(
+            choices,
+            vec![SharedString::from("a.gguf"), SharedString::from("b.gguf")]
+        );
+        assert_eq!(index, Some(1));
+    }
+
+    #[test]
+    fn default_choice_matches_model_path() {
+        let models = built_models(&[("a.gguf", "/models/a.gguf"), ("b.gguf", "/models/b.gguf")]);
+        let (choices, index) = default_model_select_choices(&models, "/models/b.gguf");
+        assert_eq!(choices.len(), 2);
+        assert_eq!(index, Some(1));
+    }
+
+    #[test]
+    fn missing_default_choice_is_appended_and_selected() {
+        let models = built_models(&[("a.gguf", "/models/a.gguf"), ("b.gguf", "/models/b.gguf")]);
+        let (choices, index) = default_model_select_choices(&models, "gone.gguf");
+        assert_eq!(choices.len(), 3);
+        assert_eq!(choices[2].as_ref(), "gone.gguf (missing)");
+        assert_eq!(index, Some(2));
+    }
+
+    #[test]
+    fn empty_default_choice_selects_first_model() {
+        let models = built_models(&[("a.gguf", "/models/a.gguf"), ("b.gguf", "/models/b.gguf")]);
+        let (choices, index) = default_model_select_choices(&models, "");
+        assert_eq!(choices.len(), 2);
+        assert_eq!(index, Some(0));
+    }
+
+    #[test]
+    fn missing_default_choice_is_not_appended_without_models() {
+        let models = built_models(&[]);
+        let (choices, index) = default_model_select_choices(&models, "gone.gguf");
+        assert_eq!(choices, vec![SharedString::from("No models installed")]);
+        assert_eq!(index, Some(0));
     }
 }

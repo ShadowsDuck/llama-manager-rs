@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 
 use crate::LlamaManagerApp;
-use crate::ui::theme::{bg_input, border_subtle, primary};
+use crate::ui::theme::{bg_input, border_subtle, primary, warning};
 use crate::ui::{accent_badge, neutral_badge, success_badge, surface_card, surface_header};
 
 impl LlamaManagerApp {
@@ -25,6 +25,12 @@ impl LlamaManagerApp {
             .unwrap_or_else(|| "None".into());
 
         let diag_lines = self.troubleshoot_report.clone();
+        let default_model = self.app_settings.default_model.clone();
+        let default_missing = !default_model.is_empty()
+            && !self
+                .local_models
+                .iter()
+                .any(|m| m.filename.as_ref() == default_model || m.path == default_model);
         v_flex()
             .w_full()
             .min_w_0()
@@ -199,7 +205,17 @@ impl LlamaManagerApp {
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .child("Model automatically pre-selected when the application opens."),
-                            ),
+                            )
+                            .when(default_missing, |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(warning())
+                                        .child(format!(
+                                            "\"{default_model}\" is missing from disk. It stays as the startup default until you choose another model."
+                                        )),
+                                )
+                            }),
                     ),
             )
             // 3. Application Data Directory

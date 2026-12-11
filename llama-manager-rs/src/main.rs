@@ -500,7 +500,14 @@ impl LlamaManagerApp {
             &app.default_model_select,
             |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
                 if let SelectEvent::Confirm(Some(name)) = event {
-                    this.app_settings.default_model = name.to_string();
+                    let Some(model) = this
+                        .local_models
+                        .iter()
+                        .find(|m| m.filename.as_ref() == name.as_ref())
+                    else {
+                        return;
+                    };
+                    this.app_settings.default_model = model.filename.to_string();
                     let _ =
                         backend::settings::save_settings(&this.bootstrap_dir, &this.app_settings);
                     cx.notify();
