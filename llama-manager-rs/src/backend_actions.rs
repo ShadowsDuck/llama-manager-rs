@@ -376,6 +376,12 @@ impl LlamaManagerApp {
     }
 
     pub fn start_instance(&mut self, cx: &mut Context<Self>) {
+        if self.models_loading {
+            self.push_log(
+                "[warn] Model scan in progress; server start waits until it finishes.",
+            );
+            return;
+        }
         let profile = self.launcher_profile(cx);
         let mut cfg = self.collect_server_config(cx);
         if models_mgr::is_projector_file(Path::new(&cfg.model_path)) {

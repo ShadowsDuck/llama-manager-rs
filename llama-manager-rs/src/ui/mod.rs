@@ -232,24 +232,35 @@ fn focused_field_frame(focused: bool) -> Div {
 }
 
 pub fn clean_input(state: &Entity<InputState>, window: &Window, cx: &App) -> Div {
-    let focused = state.read(cx).focus_handle(cx).is_focused(window);
-    focused_field_frame(focused).child(Input::new(state).appearance(false))
+    clean_input_disableable(state, window, cx, false)
+}
+
+pub fn clean_input_disableable(
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+    disabled: bool,
+) -> Div {
+    let focused = !disabled && state.read(cx).focus_handle(cx).is_focused(window);
+    focused_field_frame(focused).child(Input::new(state).appearance(false).disabled(disabled))
 }
 
 /// Multi-line field in the same frame as inputs. The frame matters
 /// beyond styling: its mouse-down stop-propagation shields the editor
 /// from the app root, which refocuses its own handle on any left click
 /// that bubbles up and would otherwise steal the textarea's focus.
-pub fn clean_textarea(
+pub fn clean_textarea_disableable(
     state: &Entity<TextareaState>,
     height: impl Into<DefiniteLength>,
     window: &Window,
     cx: &App,
+    disabled: bool,
 ) -> Div {
-    let focused = state.read(cx).focus_handle(cx).is_focused(window);
+    let focused = !disabled && state.read(cx).focus_handle(cx).is_focused(window);
     focused_field_frame(focused).child(
         Textarea::new(state)
             .appearance(false)
+            .disabled(disabled)
             .small()
             .h(height.into())
             .font_family("Consolas")
@@ -263,20 +274,34 @@ pub fn clean_select(
     window: &Window,
     cx: &App,
 ) -> Div {
-    let focused = state.read(cx).focus_handle(cx).is_focused(window);
+    clean_select_disableable(state, _small, window, cx, false)
+}
+
+pub fn clean_select_disableable(
+    state: &Entity<SelectState<SearchableVec<SharedString>>>,
+    _small: bool,
+    window: &Window,
+    cx: &App,
+    disabled: bool,
+) -> Div {
+    let focused = !disabled && state.read(cx).focus_handle(cx).is_focused(window);
     // Selects always render at the field height (Medium, same as
     // inputs). The `small` tier is kept in the signature for existing
     // call sites but no longer lowers the trigger.
-    let sel = Select::new(state).appearance(false).w_full();
+    let sel = Select::new(state)
+        .appearance(false)
+        .disabled(disabled)
+        .w_full();
     focused_field_frame(focused).child(sel)
 }
 
-pub fn clean_switch(
+pub fn clean_switch_disableable(
     id: impl Into<ElementId>,
     checked: bool,
     on_toggle: impl Fn(&bool, &mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
+    disabled: bool,
 ) -> BaseSwitch {
     let id = id.into();
     let bg_width = px(36.);
@@ -304,11 +329,13 @@ pub fn clean_switch(
 
     BaseSwitch::new(id.clone())
         .checked(checked)
-        .cursor_pointer()
+        .disabled(disabled)
+        .when(!disabled, |switch| switch.cursor_pointer())
         .on_change(move |next, _, window, cx| on_toggle(&next, window, cx))
         .child(
             SwitchTrack::new((id, "track"))
                 .checked(checked)
+                .disabled(disabled)
                 .w(bg_width)
                 .h(bg_height)
                 .flex_shrink_0()
@@ -321,6 +348,7 @@ pub fn clean_switch(
                 .bg(if checked { checked_bg } else { unchecked_bg })
                 .child(
                     SwitchThumb::new(checked)
+                        .disabled(disabled)
                         .rounded(bg_height)
                         .size(thumb_size)
                         .left(thumb_x)

@@ -22,10 +22,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement as _, Render, SharedString,
+    AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, div, px, size,
+    WindowBounds, WindowOptions, canvas, div, px, size,
 };
 
 use models::{
@@ -974,7 +974,8 @@ impl Render for LlamaManagerApp {
                                                 }
                                                 if (running && models_loading)
                                                     || (!running
-                                                        && self.selected_model_path.is_none())
+                                                        && (self.models_loading
+                                                            || self.selected_model_path.is_none()))
                                                 {
                                                     start_btn = start_btn.disabled(true);
                                                 }
@@ -1059,7 +1060,17 @@ impl Render for LlamaManagerApp {
                         )
                     })),
             )
+            .when(self.models_loading, |root| root.child(scan_cursor_canvas()))
     }
+}
+
+fn scan_cursor_canvas() -> gpui_kit::Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        |_, _, window, _| {
+            window.set_window_cursor_style(CursorStyle::OperationNotAllowed);
+        },
+    )
 }
 
 fn hw_row(

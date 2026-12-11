@@ -27,8 +27,9 @@ use crate::ui::theme::{
     text_primary, text_secondary, warning,
 };
 use crate::ui::{
-    accent_badge, clean_input, clean_select, clean_switch, clean_textarea, surface_card,
-    surface_header, table_container, table_header_row, table_row,
+    accent_badge, clean_input_disableable, clean_select_disableable, clean_switch_disableable,
+    clean_textarea_disableable, surface_card, surface_header, table_container, table_header_row,
+    table_row,
 };
 
 /// Context slider ladder: powers of two from 128 to 262144. The numeric
@@ -80,6 +81,7 @@ impl LlamaManagerApp {
         let weak = cx.weak_entity();
         ButtonGroup::new("models-subview")
             .small()
+            .disabled(self.models_loading)
             .child(
                 crate::ui::btn("subview-installed")
                     .label("Installed")
@@ -108,6 +110,7 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let scan_disabled = self.models_loading;
         let curated_len = self.curated_models.len();
         let hf_len = self.hf_results.len();
 
@@ -185,7 +188,7 @@ impl LlamaManagerApp {
                                                 .active_download
                                                 .as_ref()
                                                 .is_some_and(|d| d.filename == dl_name);
-                                            crate::ui::btn_disableable(("get-curated", idx), row_busy)
+                                            crate::ui::btn_disableable(("get-curated", idx), row_busy || scan_disabled)
                                                 .small()
                                                 .label("Get")
                                                 .icon(LucideIcon::Download)
@@ -215,9 +218,9 @@ impl LlamaManagerApp {
                         h_flex()
                             .w_full()
                             .gap(px(8.))
-                            .child(div().flex_1().min_w_0().child(clean_input(&self.hf_repo_input, window, cx)))
+                            .child(div().flex_1().min_w_0().child(clean_input_disableable(&self.hf_repo_input, window, cx, scan_disabled)))
                             .child(
-                                crate::ui::btn("hf-inspect-btn")
+                                crate::ui::btn_disableable("hf-inspect-btn", scan_disabled)
                                     .label(if self.hf_loading { "Loading..." } else { "Inspect Repo" })
                                     .icon(LucideIcon::Search)
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -265,7 +268,7 @@ impl LlamaManagerApp {
                                                     .active_download
                                                     .as_ref()
                                                     .is_some_and(|d| d.filename == name);
-                                                crate::ui::btn_disableable(("hf-dl", idx), row_busy)
+                                                crate::ui::btn_disableable(("hf-dl", idx), row_busy || scan_disabled)
                                                     .small()
                                                     .label("Get")
                                                     .icon(LucideIcon::Download)
@@ -326,6 +329,7 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let scan_disabled = self.models_loading;
         let command = if self.selected_model().is_some() {
             crate::backend::server_mgr::build_server_args(&self.collect_server_config(cx)).join(" ")
         } else {
@@ -367,7 +371,7 @@ impl LlamaManagerApp {
                     }),
             )
             .child(
-                crate::ui::btn_disableable("models-copy-command", !has_command)
+                crate::ui::btn_disableable("models-copy-command", !has_command || scan_disabled)
                     .small()
                     .label("Copy")
                     .icon(LucideIcon::Copy)
@@ -392,6 +396,7 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let scan_disabled = self.models_loading;
         let models_dir = self.app_settings.models_dir.clone();
         let has_model_rows = self
             .models_table
@@ -455,7 +460,7 @@ impl LlamaManagerApp {
                     )
                     .child(div().flex_1().min_w_0())
                     .child(
-                        crate::ui::btn("models-dir-settings")
+                        crate::ui::btn_disableable("models-dir-settings", scan_disabled)
                             .small()
                             .label("Choose folder")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -463,7 +468,7 @@ impl LlamaManagerApp {
                             })),
                     )
                     .child(
-                        crate::ui::btn("import-gguf-models")
+                        crate::ui::btn_disableable("import-gguf-models", scan_disabled)
                             .small()
                             .label("Add file")
                             .icon(LucideIcon::FolderInput)
@@ -471,22 +476,29 @@ impl LlamaManagerApp {
                                 this.import_gguf_async(window, cx);
                             })),
                     )
-                    .child(div().w(px(200.)).flex_shrink_0().child(clean_input(
-                        &self.models_search,
-                        window,
-                        cx,
-                    ))),
+                    .child(
+                        div()
+                            .w(px(200.))
+                            .flex_shrink_0()
+                            .child(clean_input_disableable(
+                                &self.models_search,
+                                window,
+                                cx,
+                                scan_disabled,
+                            )),
+                    ),
             )
             .child(match &self.models_table {
                 Some(delegate) if !delegate.rows().is_empty() => {
                     let rows = delegate.rows().to_vec();
-                    let sort_col = delegate.sort_col;
-                    let sort = delegate.sort;
                     let weak = delegate.app.clone();
                     let selected_path = self.selected_model_path.clone();
                     let hovered_cells = self.hovered_model_cells.clone();
                     let select = |path: String| {
                         cx.listener(move |this, _, window, cx| {
+                            if this.models_loading {
+                                return;
+                            }
                             this.select_model_by_path(&path, window, cx);
                         })
                     };
@@ -504,39 +516,31 @@ impl LlamaManagerApp {
                                 .child(
                                     TableHeader::new().child(
                                         TableRow::new().children([
-                                            table_sort_head(
+                                            self.table_sort_head(
                                                 "Name",
                                                 0,
                                                 None,
-                                                sort_col,
-                                                sort,
                                                 SortTarget::Models,
                                                 cx,
                                             ),
-                                            table_sort_head(
+                                            self.table_sort_head(
                                                 "Quant",
                                                 1,
                                                 Some(px(84.)),
-                                                sort_col,
-                                                sort,
                                                 SortTarget::Models,
                                                 cx,
                                             ),
-                                            table_sort_head(
+                                            self.table_sort_head(
                                                 "Size",
                                                 2,
                                                 Some(px(80.)),
-                                                sort_col,
-                                                sort,
                                                 SortTarget::Models,
                                                 cx,
                                             ),
-                                            table_sort_head(
+                                            self.table_sort_head(
                                                 "Status",
                                                 3,
                                                 Some(px(112.)),
-                                                sort_col,
-                                                sort,
                                                 SortTarget::Models,
                                                 cx,
                                             ),
@@ -556,6 +560,9 @@ impl LlamaManagerApp {
                                             hovered_cells.iter().any(|(p, _)| p == &row.path);
                                         let hover_row = |path: String, col: u8| {
                                             cx.listener(move |this, hovered, _, cx| {
+                                                if this.models_loading {
+                                                    return;
+                                                }
                                                 if *hovered {
                                                     this.hovered_model_cells
                                                         .insert((path.clone(), col));
@@ -580,7 +587,9 @@ impl LlamaManagerApp {
                                                         .py(px(7.))
                                                         .items_center()
                                                         .gap(px(6.))
-                                                        .cursor_pointer()
+                                                        .when(!scan_disabled, |cell| {
+                                                            cell.cursor_pointer()
+                                                        })
                                                         .on_click(select(row.path.clone()))
                                                         .on_hover(hover_row(row.path.clone(), 0))
                                                         .child(
@@ -610,7 +619,9 @@ impl LlamaManagerApp {
                                                             .h_full()
                                                             .px(px(8.))
                                                             .py(px(7.))
-                                                            .cursor_pointer()
+                                                            .when(!scan_disabled, |cell| {
+                                                                cell.cursor_pointer()
+                                                            })
                                                             .on_click(select(row.path.clone()))
                                                             .on_hover(hover_row(
                                                                 row.path.clone(),
@@ -632,7 +643,9 @@ impl LlamaManagerApp {
                                                             .h_full()
                                                             .px(px(8.))
                                                             .py(px(7.))
-                                                            .cursor_pointer()
+                                                            .when(!scan_disabled, |cell| {
+                                                                cell.cursor_pointer()
+                                                            })
                                                             .on_click(select(row.path.clone()))
                                                             .on_hover(hover_row(
                                                                 row.path.clone(),
@@ -654,7 +667,9 @@ impl LlamaManagerApp {
                                                             .h_full()
                                                             .px(px(8.))
                                                             .py(px(7.))
-                                                            .cursor_pointer()
+                                                            .when(!scan_disabled, |cell| {
+                                                                cell.cursor_pointer()
+                                                            })
                                                             .on_click(select(row.path.clone()))
                                                             .on_hover(hover_row(
                                                                 row.path.clone(),
@@ -709,6 +724,7 @@ impl LlamaManagerApp {
                                                         weak.clone(),
                                                         row,
                                                         row_ix,
+                                                        scan_disabled,
                                                         cx,
                                                     )),
                                             )
@@ -744,6 +760,7 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let scan_disabled = self.models_loading;
         let selected = self.selected_model().cloned();
         let subtitle = match &selected {
             Some(model) => model.filename.to_string(),
@@ -759,8 +776,6 @@ impl LlamaManagerApp {
         let body: AnyElement = match &self.profiles_table {
             Some(delegate) if !delegate.rows().is_empty() => {
                 let rows = delegate.rows().to_vec();
-                let sort_col = delegate.sort_col;
-                let sort = delegate.sort;
                 div()
                     .id("profiles-table-scroll")
                     .flex_1()
@@ -773,39 +788,25 @@ impl LlamaManagerApp {
                         Table::new()
                             .text_xs()
                             .child(TableHeader::new().child(TableRow::new().children([
-                                table_sort_head(
-                                    "Name",
-                                    0,
-                                    None,
-                                    sort_col,
-                                    sort,
-                                    SortTarget::Profiles,
-                                    cx,
-                                ),
-                                table_sort_head(
+                                self.table_sort_head("Name", 0, None, SortTarget::Profiles, cx),
+                                self.table_sort_head(
                                     "Port",
                                     1,
                                     Some(px(104.)),
-                                    sort_col,
-                                    sort,
                                     SortTarget::Profiles,
                                     cx,
                                 ),
-                                table_sort_head(
+                                self.table_sort_head(
                                     "Context",
                                     2,
                                     Some(px(104.)),
-                                    sort_col,
-                                    sort,
                                     SortTarget::Profiles,
                                     cx,
                                 ),
-                                table_sort_head(
+                                self.table_sort_head(
                                     "GPU",
                                     3,
                                     Some(px(150.)),
-                                    sort_col,
-                                    sort,
                                     SortTarget::Profiles,
                                     cx,
                                 ),
@@ -892,11 +893,17 @@ impl LlamaManagerApp {
                             ),
                     )
                     .child(div().flex_1().min_w_0())
-                    .child(div().w(px(200.)).flex_shrink_0().child(clean_input(
-                        &self.profiles_search,
-                        window,
-                        cx,
-                    ))),
+                    .child(
+                        div()
+                            .w(px(200.))
+                            .flex_shrink_0()
+                            .child(clean_input_disableable(
+                                &self.profiles_search,
+                                window,
+                                cx,
+                                scan_disabled,
+                            )),
+                    ),
             )
             .child(body)
     }
@@ -907,6 +914,7 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let scan_disabled = self.models_loading;
         let secondary = text_secondary();
         let query = self.panel_search.read(cx).value().to_lowercase();
         let want = |keys: &str| query.is_empty() || keys.to_lowercase().contains(&query);
@@ -998,7 +1006,7 @@ impl LlamaManagerApp {
             .cloned();
         let live = self.hw_live.lock().map(|v| v.clone()).unwrap_or_default();
 
-        let advanced_sw = clean_switch(
+        let advanced_sw = clean_switch_disableable(
             "panel-advanced-sw",
             self.config_adv_open,
             {
@@ -1012,12 +1020,13 @@ impl LlamaManagerApp {
             },
             window,
             cx,
+            scan_disabled,
         );
 
         // Memory estimate block, mirroring the demo header.
         let mut estimate = v_flex().w_full().min_w_0().gap(px(4.)).child(
             h_flex().w_full().items_center().child(
-                crate::ui::btn("panel-est-toggle")
+                crate::ui::btn_disableable("panel-est-toggle", scan_disabled)
                     .small()
                     .ghost()
                     .label("Memory estimate")
@@ -1189,13 +1198,13 @@ impl LlamaManagerApp {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(Slider::new(&self.ctx_slider)),
+                                    .child(Slider::new(&self.ctx_slider).disabled(scan_disabled)),
                             )
                             .child(
                                 div()
                                     .w(px(96.))
                                     .flex_shrink_0()
-                                    .child(clean_input(&self.context_input, window, cx)),
+                                    .child(clean_input_disableable(&self.context_input, window, cx, scan_disabled)),
                             ),
                     )
                     .into_any_element(),
@@ -1209,18 +1218,19 @@ impl LlamaManagerApp {
                     h_flex().w(px(196.)).justify_end().child(
                         ButtonGroup::new("panel-gpu-mode")
                             .small()
+                            .disabled(scan_disabled)
                             .child(
-                                crate::ui::btn("panel-gpu-auto")
+                                crate::ui::btn_disableable("panel-gpu-auto", scan_disabled)
                                     .label("Auto")
                                     .selected(self.exec_mode == ExecMode::GpuOnly),
                             )
                             .child(
-                                crate::ui::btn("panel-gpu-manual")
+                                crate::ui::btn_disableable("panel-gpu-manual", scan_disabled)
                                     .label("Manual")
                                     .selected(self.exec_mode == ExecMode::Custom),
                             )
                             .child(
-                                crate::ui::btn("panel-gpu-cpu")
+                                crate::ui::btn_disableable("panel-gpu-cpu", scan_disabled)
                                     .label("CPU only")
                                     .selected(self.exec_mode == ExecMode::CpuOnly),
                             )
@@ -1295,7 +1305,7 @@ impl LlamaManagerApp {
                                     }),
                             ),
                     )
-                    .child(Slider::new(&self.ngl_slider))
+                    .child(Slider::new(&self.ngl_slider).disabled(scan_disabled))
                     .into_any_element(),
             );
         }
@@ -1306,7 +1316,7 @@ impl LlamaManagerApp {
                     "Precision of the attention cache. Lower uses less VRAM at a small cost in quality.",
                     div()
                         .w(px(150.))
-                        .child(clean_select(&self.cache_k_select, true, window, cx)),
+                        .child(clean_select_disableable(&self.cache_k_select, true, window, cx, scan_disabled)),
                 )
                 .into_any_element(),
             );
@@ -1328,7 +1338,7 @@ impl LlamaManagerApp {
                         .justify_end()
                         .when(!has_mmproj, |row| {
                             row.child(
-                                crate::ui::btn("panel-link-mmproj")
+                                crate::ui::btn_disableable("panel-link-mmproj", scan_disabled)
                                     .small()
                                     .label("Link file")
                                     .on_click(cx.listener(|this, _, window, cx| {
@@ -1358,7 +1368,7 @@ impl LlamaManagerApp {
                                     .child(mmproj_value),
                             )
                             .child(
-                                crate::ui::btn("panel-clear-mmproj")
+                                crate::ui::btn_disableable("panel-clear-mmproj", scan_disabled)
                                     .xsmall()
                                     .ghost()
                                     .icon(LucideIcon::X)
@@ -1371,7 +1381,7 @@ impl LlamaManagerApp {
                                     })),
                             )
                         })
-                        .child(switch_box(clean_switch(
+                        .child(switch_box(clean_switch_disableable(
                             "panel-vision-sw",
                             has_mmproj,
                             move |checked, _, cx| {
@@ -1395,6 +1405,7 @@ impl LlamaManagerApp {
                             },
                             window,
                             cx,
+                            scan_disabled,
                         ))),
                 )
                 .into_any_element(),
@@ -1405,7 +1416,7 @@ impl LlamaManagerApp {
                 panel_row(
                     "Memory map",
                     "Maps the file instead of copying it into RAM. Turn off if the disk is slow.",
-                    switch_box(clean_switch(
+                    switch_box(clean_switch_disableable(
                         "panel-no-mmap",
                         !self.no_mmap,
                         {
@@ -1419,6 +1430,7 @@ impl LlamaManagerApp {
                         },
                         window,
                         cx,
+                        scan_disabled,
                     )),
                 )
                 .into_any_element(),
@@ -1429,7 +1441,7 @@ impl LlamaManagerApp {
                 panel_row(
                     "Memory lock",
                     "Keeps weights in RAM so the OS cannot swap them out.",
-                    switch_box(clean_switch(
+                    switch_box(clean_switch_disableable(
                         "panel-mlock",
                         self.mlock,
                         {
@@ -1443,6 +1455,7 @@ impl LlamaManagerApp {
                         },
                         window,
                         cx,
+                        scan_disabled,
                     )),
                 )
                 .into_any_element(),
@@ -1480,7 +1493,7 @@ impl LlamaManagerApp {
                                     .child(self.cpu_threads.to_string()),
                             ),
                     )
-                    .child(Slider::new(&self.threads_slider))
+                    .child(Slider::new(&self.threads_slider).disabled(scan_disabled))
                     .into_any_element(),
             );
         }
@@ -1489,7 +1502,7 @@ impl LlamaManagerApp {
                 panel_row(
                     "Flash attention",
                     "Faster attention with less memory on supported backends.",
-                    switch_box(clean_switch(
+                    switch_box(clean_switch_disableable(
                         "panel-flash-attn-sw",
                         self.flash_attention,
                         {
@@ -1503,6 +1516,7 @@ impl LlamaManagerApp {
                         },
                         window,
                         cx,
+                        scan_disabled,
                     )),
                 )
                 .into_any_element(),
@@ -1513,9 +1527,12 @@ impl LlamaManagerApp {
                 panel_row(
                     "Batch size",
                     "Tokens processed per step while reading the prompt.",
-                    div()
-                        .w(px(104.))
-                        .child(clean_input(&self.batch_input, window, cx)),
+                    div().w(px(104.)).child(clean_input_disableable(
+                        &self.batch_input,
+                        window,
+                        cx,
+                        scan_disabled,
+                    )),
                 )
                 .into_any_element(),
             );
@@ -1525,9 +1542,12 @@ impl LlamaManagerApp {
                 panel_row(
                     "Micro-batch",
                     "Physical batch size. Lower it if you run out of memory.",
-                    div()
-                        .w(px(104.))
-                        .child(clean_input(&self.micro_batch_input, window, cx)),
+                    div().w(px(104.)).child(clean_input_disableable(
+                        &self.micro_batch_input,
+                        window,
+                        cx,
+                        scan_disabled,
+                    )),
                 )
                 .into_any_element(),
             );
@@ -1537,9 +1557,12 @@ impl LlamaManagerApp {
                 panel_row(
                     "Parallel slots",
                     "Requests served at once. The context is shared between slots.",
-                    div()
-                        .w(px(104.))
-                        .child(clean_input(&self.parallel_slots_input, window, cx)),
+                    div().w(px(104.)).child(clean_input_disableable(
+                        &self.parallel_slots_input,
+                        window,
+                        cx,
+                        scan_disabled,
+                    )),
                 )
                 .into_any_element(),
             );
@@ -1549,7 +1572,7 @@ impl LlamaManagerApp {
                 panel_row(
                     "Continuous batching",
                     "Lets slots share each step. Keep on when using more than one slot.",
-                    switch_box(clean_switch(
+                    switch_box(clean_switch_disableable(
                         "panel-cont-batching",
                         self.cont_batching,
                         {
@@ -1563,6 +1586,7 @@ impl LlamaManagerApp {
                         },
                         window,
                         cx,
+                        scan_disabled,
                     )),
                 )
                 .into_any_element(),
@@ -1578,9 +1602,12 @@ impl LlamaManagerApp {
                 panel_row(
                     "Host",
                     "Address the server listens on. 127.0.0.1 keeps it local.",
-                    div()
-                        .w(px(150.))
-                        .child(clean_input(&self.host_input, window, cx)),
+                    div().w(px(150.)).child(clean_input_disableable(
+                        &self.host_input,
+                        window,
+                        cx,
+                        scan_disabled,
+                    )),
                 )
                 .into_any_element(),
             );
@@ -1602,9 +1629,12 @@ impl LlamaManagerApp {
                 panel_row(
                     "Port",
                     "Port the server listens on. Each instance gets its own.",
-                    div()
-                        .w(px(104.))
-                        .child(clean_input(&self.port_input, window, cx)),
+                    div().w(px(104.)).child(clean_input_disableable(
+                        &self.port_input,
+                        window,
+                        cx,
+                        scan_disabled,
+                    )),
                 )
                 .into_any_element(),
             );
@@ -1624,7 +1654,7 @@ impl LlamaManagerApp {
                 panel_row(
                     "Embeddings",
                     "Enables the embeddings endpoint.",
-                    switch_box(clean_switch(
+                    switch_box(clean_switch_disableable(
                         "panel-embedding",
                         self.enable_embedding,
                         {
@@ -1638,6 +1668,7 @@ impl LlamaManagerApp {
                         },
                         window,
                         cx,
+                        scan_disabled,
                     )),
                 )
                 .into_any_element(),
@@ -1648,9 +1679,12 @@ impl LlamaManagerApp {
                 panel_row(
                     "HTTP threads",
                     "Threads handling HTTP requests. 0 lets the backend decide.",
-                    div()
-                        .w(px(104.))
-                        .child(clean_input(&self.threads_http_input, window, cx)),
+                    div().w(px(104.)).child(clean_input_disableable(
+                        &self.threads_http_input,
+                        window,
+                        cx,
+                        scan_disabled,
+                    )),
                 )
                 .into_any_element(),
             );
@@ -1660,9 +1694,12 @@ impl LlamaManagerApp {
                 panel_row(
                     "Batch threads",
                     "Threads used for prompt processing. 0 lets the backend decide.",
-                    div()
-                        .w(px(104.))
-                        .child(clean_input(&self.threads_batch_input, window, cx)),
+                    div().w(px(104.)).child(clean_input_disableable(
+                        &self.threads_batch_input,
+                        window,
+                        cx,
+                        scan_disabled,
+                    )),
                 )
                 .into_any_element(),
             );
@@ -1672,7 +1709,7 @@ impl LlamaManagerApp {
                 panel_row(
                     "Router mode",
                     "Serves every model in a folder from one server and loads them on demand.",
-                    switch_box(clean_switch(
+                    switch_box(clean_switch_disableable(
                         "panel-router-mode-sw",
                         self.router_mode,
                         {
@@ -1686,6 +1723,7 @@ impl LlamaManagerApp {
                         },
                         window,
                         cx,
+                        scan_disabled,
                     )),
                 )
                 .into_any_element(),
@@ -1710,7 +1748,7 @@ impl LlamaManagerApp {
                                 .child(self.app_settings.models_dir.clone()),
                         )
                         .child(
-                            crate::ui::btn("panel-models-dir-settings")
+                            crate::ui::btn_disableable("panel-models-dir-settings", scan_disabled)
                                 .xsmall()
                                 .label("Settings")
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -1733,9 +1771,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Temperature",
                         "Higher is more random. Clients such as WebUI often override this default.",
-                        div()
-                            .w(px(104.))
-                            .child(clean_input(&self.temp_input, window, cx)),
+                        div().w(px(104.)).child(clean_input_disableable(
+                            &self.temp_input,
+                            window,
+                            cx,
+                            scan_disabled,
+                        )),
                     )
                     .into_any_element(),
                 );
@@ -1745,9 +1786,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Top P",
                         "Keeps the smallest set of tokens whose probability adds up to this value.",
-                        div()
-                            .w(px(104.))
-                            .child(clean_input(&self.top_p_input, window, cx)),
+                        div().w(px(104.)).child(clean_input_disableable(
+                            &self.top_p_input,
+                            window,
+                            cx,
+                            scan_disabled,
+                        )),
                     )
                     .into_any_element(),
                 );
@@ -1757,9 +1801,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Top K",
                         "Only the K most likely tokens are considered.",
-                        div()
-                            .w(px(104.))
-                            .child(clean_input(&self.top_k_input, window, cx)),
+                        div().w(px(104.)).child(clean_input_disableable(
+                            &self.top_k_input,
+                            window,
+                            cx,
+                            scan_disabled,
+                        )),
                     )
                     .into_any_element(),
                 );
@@ -1769,9 +1816,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Min P",
                         "Drops tokens below this share of the top token probability.",
-                        div()
-                            .w(px(104.))
-                            .child(clean_input(&self.min_p_input, window, cx)),
+                        div().w(px(104.)).child(clean_input_disableable(
+                            &self.min_p_input,
+                            window,
+                            cx,
+                            scan_disabled,
+                        )),
                     )
                     .into_any_element(),
                 );
@@ -1781,9 +1831,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Typical P",
                         "Prefers tokens that are as surprising as the average. 1 turns it off.",
-                        div()
-                            .w(px(104.))
-                            .child(clean_input(&self.typical_input, window, cx)),
+                        div().w(px(104.)).child(clean_input_disableable(
+                            &self.typical_input,
+                            window,
+                            cx,
+                            scan_disabled,
+                        )),
                     )
                     .into_any_element(),
                 );
@@ -1793,10 +1846,11 @@ impl LlamaManagerApp {
                     panel_row(
                         "Repeat penalty",
                         "Values above 1 discourage repeating text.",
-                        div().w(px(104.)).child(clean_input(
+                        div().w(px(104.)).child(clean_input_disableable(
                             &self.repeat_penalty_input,
                             window,
                             cx,
+                            scan_disabled,
                         )),
                     )
                     .into_any_element(),
@@ -1807,9 +1861,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Repeat window",
                         "How many recent tokens the repeat penalty looks at.",
-                        div()
-                            .w(px(104.))
-                            .child(clean_input(&self.repeat_last_n_input, window, cx)),
+                        div().w(px(104.)).child(clean_input_disableable(
+                            &self.repeat_last_n_input,
+                            window,
+                            cx,
+                            scan_disabled,
+                        )),
                     )
                     .into_any_element(),
                 );
@@ -1819,10 +1876,11 @@ impl LlamaManagerApp {
                     panel_row(
                         "Presence penalty",
                         "Penalizes tokens that already appeared.",
-                        div().w(px(104.)).child(clean_input(
+                        div().w(px(104.)).child(clean_input_disableable(
                             &self.presence_penalty_input,
                             window,
                             cx,
+                            scan_disabled,
                         )),
                     )
                     .into_any_element(),
@@ -1833,10 +1891,11 @@ impl LlamaManagerApp {
                     panel_row(
                         "Frequency penalty",
                         "Penalizes tokens by how often they appeared.",
-                        div().w(px(104.)).child(clean_input(
+                        div().w(px(104.)).child(clean_input_disableable(
                             &self.frequency_penalty_input,
                             window,
                             cx,
+                            scan_disabled,
                         )),
                     )
                     .into_any_element(),
@@ -1847,9 +1906,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Seed",
                         "Fixed seed for repeatable output. -1 is random.",
-                        div()
-                            .w(px(104.))
-                            .child(clean_input(&self.seed_input, window, cx)),
+                        div().w(px(104.)).child(clean_input_disableable(
+                            &self.seed_input,
+                            window,
+                            cx,
+                            scan_disabled,
+                        )),
                     )
                     .into_any_element(),
                 );
@@ -1873,10 +1935,11 @@ impl LlamaManagerApp {
                                         .text_color(text_primary())
                                         .child("Max tokens"),
                                 )
-                                .child(div().w(px(104.)).child(clean_input(
+                                .child(div().w(px(104.)).child(clean_input_disableable(
                                     &self.max_predict_input,
                                     window,
                                     cx,
+                                    scan_disabled,
                                 ))),
                         )
                         .child(
@@ -1885,13 +1948,24 @@ impl LlamaManagerApp {
                                     |(i, (label, val))| {
                                         let active = current_max_pred == val;
                                         let value = val.to_string();
-                                        preset_pill(("panel-maxpill", i), label, active, cx)
-                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                        preset_pill(
+                                            ("panel-maxpill", i),
+                                            label,
+                                            active,
+                                            scan_disabled,
+                                            cx,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                if this.models_loading {
+                                                    return;
+                                                }
                                                 this.max_predict_input.update(cx, |state, cx| {
                                                     state.set_value(value.clone(), window, cx);
                                                 });
                                                 cx.notify();
-                                            }))
+                                            }),
+                                        )
                                     },
                                 ),
                             ),
@@ -1909,11 +1983,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Reasoning format",
                         "How thinking text is returned to clients.",
-                        div().w(px(150.)).child(clean_select(
+                        div().w(px(150.)).child(clean_select_disableable(
                             &self.reasoning_format_select,
                             true,
                             window,
                             cx,
+                            scan_disabled,
                         )),
                     )
                     .into_any_element(),
@@ -1924,11 +1999,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Reasoning effort",
                         "How long the model thinks. Higher is slower and often more accurate.",
-                        div().w(px(150.)).child(clean_select(
+                        div().w(px(150.)).child(clean_select_disableable(
                             &self.reasoning_effort_select,
                             true,
                             window,
                             cx,
+                            scan_disabled,
                         )),
                     )
                     .into_any_element(),
@@ -1939,7 +2015,7 @@ impl LlamaManagerApp {
                     panel_row(
                         "Chat template (Jinja)",
                         "Uses the template stored in the model file.",
-                        switch_box(clean_switch(
+                        switch_box(clean_switch_disableable(
                             "panel-jinja",
                             self.enable_jinja,
                             {
@@ -1953,6 +2029,7 @@ impl LlamaManagerApp {
                             },
                             window,
                             cx,
+                            scan_disabled,
                         )),
                     )
                     .into_any_element(),
@@ -1969,11 +2046,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "RoPE scaling",
                         "Method for running past the trained context length.",
-                        div().w(px(150.)).child(clean_select(
+                        div().w(px(150.)).child(clean_select_disableable(
                             &self.rope_scaling_select,
                             true,
                             window,
                             cx,
+                            scan_disabled,
                         )),
                     )
                     .into_any_element(),
@@ -1984,9 +2062,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "RoPE scale",
                         "Context scaling factor.",
-                        div()
-                            .w(px(104.))
-                            .child(clean_input(&self.rope_scale_input, window, cx)),
+                        div().w(px(104.)).child(clean_input_disableable(
+                            &self.rope_scale_input,
+                            window,
+                            cx,
+                            scan_disabled,
+                        )),
                     )
                     .into_any_element(),
                 );
@@ -1996,10 +2077,11 @@ impl LlamaManagerApp {
                     panel_row(
                         "RoPE base",
                         "Base frequency override.",
-                        div().w(px(104.)).child(clean_input(
+                        div().w(px(104.)).child(clean_input_disableable(
                             &self.rope_freq_base_input,
                             window,
                             cx,
+                            scan_disabled,
                         )),
                     )
                     .into_any_element(),
@@ -2010,9 +2092,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Main GPU",
                         "GPU that holds scratch buffers and the vision projector.",
-                        div()
-                            .w(px(104.))
-                            .child(clean_input(&self.main_gpu_input, window, cx)),
+                        div().w(px(104.)).child(clean_input_disableable(
+                            &self.main_gpu_input,
+                            window,
+                            cx,
+                            scan_disabled,
+                        )),
                     )
                     .into_any_element(),
                 );
@@ -2022,11 +2107,12 @@ impl LlamaManagerApp {
                     panel_row(
                         "Split mode",
                         "How the model is divided between GPUs.",
-                        div().w(px(150.)).child(clean_select(
+                        div().w(px(150.)).child(clean_select_disableable(
                             &self.split_mode_select,
                             true,
                             window,
                             cx,
+                            scan_disabled,
                         )),
                     )
                     .into_any_element(),
@@ -2049,13 +2135,14 @@ impl LlamaManagerApp {
                             .w(px(206.))
                             .gap(px(4.))
                             .items_center()
-                            .child(div().flex_1().min_w_0().child(clean_input(
+                            .child(div().flex_1().min_w_0().child(clean_input_disableable(
                                 &self.draft_model_input,
                                 window,
                                 cx,
+                                scan_disabled,
                             )))
                             .child(
-                                crate::ui::btn("panel-browse-draft")
+                                crate::ui::btn_disableable("panel-browse-draft", scan_disabled)
                                     .xsmall()
                                     .icon(LucideIcon::FolderInput)
                                     .tooltip("Link a draft model (GGUF)")
@@ -2070,7 +2157,7 @@ impl LlamaManagerApp {
                                     })),
                             )
                             .child(
-                                crate::ui::btn("panel-clear-draft")
+                                crate::ui::btn_disableable("panel-clear-draft", scan_disabled)
                                     .xsmall()
                                     .icon(LucideIcon::X)
                                     .tooltip("Clear the draft model")
@@ -2150,7 +2237,13 @@ impl LlamaManagerApp {
                             .gap(px(4.))
                             .px(px(8.))
                             .py(px(5.))
-                            .child(clean_textarea(&self.extra_args_input, px(72.), window, cx))
+                            .child(clean_textarea_disableable(
+                                &self.extra_args_input,
+                                px(72.),
+                                window,
+                                cx,
+                                scan_disabled,
+                            ))
                             .child(div().text_xs().text_color(muted).child(
                                 "Passed to llama-server as-is. Flags this app owns are refused.",
                             ))
@@ -2232,13 +2325,14 @@ impl LlamaManagerApp {
                             .min_w_0()
                             .gap(px(8.))
                             .items_center()
-                            .child(div().flex_1().min_w_0().child(clean_input(
+                            .child(div().flex_1().min_w_0().child(clean_input_disableable(
                                 &self.panel_search,
                                 window,
                                 cx,
+                                scan_disabled,
                             )))
                             .child(
-                                crate::ui::btn("panel-fit-vram")
+                                crate::ui::btn_disableable("panel-fit-vram", scan_disabled)
                                     .small()
                                     .label("Fit to VRAM")
                                     .tooltip("Lower context until the estimate fits free VRAM")
@@ -2254,7 +2348,7 @@ impl LlamaManagerApp {
                                     })),
                             )
                             .child(
-                                crate::ui::btn("panel-autodetect")
+                                crate::ui::btn_disableable("panel-autodetect", scan_disabled)
                                     .small()
                                     .ghost()
                                     .icon(LucideIcon::Sparkles)
@@ -2321,7 +2415,7 @@ impl LlamaManagerApp {
                             )
                             .when(is_running && dirty, |row| {
                                 row.child(
-                                    crate::ui::btn("panel-reload-model")
+                                    crate::ui::btn_disableable("panel-reload-model", scan_disabled)
                                         .small()
                                         .label("Reload model")
                                         .icon(LucideIcon::RefreshCw)
@@ -2356,7 +2450,7 @@ impl LlamaManagerApp {
                                     .small()
                                     .label("Reset")
                                     .icon(LucideIcon::RotateCcw)
-                                    .disabled(!dirty)
+                                    .disabled(!dirty || scan_disabled)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.reset_model_settings(window, cx);
                                     })),
@@ -2375,7 +2469,7 @@ impl LlamaManagerApp {
                                     .primary()
                                     .label("Save")
                                     .icon(LucideIcon::CircleCheck)
-                                    .disabled(!dirty)
+                                    .disabled(!dirty || scan_disabled)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.save_current_model_config(cx);
                                     })),
@@ -2383,6 +2477,78 @@ impl LlamaManagerApp {
                     ),
             )
             .into_any_element()
+    }
+
+    fn table_sort_head(
+        &self,
+        label: &'static str,
+        col: usize,
+        width: Option<Pixels>,
+        target: SortTarget,
+        cx: &Context<Self>,
+    ) -> TableHead {
+        let disabled = self.models_loading;
+        let (sort_col, sort) = match target {
+            SortTarget::Models => self
+                .models_table
+                .as_ref()
+                .map(|delegate| (delegate.sort_col, delegate.sort))
+                .unwrap_or((0, ColumnSort::Default)),
+            SortTarget::Profiles => self
+                .profiles_table
+                .as_ref()
+                .map(|delegate| (delegate.sort_col, delegate.sort))
+                .unwrap_or((0, ColumnSort::Default)),
+        };
+        let indicator = if sort_col == col {
+            match sort {
+                ColumnSort::Ascending => Some(LucideIcon::ChevronUp),
+                ColumnSort::Descending => Some(LucideIcon::ChevronDown),
+                ColumnSort::Default => None,
+            }
+        } else {
+            None
+        };
+        TableHead::new()
+            .px(px(0.))
+            .py(px(0.))
+            .when(width.is_some(), |head| {
+                head.w(width.unwrap()).min_w(width.unwrap())
+            })
+            .child(
+                h_flex()
+                    .id(match target {
+                        SortTarget::Models => ("models-sort-head", col),
+                        SortTarget::Profiles => ("profiles-sort-head", col),
+                    })
+                    .w_full()
+                    .h_full()
+                    .px(px(8.))
+                    .py(px(8.))
+                    .items_center()
+                    .gap(px(4.))
+                    .when(!disabled, |head| head.cursor_pointer())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.models_loading {
+                            return;
+                        }
+                        match target {
+                            SortTarget::Models => {
+                                if let Some(delegate) = &mut this.models_table {
+                                    delegate.toggle_sort(col);
+                                }
+                            }
+                            SortTarget::Profiles => {
+                                if let Some(delegate) = &mut this.profiles_table {
+                                    delegate.toggle_sort(col);
+                                }
+                            }
+                        }
+                        cx.notify();
+                    }))
+                    .child(div().text_xs().font_semibold().child(label))
+                    .when_some(indicator, |this, icon| this.child(Icon::new(icon).xsmall())),
+            )
     }
 }
 
@@ -2466,6 +2632,7 @@ fn models_actions_cell(
     weak: WeakEntity<LlamaManagerApp>,
     row: &ModelRow,
     row_ix: usize,
+    disabled: bool,
     cx: &Context<LlamaManagerApp>,
 ) -> impl IntoElement {
     let delete_path = row.path.clone();
@@ -2491,7 +2658,7 @@ fn models_actions_cell(
             }
         }))
         .child(
-            crate::ui::btn(("row-delete", row_ix))
+            crate::ui::btn_disableable(("row-delete", row_ix), disabled)
                 .xsmall()
                 .ghost()
                 .icon(LucideIcon::Trash)
@@ -2758,65 +2925,6 @@ enum SortTarget {
     Profiles,
 }
 
-/// One sortable header cell for the simple Tables. A `None` width flexes
-/// to fill the leftover card width (the simple Table's flex-1 cell).
-fn table_sort_head(
-    label: &'static str,
-    col: usize,
-    width: Option<Pixels>,
-    sort_col: usize,
-    sort: ColumnSort,
-    target: SortTarget,
-    cx: &Context<LlamaManagerApp>,
-) -> TableHead {
-    let indicator = if sort_col == col {
-        match sort {
-            ColumnSort::Ascending => Some(LucideIcon::ChevronUp),
-            ColumnSort::Descending => Some(LucideIcon::ChevronDown),
-            ColumnSort::Default => None,
-        }
-    } else {
-        None
-    };
-    TableHead::new()
-        .px(px(0.))
-        .py(px(0.))
-        .when(width.is_some(), |head| {
-            head.w(width.unwrap()).min_w(width.unwrap())
-        })
-        .child(
-            h_flex()
-                .id(match target {
-                    SortTarget::Models => ("models-sort-head", col),
-                    SortTarget::Profiles => ("profiles-sort-head", col),
-                })
-                .w_full()
-                .h_full()
-                .px(px(8.))
-                .py(px(8.))
-                .items_center()
-                .gap(px(4.))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    match target {
-                        SortTarget::Models => {
-                            if let Some(delegate) = &mut this.models_table {
-                                delegate.toggle_sort(col);
-                            }
-                        }
-                        SortTarget::Profiles => {
-                            if let Some(delegate) = &mut this.profiles_table {
-                                delegate.toggle_sort(col);
-                            }
-                        }
-                    }
-                    cx.notify();
-                }))
-                .child(div().text_xs().font_semibold().child(label))
-                .when_some(indicator, |this, icon| this.child(Icon::new(icon).xsmall())),
-        )
-}
-
 fn meter(fraction: f32, color: gpui_kit::Hsla, over: bool) -> gpui_kit::Div {
     div()
         .w_full()
@@ -2951,6 +3059,7 @@ fn preset_pill(
     id: (&'static str, usize),
     label: &'static str,
     active: bool,
+    disabled: bool,
     cx: &gpui_kit::App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let sky = primary();
@@ -2960,7 +3069,8 @@ fn preset_pill(
         .px(px(8.))
         .py(px(3.))
         .rounded(px(5.))
-        .cursor_pointer()
+        .when(!disabled, |pill| pill.cursor_pointer())
+        .when(disabled, |pill| pill.opacity(0.5))
         .text_xs()
         .border_1()
         .border_color(if active { sky } else { border_subtle() })

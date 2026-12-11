@@ -207,6 +207,7 @@ impl LlamaManagerApp {
                             .primary()
                             .label("Start server")
                             .icon(LucideIcon::Play)
+                            .disabled(self.models_loading)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.start_instance(cx);
                             })),
