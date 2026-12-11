@@ -4,8 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] detect magic GGUF: ไฟล์ผิด → ปฏิเสธ และไฟล์ GGUF จริงผ่านการตรวจ
+- [x] detect magic GGUF: ไฟล์ผิด → ปฏิเสธ และไฟล์ GGUF จริงผ่านการตรวจ
 - [x] gguf_parser: array type ไม่รู้จัก → skip ได้ไม่ panic
 - [x] gguf_parser: string length เกิน cap → error ไม่ allocate มหาศาล
