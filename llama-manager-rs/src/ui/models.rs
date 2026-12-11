@@ -52,6 +52,21 @@ fn ctx_step_index(value: i32) -> usize {
     best
 }
 
+fn fit_context_step(
+    current: i32,
+    free: u64,
+    total_for: impl Fn(i32) -> Option<u64>,
+) -> Option<i32> {
+    if total_for(current).is_some_and(|total| total <= free) {
+        return None;
+    }
+    for step in CTX_STEPS.iter().rev().filter(|&&step| step < current) {
+        if total_for(*step).is_some_and(|total| total <= free) {
+            return Some(*step);
+        }
+    }
+    (current > CTX_STEPS[0]).then_some(CTX_STEPS[0])
+}
 fn commafy(value: i32) -> String {
     let mut digits = value.unsigned_abs().to_string();
     let mut grouped = String::new();
@@ -2760,20 +2775,16 @@ impl LlamaManagerApp {
     fn fit_context(&self, cx: &App, free: Option<u64>) -> Option<i32> {
         let free = free?;
         let current = self.collect_server_config(cx).context_size;
-        for step in CTX_STEPS.iter().rev().filter(|&&step| step < current) {
+        fit_context_step(current, free, |step| {
             let mut cfg = self.collect_server_config(cx);
-            cfg.context_size = *step;
-            let total = estimate_memory(
+            cfg.context_size = step;
+            estimate_memory(
                 self.launcher_model_size,
                 self.launcher_model_params.as_ref(),
                 &cfg,
             )
-            .total;
-            if total.is_some_and(|total| total <= free) {
-                return Some(*step);
-            }
-        }
-        (current > CTX_STEPS[0]).then_some(CTX_STEPS[0])
+            .total
+        })
     }
 
     /// Rebuild the Models table rows from the catalog, the current search text
@@ -3081,4 +3092,24 @@ fn preset_pill(
         })
         .text_color(if active { sky } else { muted })
         .child(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_context_step;
+
+    #[test]
+    fn fit_context_step_is_idempotent_once_current_fits() {
+        let total_for = |ctx: i32| Some(ctx as u64);
+        assert_eq!(fit_context_step(16384, 4096, total_for), Some(4096));
+        assert_eq!(fit_context_step(4096, 4096, total_for), None);
+        assert_eq!(fit_context_step(2048, 4096, total_for), None);
+    }
+
+    #[test]
+    fn fit_context_step_falls_back_to_minimum_when_nothing_fits() {
+        let total_for = |ctx: i32| Some(ctx as u64 + 10_000);
+        assert_eq!(fit_context_step(8192, 4096, total_for), Some(128));
+        assert_eq!(fit_context_step(128, 4096, total_for), None);
+    }
 }
