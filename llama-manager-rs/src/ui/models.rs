@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, Selectable as _, Sizable as _,
-    button::{ButtonGroup, ButtonVariants as _},
+    button::{Button, ButtonGroup, ButtonVariants as _},
     h_flex,
     scroll::ScrollableElement as _,
     slider::Slider,
@@ -299,7 +299,10 @@ impl LlamaManagerApp {
             .child(match &self.models_table {
                 Some(delegate) if !delegate.rows().is_empty() => {
                     let rows = delegate.rows().to_vec();
-                    let weak = delegate.app.clone();
+                    let weak = delegate
+                        .app
+                        .clone()
+                        .expect("models table delegate carries an app handle");
                     let selected_path = self.selected_model_path.clone();
                     let hovered_cells = self.hovered_model_cells.clone();
                     let select = |path: String| {
@@ -582,6 +585,8 @@ impl LlamaManagerApp {
         self.sync_profiles_table(cx);
         let empty_msg = if selected.is_none() {
             "Select a model to see its default profile."
+        } else if self.model_profiles.is_none() {
+            "Loading profiles..."
         } else {
             "No profiles match the search."
         };
@@ -589,6 +594,7 @@ impl LlamaManagerApp {
         let body: AnyElement = match &self.profiles_table {
             Some(delegate) if !delegate.rows().is_empty() => {
                 let rows = delegate.rows().to_vec();
+                let hovered_cells = self.hovered_model_cells.clone();
                 div()
                     .id("profiles-table-scroll")
                     .flex_1()
@@ -641,6 +647,24 @@ impl LlamaManagerApp {
                             )
                             .child(TableBody::new().children(rows.iter().enumerate().map(
                                 |(row_ix, row)| {
+                                    let selected = row.is_active;
+                                    let hover_key = format!("profile:{}", row.id);
+                                    let hovered =
+                                        hovered_cells.iter().any(|(key, _)| key == &hover_key);
+                                    let hover_row = |key: String, col: u8| {
+                                        cx.listener(move |this, hovered, _, cx| {
+                                            if this.models_loading {
+                                                return;
+                                            }
+                                            if *hovered {
+                                                this.hovered_model_cells.insert((key.clone(), col));
+                                            } else {
+                                                this.hovered_model_cells
+                                                    .remove(&(key.clone(), col));
+                                            }
+                                            cx.notify();
+                                        })
+                                    };
                                     let switch = |id: String| {
                                         cx.listener(move |this, _, window, cx| {
                                             if this.models_loading {
@@ -649,75 +673,25 @@ impl LlamaManagerApp {
                                             this.switch_model_profile(&id, window, cx);
                                         })
                                     };
-                                    let rename_id = row.id.clone();
-                                    let delete_id = row.id.clone();
-                                    let delete_name = row.name.clone();
-                                    let actions: AnyElement = if row.is_default {
-                                        div().into_any_element()
-                                    } else {
-                                        h_flex()
-                                            .id(("profile-actions", row_ix))
-                                            .justify_end()
-                                            .gap(px(2.))
-                                            .child(
-                                                crate::ui::btn_disableable(
-                                                    ("profile-rename", row_ix),
-                                                    scan_disabled,
-                                                )
-                                                .xsmall()
-                                                .ghost()
-                                                .icon(LucideIcon::Pencil)
-                                                .tooltip("Rename profile")
-                                                .on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        if this.models_loading {
-                                                            return;
-                                                        }
-                                                        this.open_rename_profile_dialog(
-                                                            &rename_id, window, cx,
-                                                        );
-                                                    },
-                                                )),
-                                            )
-                                            .child(
-                                                crate::ui::btn_disableable(
-                                                    ("profile-delete", row_ix),
-                                                    scan_disabled,
-                                                )
-                                                .xsmall()
-                                                .ghost()
-                                                .icon(LucideIcon::Trash)
-                                                .tooltip("Delete profile")
-                                                .on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        if this.models_loading {
-                                                            return;
-                                                        }
-                                                        this.confirm_delete_model_profile(
-                                                            &delete_id,
-                                                            &delete_name,
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    },
-                                                )),
-                                            )
-                                            .into_any_element()
-                                    };
                                     TableRow::new()
-                                        .when(row.is_active, |r| r.bg(step()))
                                         .rounded(px(8.))
+                                        .when(hovered && !selected, |r| r.bg(raised()))
+                                        .when(selected, |r| r.bg(step()))
                                         .children([
-                                            TableCell::new().py(px(7.)).child(
+                                            TableCell::new().px(px(0.)).py(px(0.)).child(
                                                 h_flex()
-                                                    .id(("profile-row", row_ix))
+                                                    .id(("profile-row", row_ix * 4))
                                                     .w_full()
+                                                    .h_full()
+                                                    .px(px(8.))
+                                                    .py(px(7.))
                                                     .items_center()
                                                     .gap(px(6.))
                                                     .when(!scan_disabled, |cell| {
                                                         cell.cursor_pointer()
                                                     })
                                                     .on_click(switch(row.id.clone()))
+                                                    .on_hover(hover_row(hover_key.clone(), 0))
                                                     .child(
                                                         div()
                                                             .flex_1()
@@ -741,44 +715,71 @@ impl LlamaManagerApp {
                                             TableCell::new()
                                                 .w(px(104.))
                                                 .min_w(px(104.))
-                                                .py(px(7.))
+                                                .px(px(0.))
+                                                .py(px(0.))
                                                 .child(
                                                     div()
                                                         .id(("profile-row", row_ix * 4 + 1))
                                                         .w_full()
                                                         .h_full()
+                                                        .px(px(8.))
+                                                        .py(px(7.))
+                                                        .when(!scan_disabled, |cell| {
+                                                            cell.cursor_pointer()
+                                                        })
                                                         .on_click(switch(row.id.clone()))
+                                                        .on_hover(hover_row(hover_key.clone(), 1))
                                                         .child(mono_cell(row.port.clone())),
                                                 ),
                                             TableCell::new()
                                                 .w(px(104.))
                                                 .min_w(px(104.))
-                                                .py(px(7.))
+                                                .px(px(0.))
+                                                .py(px(0.))
                                                 .child(
                                                     div()
                                                         .id(("profile-row", row_ix * 4 + 2))
                                                         .w_full()
                                                         .h_full()
+                                                        .px(px(8.))
+                                                        .py(px(7.))
+                                                        .when(!scan_disabled, |cell| {
+                                                            cell.cursor_pointer()
+                                                        })
                                                         .on_click(switch(row.id.clone()))
+                                                        .on_hover(hover_row(hover_key.clone(), 2))
                                                         .child(mono_cell(row.context.clone())),
                                                 ),
                                             TableCell::new()
                                                 .w(px(150.))
                                                 .min_w(px(150.))
-                                                .py(px(7.))
+                                                .px(px(0.))
+                                                .py(px(0.))
                                                 .child(
                                                     div()
                                                         .id(("profile-row", row_ix * 4 + 3))
                                                         .w_full()
                                                         .h_full()
+                                                        .px(px(8.))
+                                                        .py(px(7.))
+                                                        .when(!scan_disabled, |cell| {
+                                                            cell.cursor_pointer()
+                                                        })
                                                         .on_click(switch(row.id.clone()))
+                                                        .on_hover(hover_row(hover_key.clone(), 3))
                                                         .child(mono_cell(row.gpu.clone())),
                                                 ),
                                             TableCell::new()
                                                 .w(px(76.))
                                                 .min_w(px(76.))
-                                                .py(px(7.))
-                                                .child(actions),
+                                                .px(px(0.))
+                                                .py(px(0.))
+                                                .child(profiles_actions_cell(
+                                                    row,
+                                                    row_ix,
+                                                    scan_disabled,
+                                                    cx,
+                                                )),
                                         ])
                                 },
                             ))),
@@ -2523,32 +2524,27 @@ pub struct ModelRow {
     pub status: String,
 }
 
-/// Delegate for the Models catalog table. Sorting and the visible column set
-/// live here; row actions are forwarded to the app through a weak handle.
-pub struct ModelsTableDelegate {
-    app: WeakEntity<LlamaManagerApp>,
-    base: Vec<ModelRow>,
-    rows: Vec<ModelRow>,
+pub struct TableDelegate<Row> {
+    app: Option<WeakEntity<LlamaManagerApp>>,
+    base: Vec<Row>,
+    rows: Vec<Row>,
     sort_col: usize,
     sort: ColumnSort,
+    compare: fn(usize, &Row, &Row) -> Ordering,
 }
 
-impl ModelsTableDelegate {
-    pub fn new(app: WeakEntity<LlamaManagerApp>) -> Self {
-        Self {
-            app,
-            base: Vec::new(),
-            rows: Vec::new(),
-            sort_col: 0,
-            sort: ColumnSort::Default,
-        }
-    }
+pub type ModelsTableDelegate = TableDelegate<ModelRow>;
+pub type ProfilesTableDelegate = TableDelegate<ProfileRow>;
 
-    pub fn rows(&self) -> &[ModelRow] {
+impl<Row> TableDelegate<Row>
+where
+    Row: Clone,
+{
+    pub fn rows(&self) -> &[Row] {
         &self.rows
     }
 
-    pub fn set_rows(&mut self, rows: Vec<ModelRow>) {
+    pub fn set_rows(&mut self, rows: Vec<Row>) {
         self.base = rows;
         self.rows = self.base.clone();
         self.apply_sort();
@@ -2557,15 +2553,15 @@ impl ModelsTableDelegate {
     fn apply_sort(&mut self) {
         let mut rows = self.base.clone();
         let col = self.sort_col;
+        let compare = self.compare;
         match self.sort {
-            ColumnSort::Ascending => rows.sort_by(|a, b| compare_rows(col, a, b)),
-            ColumnSort::Descending => rows.sort_by(|a, b| compare_rows(col, b, a)),
+            ColumnSort::Ascending => rows.sort_by(|a, b| compare(col, a, b)),
+            ColumnSort::Descending => rows.sort_by(|a, b| compare(col, b, a)),
             ColumnSort::Default => {}
         }
         self.rows = rows;
     }
 
-    /// Cycle this column through ascending, descending, un-sorted.
     pub fn toggle_sort(&mut self, col: usize) {
         if self.sort_col == col {
             self.sort = match self.sort {
@@ -2578,6 +2574,32 @@ impl ModelsTableDelegate {
             self.sort = ColumnSort::Ascending;
         }
         self.apply_sort();
+    }
+}
+
+impl TableDelegate<ModelRow> {
+    pub fn new(app: WeakEntity<LlamaManagerApp>) -> Self {
+        Self {
+            app: Some(app),
+            base: Vec::new(),
+            rows: Vec::new(),
+            sort_col: 0,
+            sort: ColumnSort::Default,
+            compare: compare_rows,
+        }
+    }
+}
+
+impl TableDelegate<ProfileRow> {
+    pub fn new() -> Self {
+        Self {
+            app: None,
+            base: Vec::new(),
+            rows: Vec::new(),
+            sort_col: 0,
+            sort: ColumnSort::Default,
+            compare: compare_profile_rows,
+        }
     }
 }
 
@@ -2633,6 +2655,69 @@ fn models_actions_cell(
         )
 }
 
+fn profiles_actions_cell(
+    row: &ProfileRow,
+    row_ix: usize,
+    disabled: bool,
+    cx: &Context<LlamaManagerApp>,
+) -> impl IntoElement {
+    let rename_id = row.id.clone();
+    let delete_id = row.id.clone();
+    let delete_name = row.name.clone();
+    let hover_key = format!("profile:{}", row.id);
+    h_flex()
+        .id(("profile-actions", row_ix))
+        .size_full()
+        .px(px(8.))
+        .py(px(2.))
+        .items_center()
+        .justify_end()
+        .gap(px(2.))
+        .on_hover(cx.listener({
+            let key = hover_key.clone();
+            move |this, hovered, _, cx| {
+                if *hovered {
+                    this.hovered_model_cells.insert((key.clone(), 4));
+                } else {
+                    this.hovered_model_cells.remove(&(key.clone(), 4));
+                }
+                cx.notify();
+            }
+        }))
+        .when(!row.is_default, |flex| {
+            flex.child(
+                Button::new(("profile-rename", row_ix))
+                    .xsmall()
+                    .ghost()
+                    .cursor_pointer()
+                    .disabled(disabled)
+                    .icon(LucideIcon::Pencil)
+                    .tooltip("Rename profile")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.models_loading {
+                            return;
+                        }
+                        this.open_rename_profile_dialog(&rename_id, window, cx);
+                    })),
+            )
+            .child(
+                Button::new(("profile-delete", row_ix))
+                    .xsmall()
+                    .ghost()
+                    .cursor_pointer()
+                    .disabled(disabled)
+                    .icon(LucideIcon::Trash)
+                    .tooltip("Delete profile")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.models_loading {
+                            return;
+                        }
+                        this.confirm_delete_model_profile(&delete_id, &delete_name, window, cx);
+                    })),
+            )
+        })
+}
+
 #[derive(Clone, PartialEq)]
 pub struct ProfileRow {
     pub id: String,
@@ -2642,63 +2727,6 @@ pub struct ProfileRow {
     pub gpu: String,
     pub is_default: bool,
     pub is_active: bool,
-}
-
-/// Delegate for the Profiles table, mirroring `ModelsTableDelegate` so both
-/// cards share the same header, sorting and row treatment.
-#[derive(Default)]
-pub struct ProfilesTableDelegate {
-    base: Vec<ProfileRow>,
-    rows: Vec<ProfileRow>,
-    sort_col: usize,
-    sort: ColumnSort,
-}
-
-impl ProfilesTableDelegate {
-    pub fn new() -> Self {
-        Self {
-            base: Vec::new(),
-            rows: Vec::new(),
-            sort_col: 0,
-            sort: ColumnSort::Default,
-        }
-    }
-
-    pub fn rows(&self) -> &[ProfileRow] {
-        &self.rows
-    }
-
-    pub fn set_rows(&mut self, rows: Vec<ProfileRow>) {
-        self.base = rows;
-        self.rows = self.base.clone();
-        self.apply_sort();
-    }
-
-    fn apply_sort(&mut self) {
-        let mut rows = self.base.clone();
-        let col = self.sort_col;
-        match self.sort {
-            ColumnSort::Ascending => rows.sort_by(|a, b| compare_profile_rows(col, a, b)),
-            ColumnSort::Descending => rows.sort_by(|a, b| compare_profile_rows(col, b, a)),
-            ColumnSort::Default => {}
-        }
-        self.rows = rows;
-    }
-
-    /// Cycle this column through ascending, descending, un-sorted.
-    pub fn toggle_sort(&mut self, col: usize) {
-        if self.sort_col == col {
-            self.sort = match self.sort {
-                ColumnSort::Ascending => ColumnSort::Descending,
-                ColumnSort::Descending => ColumnSort::Default,
-                ColumnSort::Default => ColumnSort::Ascending,
-            };
-        } else {
-            self.sort_col = col;
-            self.sort = ColumnSort::Ascending;
-        }
-        self.apply_sort();
-    }
 }
 
 fn compare_profile_rows(col: usize, a: &ProfileRow, b: &ProfileRow) -> Ordering {
@@ -2772,7 +2800,7 @@ impl LlamaManagerApp {
             .collect();
 
         self.hovered_model_cells
-            .retain(|(p, _)| rows.iter().any(|r| &r.path == p));
+            .retain(|(p, _)| p.starts_with("profile:") || rows.iter().any(|r| &r.path == p));
         if let Some(delegate) = &mut self.models_table
             && delegate.rows() != rows.as_slice()
         {
@@ -2782,6 +2810,16 @@ impl LlamaManagerApp {
     }
 
     pub fn sync_profiles_table(&mut self, cx: &mut Context<Self>) {
+        let profile_ids: Vec<String> = self
+            .model_profiles
+            .as_ref()
+            .map(|set| set.profiles.iter().map(|p| p.id.clone()).collect())
+            .unwrap_or_default();
+        self.hovered_model_cells
+            .retain(|(key, _)| match key.strip_prefix("profile:") {
+                Some(id) => profile_ids.iter().any(|p| p == id),
+                None => true,
+            });
         let query = self.profiles_search.read(cx).value().trim().to_lowercase();
         let rows: Vec<ProfileRow> = match (&self.selected_model(), &self.model_profiles) {
             (Some(_), Some(set)) => set

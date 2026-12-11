@@ -6,7 +6,8 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, ParentElement as _, SharedString, Window, px,
+    App, AppContext as _, Context, Entity, ParentElement as _, SharedString, Styled as _, Window,
+    div, px,
 };
 
 use crate::LlamaManagerApp;
@@ -16,10 +17,9 @@ use crate::backend::{
     settings,
 };
 use gpui_kit::component::{
-    WindowExt as _,
-    button::{Button, ButtonVariant},
-    dialog::{DialogAction, DialogFooter},
-    input::Input,
+    Sizable as _, WindowExt as _,
+    button::{Button, ButtonVariant, ButtonVariants as _},
+    dialog::{DialogAction, DialogClose, DialogFooter},
 };
 
 use crate::models::{
@@ -1235,7 +1235,8 @@ impl LlamaManagerApp {
         self.model_config_generation = self.model_config_generation.wrapping_add(1);
         let generation = self.model_config_generation;
         self.loaded_config_snapshot = None;
-        self.model_profiles = None;
+        let sync_set = server_mgr::load_model_profiles(&self.app_data_dir, Path::new(&model_path));
+        self.model_profiles = Some(sync_set);
         let app_data_dir = self.app_data_dir.clone();
         let cores = self.hw_info.cores;
         let bg_path = model_path.clone();
@@ -1456,12 +1457,24 @@ impl LlamaManagerApp {
             let weak = weak.clone();
             let dialog_path = dialog_path.clone();
             alert
-                .confirm()
                 .margin_top(margin_top)
                 .title("Delete model")
                 .description(description.clone())
-                .ok_text("Delete")
-                .ok_variant(ButtonVariant::Danger)
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new()
+                                .trigger(|button| button.cursor_pointer().label("Cancel")),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("model-delete-confirm")
+                                    .label("Delete")
+                                    .cursor_pointer()
+                                    .with_variant(ButtonVariant::Danger),
+                            ),
+                        ),
+                )
                 .on_ok(move |_, window, cx| {
                     if let Some(entity) = weak.upgrade() {
                         entity.update(cx, |this, cx| {
@@ -1668,12 +1681,24 @@ impl LlamaManagerApp {
             let weak = weak.clone();
             let dialog_id = dialog_id.clone();
             alert
-                .confirm()
                 .margin_top(margin_top)
                 .title("Delete profile")
                 .description(description.clone())
-                .ok_text("Delete")
-                .ok_variant(ButtonVariant::Danger)
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new()
+                                .trigger(|button| button.cursor_pointer().label("Cancel")),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("profile-delete-confirm")
+                                    .label("Delete")
+                                    .cursor_pointer()
+                                    .with_variant(ButtonVariant::Danger),
+                            ),
+                        ),
+                )
                 .on_ok(move |_, window, cx| {
                     if let Some(entity) = weak.upgrade() {
                         entity.update(cx, |this, cx| {
@@ -1700,16 +1725,39 @@ impl LlamaManagerApp {
             .update(cx, |input, cx| input.set_value("", window, cx));
         let weak = cx.weak_entity();
         let input = self.profile_name_input.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let weak = weak.clone();
             let input = input.clone();
             dialog
+                .margin_top(px(
+                    ((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.)
+                ))
+                .close_button(false)
                 .title("Save as new profile")
-                .child(Input::new(&input).id("profile-name"))
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .h_0()
+                        .child(DialogClose::new().trigger(|button| {
+                            button
+                                .cursor_pointer()
+                                .small()
+                                .ghost()
+                                .icon(gpui_kit::assets::IconName::Close)
+                                .absolute()
+                                .top(px(-52.))
+                                .right(px(-10.))
+                        })),
+                )
+                .child(crate::ui::clean_input(&input, window, cx))
                 .footer(
                     DialogFooter::new().child(
-                        DialogAction::new()
-                            .child(Button::new("profile-create-ok").label("Create profile")),
+                        DialogAction::new().child(
+                            Button::new("profile-create-ok")
+                                .cursor_pointer()
+                                .label("Create profile"),
+                        ),
                     ),
                 )
                 .on_ok(move |_, window, cx| {
@@ -1742,16 +1790,42 @@ impl LlamaManagerApp {
         let weak = cx.weak_entity();
         let input = self.profile_name_input.clone();
         let target_id = id.to_string();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let weak = weak.clone();
             let input = input.clone();
             let target_id = target_id.clone();
             dialog
-                .title("Rename profile")
-                .child(Input::new(&input).id("profile-name"))
-                .footer(DialogFooter::new().child(
-                    DialogAction::new().child(Button::new("profile-rename-ok").label("Rename")),
+                .margin_top(px(
+                    ((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.)
                 ))
+                .close_button(false)
+                .title("Rename profile")
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .h_0()
+                        .child(DialogClose::new().trigger(|button| {
+                            button
+                                .cursor_pointer()
+                                .small()
+                                .ghost()
+                                .icon(gpui_kit::assets::IconName::Close)
+                                .absolute()
+                                .top(px(-52.))
+                                .right(px(-10.))
+                        })),
+                )
+                .child(crate::ui::clean_input(&input, window, cx))
+                .footer(
+                    DialogFooter::new().child(
+                        DialogAction::new().child(
+                            Button::new("profile-rename-ok")
+                                .cursor_pointer()
+                                .label("Rename"),
+                        ),
+                    ),
+                )
                 .on_ok(move |_, window, cx| {
                     let name = input.read(cx).value().to_string();
                     match weak.upgrade() {
