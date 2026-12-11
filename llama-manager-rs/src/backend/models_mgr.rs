@@ -198,6 +198,8 @@ pub fn register_external_model(
     app_data_dir: &Path,
     source_path: &Path,
 ) -> Result<ModelInfo, String> {
+    super::gguf_parser::validate_gguf_magic(source_path)
+        .map_err(|e| format!("Cannot import file: {e}"))?;
     let meta = fs::metadata(source_path).map_err(|e| format!("Cannot read file: {e}"))?;
     if meta.len() < 1024 * 1024 {
         return Err("Selected file is smaller than 1 MB or invalid GGUF".into());
@@ -388,6 +390,21 @@ mod tests {
     }
 
     #[test]
+    fn rejects_file_without_gguf_magic() {
+        let root = temp_root("reject-magic");
+        let data = root.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let file = root.join("not-a-model.gguf");
+        fs::write(&file, vec![0u8; 1024 * 1024 + 1]).unwrap();
+
+        let err = register_external_model(&data, &file).unwrap_err();
+        assert!(err.contains("GGUF"), "unexpected error: {err}");
+        assert!(load_registered_paths(&data).is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn delete_unregisters_external_model_and_keeps_file() {
         let root = temp_root("delete-external");
         let data = root.join("data");
@@ -437,7 +454,9 @@ mod tests {
     }
 
     fn write_gguf(path: &Path) {
-        fs::write(path, vec![0u8; 1024 * 1024 + 1]).unwrap();
+        let mut bytes = vec![0u8; 1024 * 1024 + 1];
+        bytes[..4].copy_from_slice(b"GGUF");
+        fs::write(path, bytes).unwrap();
     }
 
     fn temp_root(label: &str) -> PathBuf {

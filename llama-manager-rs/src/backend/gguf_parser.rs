@@ -109,9 +109,26 @@ fn discard_bytes<R: Read>(r: &mut R, mut n: u64) -> Result<(), String> {
     Ok(())
 }
 
+const MAX_STRING_LEN: u64 = 10 * 1024 * 1024;
+const MAX_ARRAY_ELEMS: u64 = 16 * 1024 * 1024;
+
+pub fn validate_gguf_magic(file_path: &Path) -> Result<(), String> {
+    let mut f = File::open(file_path).map_err(|e| format!("failed to open GGUF file: {e}"))?;
+    let mut magic = [0u8; 4];
+    f.read_exact(&mut magic)
+        .map_err(|e| format!("failed to read magic header: {e}"))?;
+    if &magic != b"GGUF" {
+        return Err(format!(
+            "not a valid GGUF file (magic header {:?})",
+            String::from_utf8_lossy(&magic)
+        ));
+    }
+    Ok(())
+}
+
 fn read_gguf_string<R: Read>(r: &mut R) -> Result<String, String> {
     let len = read_u64(r)?;
-    if len > 10 * 1024 * 1024 {
+    if len > MAX_STRING_LEN {
         return Err(format!("string length exceeds sanity threshold: {len}"));
     }
     let mut buf = vec![0u8; len as usize];
@@ -132,25 +149,27 @@ fn skip_gguf_value<R: Read>(r: &mut R, val_type: u32) -> Result<(), String> {
         9 => {
             let arr_type = read_u32(r)?;
             let arr_len = read_u64(r)?;
-            match arr_type {
-                0 | 1 | 7 => discard_bytes(r, arr_len),
-                2 | 3 => discard_bytes(r, arr_len * 2),
-                4..=6 => discard_bytes(r, arr_len * 4),
-                10..=12 => discard_bytes(r, arr_len * 8),
-                8 => {
-                    for _ in 0..arr_len {
-                        let s_len = read_u64(r)?;
-                        discard_bytes(r, s_len)?;
-                    }
-                    Ok(())
-                }
-                _ => {
-                    for _ in 0..arr_len {
-                        skip_gguf_value(r, arr_type)?;
-                    }
-                    Ok(())
-                }
+            if arr_len > MAX_ARRAY_ELEMS {
+                return Err(format!("array length exceeds sanity threshold: {arr_len}"));
             }
+            let elem_size = match arr_type {
+                0 | 1 | 7 => 1,
+                2 | 3 => 2,
+                4..=6 => 4,
+                10..=12 => 8,
+                _ => 0,
+            };
+            if elem_size > 0 {
+                return discard_bytes(r, arr_len * elem_size);
+            }
+            if arr_type == 8 {
+                for _ in 0..arr_len {
+                    let s_len = read_u64(r)?;
+                    discard_bytes(r, s_len)?;
+                }
+                return Ok(());
+            }
+            Err(format!("unknown GGUF array element type {arr_type}"))
         }
         other => Err(format!("unknown GGUF value type {other}")),
     }
@@ -224,7 +243,9 @@ fn parse_gguf_metadata(file_path: &Path) -> Result<HashMap<String, MetaValue>, S
                 meta.insert(key, MetaValue::Float(read_f64(&mut br)?));
             }
             9 => {
-                skip_gguf_value(&mut br, 9)?;
+                if skip_gguf_value(&mut br, 9).is_err() {
+                    break;
+                }
             }
             other => {
                 return Err(format!("unknown GGUF value type {other} for key {key}"));
@@ -630,5 +651,84 @@ mod tests {
         assert_eq!(parsed.block_count, 28);
         assert_eq!(parsed.context_length, 32768);
         assert_eq!(parsed.recommended_context, 32768);
+    }
+
+    #[test]
+    fn validate_magic_accepts_gguf_and_rejects_other_files() {
+        let valid = temp_gguf_path("magic-valid");
+        File::create(&valid).unwrap().write_all(b"GGUF").unwrap();
+        assert!(validate_gguf_magic(&valid).is_ok());
+
+        let invalid = temp_gguf_path("magic-invalid");
+        File::create(&invalid).unwrap().write_all(b"NOPE").unwrap();
+        let err = validate_gguf_magic(&invalid).unwrap_err();
+        assert!(err.contains("GGUF"), "unexpected error: {err}");
+
+        let _ = std::fs::remove_file(&valid);
+        let _ = std::fs::remove_file(&invalid);
+    }
+
+    #[test]
+    fn unknown_array_type_is_skipped_without_panic() {
+        let path = temp_gguf_path("unknown-array");
+        let mut f = File::create(&path).unwrap();
+        write_header(&mut f, 0, 2);
+
+        write_kv_str(&mut f, "general.architecture", "qwen2");
+        write_str(&mut f, "qwen2.array");
+        f.write_all(&9u32.to_le_bytes()).unwrap();
+        f.write_all(&99u32.to_le_bytes()).unwrap();
+        f.write_all(&u64::MAX.to_le_bytes()).unwrap();
+        drop(f);
+
+        let parsed = extract_model_parameters(&path);
+        let _ = std::fs::remove_file(&path);
+
+        let parsed = parsed.expect("malformed array must not fail the whole parse");
+        assert_eq!(parsed.architecture, "qwen2");
+    }
+
+    #[test]
+    fn oversized_string_length_errors_without_allocating() {
+        let path = temp_gguf_path("oversized-string");
+        let mut f = File::create(&path).unwrap();
+        write_header(&mut f, 0, 1);
+
+        f.write_all(&u64::MAX.to_le_bytes()).unwrap();
+        drop(f);
+
+        let err = extract_model_parameters(&path).unwrap_err();
+        let _ = std::fs::remove_file(&path);
+
+        assert!(err.contains("sanity"), "unexpected error: {err}");
+    }
+
+    fn temp_gguf_path(label: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!(
+            "llama_mgr_gguf_{label}_{}_{nanos}.gguf",
+            std::process::id()
+        ))
+    }
+
+    fn write_header(f: &mut File, tensors: u64, kv_count: u64) {
+        f.write_all(b"GGUF").unwrap();
+        f.write_all(&3u32.to_le_bytes()).unwrap();
+        f.write_all(&tensors.to_le_bytes()).unwrap();
+        f.write_all(&kv_count.to_le_bytes()).unwrap();
+    }
+
+    fn write_str(f: &mut File, s: &str) {
+        f.write_all(&(s.len() as u64).to_le_bytes()).unwrap();
+        f.write_all(s.as_bytes()).unwrap();
+    }
+
+    fn write_kv_str(f: &mut File, key: &str, value: &str) {
+        write_str(f, key);
+        f.write_all(&8u32.to_le_bytes()).unwrap();
+        write_str(f, value);
     }
 }
