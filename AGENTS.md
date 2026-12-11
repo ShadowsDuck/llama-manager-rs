@@ -21,7 +21,7 @@ cargo build --offline            # add --release only when needed
 
 - `check`/`test` produce no executable. Build before runtime/UI verification. Debug exe: `target/debug/llama-manager-rs.exe`.
 - If a crate is missing from the local cache, stop and ask. Never drop `--offline` on your own.
-- Baseline must be clean (`check`/`test`/`clippy`/`fmt --check` all pass) before other work. Record any pre-existing failures and stop. Toolchain is pinned by `rust-toolchain.toml` in `llama-manager-rs/`; `cargo fmt` defaults (edition 2024) are canonical - no `rustfmt.toml`.
+- Record baseline Clippy warnings. Don't add new ones or fix unrelated ones. Use `-D warnings` only when the baseline is clean.
 
 ### Build and restart (builds only, not check/test/clippy/fmt)
 
@@ -98,19 +98,23 @@ When you need a decision, approval, or clarification (missing crate, unverifiabl
 
 Report in Thai, short and plain, content only. Keep technical terms in English.
 
+- **Questions or explanations:** answer directly in 1–3 short sentences. Don't use the report format.
+- **Work done:** use the list below. Each item is its own bullet, each label appears once, and items never run together in one paragraph.
+
 ```
-ผล: <one short sentence — done / blocked / needs your action>
-แก้: <group by folder, max 3 items>
-Commit: <hash message | No commit — reason>
-เช็ก: <pass, or only what failed/changed vs baseline>
-ต้องทำ: <GUI steps for the user>
-ความเสี่ยง: <only real ones>
+- **ผล:** <one short sentence — done / blocked / needs your action>
+- **แก้:** <only files you changed, grouped by folder, max 3>
+- **Commit:** <hash message | No commit — reason> (one line per commit)
+- **เช็ก:** <pass, or only what failed/changed vs baseline>
+- **ต้องทำ:** <GUI steps for the user>
+- **ความเสี่ยง:** <only real ones>
 ```
 
-- Skip lines with nothing to say. Max ~10 lines, one short sentence (~15 words) per line. No `/` chains, nested parentheses, or semicolon lists.
+- Skip items with nothing to say. Max ~10 lines, one short sentence (~15 words) each.
+- No reasons or justifications unless asked. No `/` chains, nested parentheses, or semicolon lists.
 - เช็ก: leave out unchanged baseline details (old warning counts, passing test numbers) and tool trivia. If nothing changed, say "same as baseline".
 - Don't narrate the process, repeat the task, or recount earlier turns. Put detail in the ticket or commit body; share it only if asked.
-- User-observed results are "reported by user". Read-only tasks: findings under ผล, then "No commit".
+- User-observed results are "reported by user". Read-only tasks: findings as short bullets, then "No commit"; no แก้.
 
 ## Agent skills
 
