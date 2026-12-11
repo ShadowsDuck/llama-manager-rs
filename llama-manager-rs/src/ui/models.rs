@@ -954,13 +954,12 @@ impl LlamaManagerApp {
             .unwrap_or_default();
 
         let plan = self.launcher_plan(cx);
-        let gpu = plan
-            .gpu
-            .or(if self.gpu_devices.len() == 1 {
-                Some(0)
-            } else {
-                None
-            })
+        let gpu_index = plan.gpu.or(if self.gpu_devices.len() == 1 {
+            Some(0)
+        } else {
+            None
+        });
+        let gpu = gpu_index
             .and_then(|index| self.gpu_devices.get(index))
             .cloned();
         let live = self.hw_live.lock().map(|v| v.clone()).unwrap_or_default();
@@ -1003,6 +1002,17 @@ impl LlamaManagerApp {
         if let Some(gpu) = &gpu {
             let capacity = gpu.total_bytes.max(1);
             let used = plan.estimate.total.unwrap_or(0);
+            let actual_used = capacity.saturating_sub(plan.free.unwrap_or(capacity));
+            let reserved: u64 = self
+                .instances
+                .iter()
+                .filter(|server| match server.gpu {
+                    Some(index) => Some(index) == gpu_index,
+                    None => gpu_index == Some(0),
+                })
+                .filter_map(|server| server.memory_total())
+                .sum();
+            let other = actual_used.saturating_sub(reserved);
             estimate = estimate
                 .child(
                     h_flex()
@@ -1038,9 +1048,8 @@ impl LlamaManagerApp {
                 )
                 .child(meter_segments(
                     &[
-                        (plan.estimate.weights.unwrap_or(0), text_muted()),
-                        (plan.estimate.kv.unwrap_or(0), accent()),
-                        (plan.estimate.buffers.unwrap_or(0), step()),
+                        (plan.estimate.total.unwrap_or(0), accent()),
+                        (other, step()),
                     ],
                     capacity,
                     plan.fits == Some(false),
@@ -1052,10 +1061,11 @@ impl LlamaManagerApp {
                             .font_family("Consolas")
                             .text_color(muted)
                             .child(format!(
-                                "Weights {} · KV {} · Buffers {}",
+                                "Weights {} · KV {} · Buffers {} · Other {}",
                                 bytes_or_dash(plan.estimate.weights),
                                 bytes_or_dash(plan.estimate.kv),
-                                bytes_or_dash(plan.estimate.buffers)
+                                bytes_or_dash(plan.estimate.buffers),
+                                format_bytes(other)
                             )),
                     )
                 });
