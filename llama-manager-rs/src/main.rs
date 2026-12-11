@@ -86,6 +86,8 @@ pub struct LlamaManagerApp {
     /// Last loaded/saved config for the selected model. Dirty = collected
     /// config differs from this snapshot.
     pub loaded_config_snapshot: Option<backend::server_mgr::ServerConfig>,
+    pub model_profiles: Option<backend::server_mgr::ModelProfiles>,
+    pub profile_name_input: Entity<InputState>,
     /// One-shot confirmation for LAN-bound starts (H-13): first Start with
     /// a 0.0.0.0-style host warns, second Start proceeds.
     pub lan_start_pending: bool,
@@ -290,6 +292,9 @@ impl LlamaManagerApp {
             selected_model_path: None,
             hovered_model_cells: std::collections::HashSet::new(),
             loaded_config_snapshot: None,
+            model_profiles: None,
+            profile_name_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Profile name")),
             lan_start_pending: false,
 
             local_models,

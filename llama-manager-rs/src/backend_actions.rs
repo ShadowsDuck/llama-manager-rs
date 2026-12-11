@@ -5,7 +5,9 @@ use std::time::Duration;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
-use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window, px};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, ParentElement as _, SharedString, Window, px,
+};
 
 use crate::LlamaManagerApp;
 use crate::backend::{
@@ -13,7 +15,12 @@ use crate::backend::{
     server_mgr::{self, ServerConfig},
     settings,
 };
-use gpui_kit::component::{WindowExt as _, button::ButtonVariant};
+use gpui_kit::component::{
+    WindowExt as _,
+    button::{Button, ButtonVariant},
+    dialog::{DialogAction, DialogFooter},
+    input::Input,
+};
 
 use crate::models::{
     BackendOption, ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind,
@@ -485,6 +492,7 @@ impl LlamaManagerApp {
         }
         self.lan_start_pending = false;
         let _ = server_mgr::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg);
+        self.sync_active_profile_snapshot(&cfg);
 
         // Per-model config is authoritative: no launch preset or launcher
         // GPU selection overrides its context, KV cache, device, or main GPU.
@@ -1227,20 +1235,23 @@ impl LlamaManagerApp {
         self.model_config_generation = self.model_config_generation.wrapping_add(1);
         let generation = self.model_config_generation;
         self.loaded_config_snapshot = None;
+        self.model_profiles = None;
         let app_data_dir = self.app_data_dir.clone();
         let cores = self.hw_info.cores;
         let bg_path = model_path.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (cfg, size, params) = cx
+            let (set, cfg, size, params) = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut cfg = server_mgr::load_model_config(&app_data_dir, Path::new(&bg_path));
+                    let set = server_mgr::load_model_profiles(&app_data_dir, Path::new(&bg_path));
+                    let mut cfg = set.active_config();
+                    cfg.model_path = bg_path.clone();
                     if cfg.threads <= 0 {
                         cfg.threads = cores.max(1) as i32;
                     }
                     let size = std::fs::metadata(&bg_path).ok().map(|m| m.len());
                     let params = gguf_parser::extract_model_parameters(Path::new(&bg_path)).ok();
-                    (cfg, size, params)
+                    (set, cfg, size, params)
                 })
                 .await;
             let _ = this.update_in(cx, |app, window, cx| {
@@ -1249,11 +1260,15 @@ impl LlamaManagerApp {
                 }
                 app.launcher_model_size = size;
                 app.launcher_model_params = params;
+                let profile_name = set.active_profile().name.clone();
+                app.model_profiles = Some(set);
+                app.loaded_config_snapshot = Some(cfg.clone());
                 app.apply_server_config_to_ui(&cfg, window, cx);
                 app.selected_model_path = Some(model_path.clone());
                 app.loaded_config_snapshot = Some(app.collect_server_config(cx));
                 app.push_log(format!(
-                    "[config] Loaded profile for {}",
+                    "[config] Loaded profile {} for {}",
+                    profile_name,
                     Path::new(&model_path)
                         .file_name()
                         .and_then(|n| n.to_str())
@@ -1382,6 +1397,7 @@ impl LlamaManagerApp {
                 if was_selected {
                     self.selected_model_path = None;
                     self.loaded_config_snapshot = None;
+                    self.model_profiles = None;
                     self.model_config_generation = self.model_config_generation.wrapping_add(1);
                 }
                 self.local_models.retain(|m| m.path != path);
@@ -1457,6 +1473,297 @@ impl LlamaManagerApp {
         });
     }
 
+    fn sync_active_profile_snapshot(&mut self, cfg: &ServerConfig) {
+        if let Some(set) = &mut self.model_profiles {
+            set.set_active_config(cfg);
+        }
+    }
+
+    fn persist_model_profiles(&self, set: &server_mgr::ModelProfiles) -> Result<(), String> {
+        let path = self
+            .selected_model_path
+            .clone()
+            .ok_or_else(|| "No model selected.".to_string())?;
+        server_mgr::save_model_profiles(&self.app_data_dir, Path::new(&path), set)
+    }
+
+    fn active_profile_config_for_form(&self, set: &server_mgr::ModelProfiles) -> ServerConfig {
+        let mut cfg = set.active_config();
+        if let Some(path) = &self.selected_model_path {
+            cfg.model_path = path.clone();
+        }
+        cfg
+    }
+
+    pub fn switch_model_profile(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(current) = self.model_profiles.clone() else {
+            return;
+        };
+        if current.active_id == id {
+            return;
+        }
+        if self.is_config_dirty(cx) {
+            self.push_toast(
+                ToastKind::Warning,
+                "Unsaved Changes",
+                "Save or Reset the current model settings before switching profiles.",
+                window,
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        let mut set = current;
+        if let Err(e) = server_mgr::set_active_profile(&mut set, id) {
+            self.push_toast(ToastKind::Error, "Switch Profile Failed", e, window, cx);
+            return;
+        }
+        if let Err(e) = self.persist_model_profiles(&set) {
+            self.push_toast(ToastKind::Error, "Switch Profile Failed", e, window, cx);
+            return;
+        }
+        let profile_name = set.active_profile().name.clone();
+        let cfg = self.active_profile_config_for_form(&set);
+        self.model_profiles = Some(set);
+        self.apply_server_config_to_ui(&cfg, window, cx);
+        self.loaded_config_snapshot = Some(cfg.clone());
+        self.loaded_config_snapshot = Some(self.collect_server_config(cx));
+        if let Some(file) = self.selected_model().map(|m| m.filename.to_string()) {
+            self.push_log(format!("[config] Loaded profile {profile_name} for {file}"));
+        }
+        cx.notify();
+    }
+
+    pub fn create_model_profile(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(current) = self.model_profiles.clone() else {
+            self.push_toast(
+                ToastKind::Warning,
+                "No Profile Loaded",
+                "Select a model before creating a profile.",
+                window,
+                cx,
+            );
+            return false;
+        };
+        let cfg = self.collect_server_config(cx);
+        let mut set = current;
+        let created = match server_mgr::create_profile(&mut set, name, cfg.clone()) {
+            Ok(profile) => profile,
+            Err(e) => {
+                self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
+                return false;
+            }
+        };
+        if let Err(e) = self.persist_model_profiles(&set) {
+            self.push_toast(ToastKind::Error, "Profile Save Failed", e, window, cx);
+            return false;
+        }
+        self.model_profiles = Some(set);
+        self.loaded_config_snapshot = Some(cfg);
+        self.push_log(format!("[config] Created profile {}", created.name));
+        self.push_toast(
+            ToastKind::Success,
+            "Profile Created",
+            format!("Profile {} is now active.", created.name),
+            window,
+            cx,
+        );
+        cx.notify();
+        true
+    }
+
+    pub fn rename_model_profile(
+        &mut self,
+        id: &str,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(current) = self.model_profiles.clone() else {
+            return false;
+        };
+        let mut set = current;
+        if let Err(e) = server_mgr::rename_profile(&mut set, id, name) {
+            self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
+            return false;
+        }
+        if let Err(e) = self.persist_model_profiles(&set) {
+            self.push_toast(ToastKind::Error, "Profile Save Failed", e, window, cx);
+            return false;
+        }
+        self.model_profiles = Some(set);
+        cx.notify();
+        true
+    }
+
+    pub fn delete_model_profile(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(current) = self.model_profiles.clone() else {
+            return;
+        };
+        let was_active = current.active_id == id;
+        if was_active && self.is_config_dirty(cx) {
+            self.push_toast(
+                ToastKind::Warning,
+                "Unsaved Changes",
+                "Save or Reset the current model settings before deleting the active profile.",
+                window,
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        let mut set = current;
+        if let Err(e) = server_mgr::delete_profile(&mut set, id) {
+            self.push_toast(ToastKind::Error, "Delete Profile Failed", e, window, cx);
+            return;
+        }
+        if let Err(e) = self.persist_model_profiles(&set) {
+            self.push_toast(ToastKind::Error, "Delete Profile Failed", e, window, cx);
+            return;
+        }
+        self.model_profiles = Some(set);
+        if was_active {
+            let set = self.model_profiles.as_ref().unwrap();
+            let cfg = self.active_profile_config_for_form(set);
+            self.apply_server_config_to_ui(&cfg, window, cx);
+            self.loaded_config_snapshot = Some(cfg.clone());
+            self.loaded_config_snapshot = Some(self.collect_server_config(cx));
+        }
+        self.push_log("[config] Deleted profile");
+        cx.notify();
+    }
+
+    pub fn confirm_delete_model_profile(
+        &mut self,
+        id: &str,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_active = self
+            .model_profiles
+            .as_ref()
+            .is_some_and(|set| set.active_id == id);
+        if is_active && self.is_config_dirty(cx) {
+            self.push_toast(
+                ToastKind::Warning,
+                "Unsaved Changes",
+                "Save or Reset the current model settings before deleting the active profile.",
+                window,
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        let weak = cx.weak_entity();
+        let dialog_id = id.to_string();
+        let description = format!("Delete profile {name}? This cannot be undone.");
+        let margin_top = px(((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.));
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let weak = weak.clone();
+            let dialog_id = dialog_id.clone();
+            alert
+                .confirm()
+                .margin_top(margin_top)
+                .title("Delete profile")
+                .description(description.clone())
+                .ok_text("Delete")
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    if let Some(entity) = weak.upgrade() {
+                        entity.update(cx, |this, cx| {
+                            this.delete_model_profile(&dialog_id, window, cx);
+                        });
+                    }
+                    true
+                })
+        });
+    }
+
+    pub fn open_create_profile_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.model_profiles.is_none() {
+            self.push_toast(
+                ToastKind::Warning,
+                "No Profile Loaded",
+                "Select a model before creating a profile.",
+                window,
+                cx,
+            );
+            return;
+        }
+        self.profile_name_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        let weak = cx.weak_entity();
+        let input = self.profile_name_input.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let weak = weak.clone();
+            let input = input.clone();
+            dialog
+                .title("Save as new profile")
+                .child(Input::new(&input).id("profile-name"))
+                .footer(
+                    DialogFooter::new().child(
+                        DialogAction::new()
+                            .child(Button::new("profile-create-ok").label("Create profile")),
+                    ),
+                )
+                .on_ok(move |_, window, cx| {
+                    let name = input.read(cx).value().to_string();
+                    match weak.upgrade() {
+                        Some(entity) => entity
+                            .update(cx, |this, cx| this.create_model_profile(&name, window, cx)),
+                        None => false,
+                    }
+                })
+        });
+    }
+
+    pub fn open_rename_profile_dialog(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(current_name) = self
+            .model_profiles
+            .as_ref()
+            .and_then(|set| set.profiles.iter().find(|p| p.id == id))
+            .map(|p| p.name.clone())
+        else {
+            return;
+        };
+        self.profile_name_input
+            .update(cx, |input, cx| input.set_value(current_name, window, cx));
+        let weak = cx.weak_entity();
+        let input = self.profile_name_input.clone();
+        let target_id = id.to_string();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let weak = weak.clone();
+            let input = input.clone();
+            let target_id = target_id.clone();
+            dialog
+                .title("Rename profile")
+                .child(Input::new(&input).id("profile-name"))
+                .footer(DialogFooter::new().child(
+                    DialogAction::new().child(Button::new("profile-rename-ok").label("Rename")),
+                ))
+                .on_ok(move |_, window, cx| {
+                    let name = input.read(cx).value().to_string();
+                    match weak.upgrade() {
+                        Some(entity) => entity.update(cx, |this, cx| {
+                            this.rename_model_profile(&target_id, &name, window, cx)
+                        }),
+                        None => false,
+                    }
+                })
+        });
+    }
+
     pub fn save_current_model_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cfg = self.collect_server_config(cx);
         if cfg.model_path.is_empty() {
@@ -1466,6 +1773,7 @@ impl LlamaManagerApp {
         }
         match server_mgr::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg) {
             Ok(()) => {
+                self.sync_active_profile_snapshot(&cfg);
                 self.loaded_config_snapshot = Some(cfg.clone());
                 let name = Path::new(&cfg.model_path)
                     .file_name()

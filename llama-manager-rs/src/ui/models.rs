@@ -567,8 +567,6 @@ impl LlamaManagerApp {
             })
     }
 
-    /// Profiles card. Named profiles are not persisted yet, so the table shows
-    /// the one profile that exists today: the saved default for this model.
     fn render_profiles_card(
         &mut self,
         window: &mut Window,
@@ -602,58 +600,188 @@ impl LlamaManagerApp {
                     .child(
                         Table::new()
                             .text_xs()
-                            .child(TableHeader::new().child(TableRow::new().children([
-                                self.table_sort_head("Name", 0, None, SortTarget::Profiles, cx),
-                                self.table_sort_head(
-                                    "Port",
-                                    1,
-                                    Some(px(104.)),
-                                    SortTarget::Profiles,
-                                    cx,
+                            .child(
+                                TableHeader::new().child(
+                                    TableRow::new().children([
+                                        self.table_sort_head(
+                                            "Name",
+                                            0,
+                                            None,
+                                            SortTarget::Profiles,
+                                            cx,
+                                        ),
+                                        self.table_sort_head(
+                                            "Port",
+                                            1,
+                                            Some(px(104.)),
+                                            SortTarget::Profiles,
+                                            cx,
+                                        ),
+                                        self.table_sort_head(
+                                            "Context",
+                                            2,
+                                            Some(px(104.)),
+                                            SortTarget::Profiles,
+                                            cx,
+                                        ),
+                                        self.table_sort_head(
+                                            "GPU",
+                                            3,
+                                            Some(px(150.)),
+                                            SortTarget::Profiles,
+                                            cx,
+                                        ),
+                                        TableHead::new()
+                                            .w(px(76.))
+                                            .min_w(px(76.))
+                                            .py(px(8.))
+                                            .child(""),
+                                    ]),
                                 ),
-                                self.table_sort_head(
-                                    "Context",
-                                    2,
-                                    Some(px(104.)),
-                                    SortTarget::Profiles,
-                                    cx,
-                                ),
-                                self.table_sort_head(
-                                    "GPU",
-                                    3,
-                                    Some(px(150.)),
-                                    SortTarget::Profiles,
-                                    cx,
-                                ),
-                            ])))
-                            .child(TableBody::new().children(rows.iter().map(|row| {
-                                TableRow::new().bg(step()).rounded(px(8.)).children([
-                                    TableCell::new().py(px(7.)).child(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_xs()
-                                            .font_medium()
-                                            .text_color(text_primary())
-                                            .child(SharedString::from(row.name.clone())),
-                                    ),
-                                    TableCell::new()
-                                        .w(px(104.))
-                                        .min_w(px(104.))
-                                        .py(px(7.))
-                                        .child(mono_cell(row.port.clone())),
-                                    TableCell::new()
-                                        .w(px(104.))
-                                        .min_w(px(104.))
-                                        .py(px(7.))
-                                        .child(mono_cell(row.context.clone())),
-                                    TableCell::new()
-                                        .w(px(150.))
-                                        .min_w(px(150.))
-                                        .py(px(7.))
-                                        .child(mono_cell(row.gpu.clone())),
-                                ])
-                            }))),
+                            )
+                            .child(TableBody::new().children(rows.iter().enumerate().map(
+                                |(row_ix, row)| {
+                                    let switch = |id: String| {
+                                        cx.listener(move |this, _, window, cx| {
+                                            if this.models_loading {
+                                                return;
+                                            }
+                                            this.switch_model_profile(&id, window, cx);
+                                        })
+                                    };
+                                    let rename_id = row.id.clone();
+                                    let delete_id = row.id.clone();
+                                    let delete_name = row.name.clone();
+                                    let actions: AnyElement = if row.is_default {
+                                        div().into_any_element()
+                                    } else {
+                                        h_flex()
+                                            .id(("profile-actions", row_ix))
+                                            .justify_end()
+                                            .gap(px(2.))
+                                            .child(
+                                                crate::ui::btn_disableable(
+                                                    ("profile-rename", row_ix),
+                                                    scan_disabled,
+                                                )
+                                                .xsmall()
+                                                .ghost()
+                                                .icon(LucideIcon::Pencil)
+                                                .tooltip("Rename profile")
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        if this.models_loading {
+                                                            return;
+                                                        }
+                                                        this.open_rename_profile_dialog(
+                                                            &rename_id, window, cx,
+                                                        );
+                                                    },
+                                                )),
+                                            )
+                                            .child(
+                                                crate::ui::btn_disableable(
+                                                    ("profile-delete", row_ix),
+                                                    scan_disabled,
+                                                )
+                                                .xsmall()
+                                                .ghost()
+                                                .icon(LucideIcon::Trash)
+                                                .tooltip("Delete profile")
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        if this.models_loading {
+                                                            return;
+                                                        }
+                                                        this.confirm_delete_model_profile(
+                                                            &delete_id,
+                                                            &delete_name,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
+                                            )
+                                            .into_any_element()
+                                    };
+                                    TableRow::new()
+                                        .when(row.is_active, |r| r.bg(step()))
+                                        .rounded(px(8.))
+                                        .children([
+                                            TableCell::new().py(px(7.)).child(
+                                                h_flex()
+                                                    .id(("profile-row", row_ix))
+                                                    .w_full()
+                                                    .items_center()
+                                                    .gap(px(6.))
+                                                    .when(!scan_disabled, |cell| {
+                                                        cell.cursor_pointer()
+                                                    })
+                                                    .on_click(switch(row.id.clone()))
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_w_0()
+                                                            .truncate()
+                                                            .text_xs()
+                                                            .font_medium()
+                                                            .text_color(text_primary())
+                                                            .child(SharedString::from(
+                                                                row.name.clone(),
+                                                            )),
+                                                    )
+                                                    .when(row.is_active, |cell| {
+                                                        cell.child(
+                                                            div()
+                                                                .flex_shrink_0()
+                                                                .child(accent_badge("Active")),
+                                                        )
+                                                    }),
+                                            ),
+                                            TableCell::new()
+                                                .w(px(104.))
+                                                .min_w(px(104.))
+                                                .py(px(7.))
+                                                .child(
+                                                    div()
+                                                        .id(("profile-row", row_ix * 4 + 1))
+                                                        .w_full()
+                                                        .h_full()
+                                                        .on_click(switch(row.id.clone()))
+                                                        .child(mono_cell(row.port.clone())),
+                                                ),
+                                            TableCell::new()
+                                                .w(px(104.))
+                                                .min_w(px(104.))
+                                                .py(px(7.))
+                                                .child(
+                                                    div()
+                                                        .id(("profile-row", row_ix * 4 + 2))
+                                                        .w_full()
+                                                        .h_full()
+                                                        .on_click(switch(row.id.clone()))
+                                                        .child(mono_cell(row.context.clone())),
+                                                ),
+                                            TableCell::new()
+                                                .w(px(150.))
+                                                .min_w(px(150.))
+                                                .py(px(7.))
+                                                .child(
+                                                    div()
+                                                        .id(("profile-row", row_ix * 4 + 3))
+                                                        .w_full()
+                                                        .h_full()
+                                                        .on_click(switch(row.id.clone()))
+                                                        .child(mono_cell(row.gpu.clone())),
+                                                ),
+                                            TableCell::new()
+                                                .w(px(76.))
+                                                .min_w(px(76.))
+                                                .py(px(7.))
+                                                .child(actions),
+                                        ])
+                                },
+                            ))),
                     )
                     .into_any_element()
             }
@@ -2276,11 +2404,18 @@ impl LlamaManagerApp {
                             )
                             .child(div().flex_1())
                             .child(
-                                crate::ui::btn("panel-profile-save-foot")
-                                    .small()
-                                    .label("Save as new profile")
-                                    .disabled(true)
-                                    .tooltip("Named profiles are not available yet."),
+                                crate::ui::btn_disableable(
+                                    "panel-profile-save-foot",
+                                    scan_disabled,
+                                )
+                                .small()
+                                .label("Save as new profile")
+                                .tooltip("Save the current form values as a new profile")
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        this.open_create_profile_dialog(window, cx);
+                                    },
+                                )),
                             )
                             .child(
                                 crate::ui::btn("panel-save")
@@ -2498,14 +2633,15 @@ fn models_actions_cell(
         )
 }
 
-/// One row of the Profiles table. Named profiles are not persisted yet,
-/// so the only row today is the saved default for the selected model.
 #[derive(Clone, PartialEq)]
 pub struct ProfileRow {
+    pub id: String,
     pub name: String,
     pub port: String,
     pub context: String,
     pub gpu: String,
+    pub is_default: bool,
+    pub is_active: bool,
 }
 
 /// Delegate for the Profiles table, mirroring `ModelsTableDelegate` so both
@@ -2645,36 +2781,40 @@ impl LlamaManagerApp {
         }
     }
 
-    /// Rebuild the Profiles table row from the selected model's saved config
-    /// and the profiles search text. Only the default profile exists today,
-    /// so the table holds at most that one row. Called from the profiles
-    /// card render so edits in the settings panel stay reflected.
     pub fn sync_profiles_table(&mut self, cx: &mut Context<Self>) {
         let query = self.profiles_search.read(cx).value().trim().to_lowercase();
-        let rows: Vec<ProfileRow> = match self.selected_model() {
-            Some(_) if query.is_empty() || "default".contains(&query) => {
-                let cfg = self.collect_server_config(cx);
-                vec![ProfileRow {
-                    name: "Default".to_string(),
-                    port: if cfg.port == 0 {
-                        "auto".to_string()
-                    } else {
-                        cfg.port.to_string()
-                    },
-                    context: if cfg.context_size <= 0 {
-                        "Auto".to_string()
-                    } else {
-                        cfg.context_size.to_string()
-                    },
-                    gpu: if cfg.execution_mode == "cpu" {
-                        "CPU only".to_string()
-                    } else if cfg.gpu_layers >= 99 {
-                        "Auto".to_string()
-                    } else {
-                        format!("Manual · {}", cfg.gpu_layers.max(0))
-                    },
-                }]
-            }
+        let rows: Vec<ProfileRow> = match (&self.selected_model(), &self.model_profiles) {
+            (Some(_), Some(set)) => set
+                .profiles
+                .iter()
+                .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
+                .map(|p| {
+                    let cfg = &p.config;
+                    ProfileRow {
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                        port: if cfg.port == 0 {
+                            "auto".to_string()
+                        } else {
+                            cfg.port.to_string()
+                        },
+                        context: if cfg.context_size <= 0 {
+                            "Auto".to_string()
+                        } else {
+                            cfg.context_size.to_string()
+                        },
+                        gpu: if cfg.execution_mode == "cpu" {
+                            "CPU only".to_string()
+                        } else if cfg.gpu_layers >= 99 {
+                            "Auto".to_string()
+                        } else {
+                            format!("Manual · {}", cfg.gpu_layers.max(0))
+                        },
+                        is_default: p.is_default,
+                        is_active: p.id == set.active_id,
+                    }
+                })
+                .collect(),
             _ => Vec::new(),
         };
 
