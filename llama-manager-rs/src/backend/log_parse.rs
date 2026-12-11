@@ -227,27 +227,22 @@ fn estimate_kv_bytes(params: &DetectedModelParams, cfg: &ServerConfig, ratio: f6
         return None;
     }
 
-    let bytes_k = cache_element_bytes(&cfg.cache_type_k);
-    let bytes_v = cache_element_bytes(&cfg.cache_type_v);
-    let ctx = cfg.context_size.max(1) as u64;
-    let per_token = (kv_heads as u64).saturating_mul(
-        (key_len as u64)
-            .saturating_mul(bytes_k)
-            .saturating_add((value_len as u64).saturating_mul(bytes_v)),
-    );
-    let total = per_token.saturating_mul(layers as u64).saturating_mul(ctx);
-    Some((total as f64 * ratio) as u64)
+    let bytes_k = cache_bytes_per_element(&cfg.cache_type_k);
+    let bytes_v = cache_bytes_per_element(&cfg.cache_type_v);
+    let ctx = cfg.context_size.max(1) as f64;
+    let per_token = kv_heads as f64 * (key_len as f64 * bytes_k + value_len as f64 * bytes_v);
+    let total = per_token * layers as f64 * ctx;
+    Some((total * ratio) as u64)
 }
 
-fn cache_element_bytes(cache_type: &str) -> u64 {
+fn cache_bytes_per_element(cache_type: &str) -> f64 {
     match cache_type.trim().to_ascii_lowercase().as_str() {
-        "q8_0" => 34,
-        "q4_0" => 18,
-        "q4_1" => 20,
-        "q5_0" => 22,
-        "q5_1" => 24,
-        "bf16" => 2,
-        _ => 2,
+        "q8_0" => 34.0 / 32.0,
+        "q4_0" => 18.0 / 32.0,
+        "q4_1" => 20.0 / 32.0,
+        "q5_0" => 22.0 / 32.0,
+        "q5_1" => 24.0 / 32.0,
+        _ => 2.0,
     }
 }
 
@@ -298,5 +293,50 @@ mod tests {
     #[test]
     fn strips_ansi_sequences() {
         assert_eq!(strip_ansi("\u{1b}[31mred\u{1b}[0m"), "red");
+    }
+
+    #[test]
+    fn kv_estimate_shrinks_for_quantized_cache_types() {
+        let params = DetectedModelParams {
+            architecture: String::new(),
+            block_count: 10,
+            context_length: 0,
+            recommended_context: 0,
+            embedding_length: 128,
+            head_count: 2,
+            head_count_kv: 1,
+            key_length: 64,
+            value_length: 64,
+            has_sampling: false,
+            temperature: None,
+            top_p: None,
+            top_k: None,
+            min_p: None,
+            repeat_penalty: None,
+            rope_freq_base: 0.0,
+            rope_scale: 0.0,
+            has_thinking: false,
+            reasoning_format: String::new(),
+            enable_jinja: false,
+            has_mtp: false,
+            mtp_layers: 0,
+            draft_spec_type: String::new(),
+            mmproj_path: String::new(),
+            summary: String::new(),
+        };
+        let kv = |cache_type_k: &str, cache_type_v: &str| {
+            let cfg = ServerConfig {
+                gpu_layers: 99,
+                context_size: 4096,
+                cache_type_k: cache_type_k.to_string(),
+                cache_type_v: cache_type_v.to_string(),
+                ..ServerConfig::default()
+            };
+            estimate_memory(None, Some(&params), &cfg).kv
+        };
+        assert_eq!(kv("f16", "f16"), Some(10_485_760));
+        assert_eq!(kv("q8_0", "q8_0"), Some(5_570_560));
+        assert_eq!(kv("q4_0", "q4_0"), Some(2_949_120));
+        assert_eq!(kv("q8_0", "f16"), Some(8_028_160));
     }
 }
