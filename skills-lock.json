@@ -1,19 +1,26 @@
 {
-  "version": 2,
   "skills": {
     "gpui-kit": {
-      "source": "longbridge/gpui-kit",
       "commit": "10e7ceaf17ae2c9d93ae1e7b4f9ff7b869380c84",
-      "sourceType": "github",
+      "computedHash": "127a6c3e915eff2177e5414dddaaaaee0f42316d763bbb7cb7a7d2fd8ef3cbee",
       "skillPath": "skills/gpui-kit/SKILL.md",
-      "computedHash": "127a6c3e915eff2177e5414dddaaaaee0f42316d763bbb7cb7a7d2fd8ef3cbee"
+      "source": "longbridge/gpui-kit",
+      "sourceType": "github"
     },
     "gpui-kit-design-guides": {
-      "source": "longbridge/gpui-kit",
       "commit": "10e7ceaf17ae2c9d93ae1e7b4f9ff7b869380c84",
-      "sourceType": "github",
+      "computedHash": "2c1e75bcbaee18aea9908aed7799c5c6eb00b37127b7cec2d9f99bbffe3df3ea",
       "skillPath": "skills/gpui-kit-design-guides/SKILL.md",
-      "computedHash": "2c1e75bcbaee18aea9908aed7799c5c6eb00b37127b7cec2d9f99bbffe3df3ea"
+      "source": "longbridge/gpui-kit",
+      "sourceType": "github"
+    },
+    "setup-matt-pocock-skills": {
+      "commit": "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e",
+      "computedHash": "753a3b872e236163943fee66ca797cd74cd98539904da1db5e544c8c25a57f07",
+      "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
