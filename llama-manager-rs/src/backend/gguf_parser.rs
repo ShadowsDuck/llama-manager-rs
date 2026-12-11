@@ -110,12 +110,10 @@ fn discard_bytes<R: Read>(r: &mut R, mut n: u64) -> Result<(), String> {
 }
 
 const MAX_STRING_LEN: u64 = 10 * 1024 * 1024;
-const MAX_ARRAY_ELEMS: u64 = 16 * 1024 * 1024;
 
-pub fn validate_gguf_magic(file_path: &Path) -> Result<(), String> {
-    let mut f = File::open(file_path).map_err(|e| format!("failed to open GGUF file: {e}"))?;
+fn read_magic<R: Read>(r: &mut R) -> Result<(), String> {
     let mut magic = [0u8; 4];
-    f.read_exact(&mut magic)
+    r.read_exact(&mut magic)
         .map_err(|e| format!("failed to read magic header: {e}"))?;
     if &magic != b"GGUF" {
         return Err(format!(
@@ -124,6 +122,21 @@ pub fn validate_gguf_magic(file_path: &Path) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+pub fn validate_gguf_magic(file_path: &Path) -> Result<(), String> {
+    let mut f = File::open(file_path).map_err(|e| format!("failed to open GGUF file: {e}"))?;
+    read_magic(&mut f)
+}
+
+fn scalar_size(val_type: u32) -> Option<u64> {
+    match val_type {
+        0 | 1 | 7 => Some(1),
+        2 | 3 => Some(2),
+        4..=6 => Some(4),
+        10..=12 => Some(8),
+        _ => None,
+    }
 }
 
 fn read_gguf_string<R: Read>(r: &mut R) -> Result<String, String> {
@@ -149,18 +162,11 @@ fn skip_gguf_value<R: Read>(r: &mut R, val_type: u32) -> Result<(), String> {
         9 => {
             let arr_type = read_u32(r)?;
             let arr_len = read_u64(r)?;
-            if arr_len > MAX_ARRAY_ELEMS {
-                return Err(format!("array length exceeds sanity threshold: {arr_len}"));
-            }
-            let elem_size = match arr_type {
-                0 | 1 | 7 => 1,
-                2 | 3 => 2,
-                4..=6 => 4,
-                10..=12 => 8,
-                _ => 0,
-            };
-            if elem_size > 0 {
-                return discard_bytes(r, arr_len * elem_size);
+            if arr_type == 9 {
+                for _ in 0..arr_len {
+                    skip_gguf_value(r, 9)?;
+                }
+                return Ok(());
             }
             if arr_type == 8 {
                 for _ in 0..arr_len {
@@ -169,7 +175,13 @@ fn skip_gguf_value<R: Read>(r: &mut R, val_type: u32) -> Result<(), String> {
                 }
                 return Ok(());
             }
-            Err(format!("unknown GGUF array element type {arr_type}"))
+            let Some(elem_size) = scalar_size(arr_type) else {
+                return Err(format!("unknown GGUF array element type {arr_type}"));
+            };
+            let total = arr_len
+                .checked_mul(elem_size)
+                .ok_or_else(|| format!("array byte length overflows: {arr_len} elements"))?;
+            discard_bytes(r, total)
         }
         other => Err(format!("unknown GGUF value type {other}")),
     }
@@ -179,15 +191,7 @@ fn parse_gguf_metadata(file_path: &Path) -> Result<HashMap<String, MetaValue>, S
     let f = File::open(file_path).map_err(|e| format!("failed to open GGUF file: {e}"))?;
     let mut br = BufReader::with_capacity(2 * 1024 * 1024, f);
 
-    let mut magic = [0u8; 4];
-    br.read_exact(&mut magic)
-        .map_err(|e| format!("failed to read magic header: {e}"))?;
-    if &magic != b"GGUF" {
-        return Err(format!(
-            "not a valid GGUF file (magic header {:?})",
-            String::from_utf8_lossy(&magic)
-        ));
-    }
+    read_magic(&mut br)?;
 
     let version = read_u32(&mut br)?;
     if !(2..=3).contains(&version) {
@@ -243,9 +247,7 @@ fn parse_gguf_metadata(file_path: &Path) -> Result<HashMap<String, MetaValue>, S
                 meta.insert(key, MetaValue::Float(read_f64(&mut br)?));
             }
             9 => {
-                if skip_gguf_value(&mut br, 9).is_err() {
-                    break;
-                }
+                skip_gguf_value(&mut br, 9)?;
             }
             other => {
                 return Err(format!("unknown GGUF value type {other} for key {key}"));
@@ -613,35 +615,12 @@ mod tests {
 
     #[test]
     fn parses_synthetic_gguf_v3_header() {
-        let mut dir = std::env::temp_dir();
-        dir.push("llama_mgr_gguf_test.gguf");
+        let dir = temp_gguf_path("synthetic-header");
         let mut f = File::create(&dir).unwrap();
-
-        f.write_all(b"GGUF").unwrap();
-        f.write_all(&3u32.to_le_bytes()).unwrap();
-        f.write_all(&0u64.to_le_bytes()).unwrap(); // 0 tensors
-        f.write_all(&3u64.to_le_bytes()).unwrap(); // 3 KVs
-
-        let write_str = |file: &mut File, s: &str| {
-            file.write_all(&(s.len() as u64).to_le_bytes()).unwrap();
-            file.write_all(s.as_bytes()).unwrap();
-        };
-
-        // 1. general.architecture = "qwen2"
-        write_str(&mut f, "general.architecture");
-        f.write_all(&8u32.to_le_bytes()).unwrap();
-        write_str(&mut f, "qwen2");
-
-        // 2. qwen2.block_count = 28 (uint32)
-        write_str(&mut f, "qwen2.block_count");
-        f.write_all(&4u32.to_le_bytes()).unwrap();
-        f.write_all(&28u32.to_le_bytes()).unwrap();
-
-        // 3. qwen2.context_length = 32768 (uint32)
-        write_str(&mut f, "qwen2.context_length");
-        f.write_all(&4u32.to_le_bytes()).unwrap();
-        f.write_all(&32768u32.to_le_bytes()).unwrap();
-
+        write_header(&mut f, 0, 3);
+        write_kv_str(&mut f, "general.architecture", "qwen2");
+        write_kv_u32(&mut f, "qwen2.block_count", 28);
+        write_kv_u32(&mut f, "qwen2.context_length", 32768);
         drop(f);
 
         let parsed = extract_model_parameters(&dir).unwrap();
@@ -669,22 +648,48 @@ mod tests {
     }
 
     #[test]
-    fn unknown_array_type_is_skipped_without_panic() {
+    fn unknown_array_type_is_rejected_without_panic() {
         let path = temp_gguf_path("unknown-array");
         let mut f = File::create(&path).unwrap();
-        write_header(&mut f, 0, 2);
+        write_header(&mut f, 0, 3);
 
         write_kv_str(&mut f, "general.architecture", "qwen2");
         write_str(&mut f, "qwen2.array");
         f.write_all(&9u32.to_le_bytes()).unwrap();
         f.write_all(&99u32.to_le_bytes()).unwrap();
-        f.write_all(&u64::MAX.to_le_bytes()).unwrap();
+        f.write_all(&1u64.to_le_bytes()).unwrap();
+        write_kv_u32(&mut f, "qwen2.block_count", 28);
         drop(f);
 
-        let parsed = extract_model_parameters(&path);
+        let err = extract_model_parameters(&path).unwrap_err();
         let _ = std::fs::remove_file(&path);
 
-        let parsed = parsed.expect("malformed array must not fail the whole parse");
+        assert!(
+            err.contains("unknown GGUF array element type 99"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn nested_array_is_skipped() {
+        let path = temp_gguf_path("nested-array");
+        let mut f = File::create(&path).unwrap();
+        write_header(&mut f, 0, 2);
+
+        write_kv_str(&mut f, "general.architecture", "qwen2");
+        write_str(&mut f, "qwen2.nested");
+        f.write_all(&9u32.to_le_bytes()).unwrap();
+        f.write_all(&9u32.to_le_bytes()).unwrap();
+        f.write_all(&1u64.to_le_bytes()).unwrap();
+        f.write_all(&4u32.to_le_bytes()).unwrap();
+        f.write_all(&2u64.to_le_bytes()).unwrap();
+        f.write_all(&7u32.to_le_bytes()).unwrap();
+        f.write_all(&9u32.to_le_bytes()).unwrap();
+        drop(f);
+
+        let parsed = extract_model_parameters(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+
         assert_eq!(parsed.architecture, "qwen2");
     }
 
@@ -730,5 +735,11 @@ mod tests {
         write_str(f, key);
         f.write_all(&8u32.to_le_bytes()).unwrap();
         write_str(f, value);
+    }
+
+    fn write_kv_u32(f: &mut File, key: &str, value: u32) {
+        write_str(f, key);
+        f.write_all(&4u32.to_le_bytes()).unwrap();
+        f.write_all(&value.to_le_bytes()).unwrap();
     }
 }
