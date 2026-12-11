@@ -34,14 +34,12 @@ Read only what the task needs. Paths are relative to `llama-manager-rs/`.
 
 | Task | Doc |
 |---|---|
-| Architecture, modules, data flow | `docs/OVERVIEW.md` |
-| Finished-work archive, Go→Rust parity inventory | `docs/BACKLOG.md` |
-| Manual verification checklists | `.scratch/<feature>/` (spec + tickets) |
-| Legacy cleanup | `docs/CLEANUP_PLAN.md` |
-| Plans for upcoming features/redesigns | `docs/plan/*.md` |
+| Feature specs + manual verification checklists | `.scratch/<feature>/spec.md` |
+| Issue tickets | `.scratch/<feature>/issues/` |
+| Agent workflow conventions | `../docs/agents/` |
 
-- Active work lives in `.scratch/<feature>/issues/` (see `## Agent skills`). `BACKLOG.md` is archive only — don't add active work there.
-- For architecture/behavior, trust `OVERVIEW.md` and the code. Report doc drift to the user.
+- Active work lives in `.scratch/<feature>/issues/` (see `## Agent skills`).
+- For architecture/behavior, trust the code and the relevant `.scratch/<feature>/spec.md`. Report doc drift to the user.
 
 ## Hard Constraints
 
@@ -49,7 +47,7 @@ Read only what the task needs. Paths are relative to `llama-manager-rs/`.
 - Do not port chat-only Go features (chat tree/branching, sessions, edit/regenerate, image attachment, stop stream, chat model selector, vision badge). If they show up as incomplete backlog items or tickets, tell the user instead of implementing.
 - Never guess llama.cpp CLI flags or values. Locate the installed backend via app settings (`app_data_dir`) and verify with `llama-server --help`. If you can't, ask.
 - Search code by symbol/function name, not line number.
-- Keep legacy Go code while its feature is ❌/⚠️ in the `BACKLOG.md` parity table (archive) and its `.scratch` ticket is unfinished. Move/delete only after `CLEANUP_PLAN.md` preconditions are met and the user approves.
+- Keep legacy Go code while its `.scratch` ticket is unfinished. Move/delete only after that ticket's preconditions are met and the user approves.
 - Don't combine large refactors with bug fixes. Use separate commits.
 
 ## Code Comments (source code only, not docs)
@@ -105,7 +103,7 @@ Read-only tasks (review, audit, explanation, investigation): findings, "No commi
 
 ### Issue tracker
 
-Local markdown issues live under `.scratch/<feature>/` (active work); `llama-manager-rs/docs/BACKLOG.md` is archive only. See `docs/agents/issue-tracker.md`.
+Local markdown issues live under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

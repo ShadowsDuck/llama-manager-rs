@@ -29,11 +29,9 @@ Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
 - **Claim**: set `Status: claimed` and save before any work.
 - **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
 
-## Archive and migration conventions (this repo)
+## Finished work
 
-- `llama-manager-rs/docs/BACKLOG.md` is an archive of finished work and the Go-to-Rust parity inventory only. Do not add active work there.
-- Active work lives under `.scratch/<feature-slug>/issues/<NN>-<backlog-id>-<slug>.md`, one ticket per file, keeping the header fields `Status:`, `Blocked by:`, `Backlog ID:`, `Priority:`, and `Effort:`.
-- `Status:` uses the triage label vocabulary in `triage-labels.md`: fully specified migrated work is `ready-for-agent`; code-complete work awaiting user verification is `ready-for-human`.
-- Finished (DONE) work gets no ticket; it stays in the archive.
-- When a ticket finishes, update its `Status:` line, and update the parity row in the archive only when the feature status actually changes.
+- `Status:` uses the triage label vocabulary in `triage-labels.md`: fully specified work is `ready-for-agent`; code-complete work awaiting user verification is `ready-for-human`.
+- A finished ticket stays in place as the record: set `Status: resolved` and append the verification outcome (agent checks plus user-reported GUI results) under `## Comments`. There is no separate archive file.
+- Ticket filenames are `<NN>-<slug>.md` and headers follow the local-ticket template (**What to build:**, **Blocked by:**, **Status:**, acceptance checklist). Do not add migration metadata fields.
 - Exception to the commit rule in AGENTS.md: when Matt's `implement` skill runs on a `.scratch` ticket, its per-ticket auto-commit applies — commit that ticket's work when done and verified.

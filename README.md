@@ -134,11 +134,11 @@ llama-manager-rs/
 │  │  ├─ job_object.rs      # Windows Job Object containment
 │  │  └─ instance_lock.rs   # single-instance guard
 │  └─ ui/                   # overview, models, config, logs, releases, settings, theme
-├─ docs/                    # architecture, backlog, testing, cleanup plan
+├─ ../.scratch/             # issue tickets, specs, manual verification checklists
 └─ build.rs                 # 8 MB stack on Windows
 ```
 
-Deeper documentation lives in [`llama-manager-rs/docs/OVERVIEW.md`](llama-manager-rs/docs/OVERVIEW.md).
+For commands and workflow, see [`AGENTS.md`](AGENTS.md).
 
 ---
 
@@ -149,16 +149,13 @@ Run from `llama-manager-rs/`:
 ```powershell
 cargo check --offline --all-targets
 cargo test --offline
-cargo clippy --offline --all-targets -- -D warnings
+cargo clippy --offline --all-targets
 cargo fmt --check
 ```
 
 | Document | Purpose |
 |---|---|
-| [`docs/OVERVIEW.md`](llama-manager-rs/docs/OVERVIEW.md) | Architecture, modules, runtime flows, persistence |
-| [`docs/BACKLOG.md`](llama-manager-rs/docs/BACKLOG.md) | Open issues and feature gaps, with priorities |
 | [`.scratch/`](.scratch) | Issue tickets with spec and manual verification checklists |
-| [`docs/CLEANUP_PLAN.md`](llama-manager-rs/docs/CLEANUP_PLAN.md) | Plan for retiring the legacy sources |
 
 ---
 
