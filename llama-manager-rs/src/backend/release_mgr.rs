@@ -27,17 +27,6 @@ pub struct ReleaseInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BackendVariantInfo {
-    pub variant: String,
-    pub name: String,
-    pub version: String,
-    pub executable_path: String,
-    pub installed: bool,
-    pub is_active: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct InstalledVersionInfo {
     pub id: String,
     pub tag: String,
@@ -54,14 +43,6 @@ pub fn server_exe_name() -> &'static str {
         "llama-server.exe"
     } else {
         "llama-server"
-    }
-}
-
-pub fn default_backend_for_host() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "metal"
-    } else {
-        "cpu"
     }
 }
 

@@ -160,16 +160,17 @@ pub fn load_model_config(app_data_dir: &Path, model_path: &Path) -> ServerConfig
     let fallback = PathBuf::from(format!("{}.llama.json", model_path.to_string_lossy()));
 
     for cand in [primary, fallback] {
-        if let Ok(raw) = fs::read_to_string(&cand) {
-            if let Ok(mut cfg) = serde_json::from_str::<ServerConfig>(&raw) {
-                cfg.model_path = model_path.to_string_lossy().to_string();
-                return cfg;
-            }
+        if let Ok(raw) = fs::read_to_string(&cand)
+            && let Ok(mut cfg) = serde_json::from_str::<ServerConfig>(&raw)
+        {
+            cfg.model_path = model_path.to_string_lossy().to_string();
+            return cfg;
         }
     }
-    let mut cfg = ServerConfig::default();
-    cfg.model_path = model_path.to_string_lossy().to_string();
-    cfg
+    ServerConfig {
+        model_path: model_path.to_string_lossy().to_string(),
+        ..Default::default()
+    }
 }
 
 pub fn save_model_config(
@@ -648,19 +649,17 @@ impl ServerRuntime {
 
     pub fn poll_alive(&self) -> bool {
         let mut alive = false;
-        if let Ok(mut guard) = self.child.lock() {
-            if let Some(running) = guard.as_mut() {
-                match running.child.try_wait() {
-                    Ok(None) => alive = true,
-                    Ok(Some(status)) => {
-                        self.append_log(format!(
-                            "[llama-manager] llama-server exited with {status}"
-                        ));
-                        *guard = None;
-                    }
-                    Err(_) => {
-                        *guard = None;
-                    }
+        if let Ok(mut guard) = self.child.lock()
+            && let Some(running) = guard.as_mut()
+        {
+            match running.child.try_wait() {
+                Ok(None) => alive = true,
+                Ok(Some(status)) => {
+                    self.append_log(format!("[llama-manager] llama-server exited with {status}"));
+                    *guard = None;
+                }
+                Err(_) => {
+                    *guard = None;
                 }
             }
         }
@@ -699,10 +698,10 @@ impl ServerRuntime {
 impl Drop for ServerRuntime {
     fn drop(&mut self) {
         // Shutdown must not wait for a graceful timeout.
-        if let Ok(guard) = self.child.get_mut() {
-            if let Some(mut running) = guard.take() {
-                running.force_terminate();
-            }
+        if let Ok(guard) = self.child.get_mut()
+            && let Some(mut running) = guard.take()
+        {
+            running.force_terminate();
         }
         self.running.store(false, Ordering::SeqCst);
     }
@@ -750,11 +749,13 @@ mod tests {
 
     #[test]
     fn builds_gpu_and_cpu_args_accurately() {
-        let mut cfg = ServerConfig::default();
-        cfg.model_path = "models/qwen.gguf".into();
-        cfg.execution_mode = "gpu".into();
-        cfg.gpu_layers = 99;
-        cfg.flash_attention = true;
+        let mut cfg = ServerConfig {
+            model_path: "models/qwen.gguf".into(),
+            execution_mode: "gpu".into(),
+            gpu_layers: 99,
+            flash_attention: true,
+            ..Default::default()
+        };
         let args = build_server_args(&cfg);
         assert!(args.windows(2).any(|w| w == ["-ngl", "99"]));
         assert!(args.windows(2).any(|w| w == ["-fa", "auto"]));
@@ -768,8 +769,10 @@ mod tests {
 
     #[test]
     fn reasoning_off_disables_thinking() {
-        let mut cfg = ServerConfig::default();
-        cfg.model_path = "models/qwen.gguf".into();
+        let mut cfg = ServerConfig {
+            model_path: "models/qwen.gguf".into(),
+            ..Default::default()
+        };
 
         // Default/auto must not emit any reasoning flag.
         let auto_args = build_server_args(&cfg);

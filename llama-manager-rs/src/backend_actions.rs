@@ -41,10 +41,10 @@ impl LlamaManagerApp {
             return Some(path.clone());
         }
         let selected_name = self.model_select.read(cx).selected_value().cloned();
-        if let Some(name) = selected_name {
-            if let Some(m) = self.local_models.iter().find(|m| m.filename == name) {
-                return Some(m.path.clone());
-            }
+        if let Some(name) = selected_name
+            && let Some(m) = self.local_models.iter().find(|m| m.filename == name)
+        {
+            return Some(m.path.clone());
         }
         self.local_models.first().map(|m| m.path.clone())
     }
@@ -679,221 +679,218 @@ impl LlamaManagerApp {
     }
 
     pub fn collect_server_config(&self, cx: &App) -> ServerConfig {
-        let mut cfg = ServerConfig::default();
-        cfg.model_path = self.active_model_path(cx).unwrap_or_default();
-        cfg.models_dir = self.models_dir_input.read(cx).value().to_string();
-        cfg.execution_mode = match self.exec_mode {
-            ExecMode::GpuOnly => "gpu",
-            ExecMode::CpuOnly => "cpu",
-            ExecMode::Custom => "custom",
-        }
-        .to_string();
-        cfg.host = self.host_input.read(cx).value().to_string();
-        cfg.port = self
-            .port_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(8080);
-        cfg.gpu_layers = self.gpu_layers as i32;
-        cfg.threads = self.cpu_threads as i32;
-        cfg.context_size = self
-            .context_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(4096);
-        cfg.max_predict = self
-            .max_predict_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(-1);
-        cfg.flash_attention = self.flash_attention;
-        cfg.router_mode = self.router_mode;
-        cfg.extra_args = self.extra_args_input.read(cx).value().to_string();
+        let mut cfg = ServerConfig {
+            model_path: self.active_model_path(cx).unwrap_or_default(),
+            models_dir: self.models_dir_input.read(cx).value().to_string(),
+            execution_mode: match self.exec_mode {
+                ExecMode::GpuOnly => "gpu",
+                ExecMode::CpuOnly => "cpu",
+                ExecMode::Custom => "custom",
+            }
+            .to_string(),
+            host: self.host_input.read(cx).value().to_string(),
+            port: self
+                .port_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(8080),
+            gpu_layers: self.gpu_layers as i32,
+            threads: self.cpu_threads as i32,
+            context_size: self
+                .context_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(4096),
+            max_predict: self
+                .max_predict_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(-1),
+            flash_attention: self.flash_attention,
+            router_mode: self.router_mode,
+            extra_args: self.extra_args_input.read(cx).value().to_string(),
+            temperature: self
+                .temp_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(0.7),
+            top_p: self
+                .top_p_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(0.9),
+            top_k: self
+                .top_k_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(40),
+            min_p: self
+                .min_p_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(0.05),
+            typical_p: self
+                .typical_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(1.0),
+            repeat_penalty: self
+                .repeat_penalty_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(1.1),
+            repeat_last_n: self
+                .repeat_last_n_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(64),
+            presence_penalty: self
+                .presence_penalty_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(0.0),
+            frequency_penalty: self
+                .frequency_penalty_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(0.0),
+            seed: self
+                .seed_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(-1),
+            batch_size: self
+                .batch_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(512),
+            micro_batch_size: self
+                .micro_batch_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(512),
+            cache_type_k: match self.cache_k_select.read(cx).selected_value() {
+                Some(v) if v.starts_with("q8_0") => "q8_0",
+                Some(v) if v.starts_with("q4_0") => "q4_0",
+                _ => "f16",
+            }
+            .to_string(),
+            cache_type_v: match self.cache_v_select.read(cx).selected_value() {
+                Some(v) if v.starts_with("q8_0") => "q8_0",
+                Some(v) if v.starts_with("q4_0") => "q4_0",
+                _ => "f16",
+            }
+            .to_string(),
+            mlock: self.mlock,
+            no_mmap: self.no_mmap,
+            parallel_slots: self
+                .parallel_slots_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(1),
+            cont_batching: self.cont_batching,
+            threads_http: self
+                .threads_http_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(0),
+            threads_batch: self
+                .threads_batch_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(0),
+            embedding: self.enable_embedding,
+            metrics: true,
+            main_gpu: self
+                .main_gpu_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(0),
+            split_mode: self
+                .split_mode_select
+                .read(cx)
+                .selected_value()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| "none".into()),
+            rope_scaling: self
+                .rope_scaling_select
+                .read(cx)
+                .selected_value()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| "none".into()),
+            rope_scale: self
+                .rope_scale_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(1.0),
+            rope_freq_base: self
+                .rope_freq_base_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .unwrap_or(0.0),
+            mmproj_path: self.mmproj_input.read(cx).value().to_string(),
+            draft_model_path: self.draft_model_input.read(cx).value().to_string(),
+            enable_jinja: self.enable_jinja,
+            reasoning_format: match self.reasoning_format_select.read(cx).selected_value() {
+                Some(v) if v.contains("Legacy") => "deepseek-legacy",
+                Some(v) if v.contains("DeepSeek") => "deepseek",
+                _ => "none",
+            }
+            .to_string(),
+            reasoning_effort: match self.reasoning_effort_select.read(cx).selected_value() {
+                Some(v) if v.eq_ignore_ascii_case("low") => "low",
+                Some(v) if v.eq_ignore_ascii_case("medium") => "medium",
+                Some(v) if v.eq_ignore_ascii_case("high") => "high",
+                Some(v) if v.eq_ignore_ascii_case("max") => "max",
+                Some(v) if v.eq_ignore_ascii_case("off") => "off",
+                _ => "auto",
+            }
+            .to_string(),
+            ..Default::default()
+        };
 
-        cfg.temperature = self
-            .temp_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(0.7);
-        cfg.top_p = self
-            .top_p_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(0.9);
-        cfg.top_k = self
-            .top_k_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(40);
-        cfg.min_p = self
-            .min_p_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(0.05);
-        cfg.typical_p = self
-            .typical_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(1.0);
-        cfg.repeat_penalty = self
-            .repeat_penalty_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(1.1);
-        cfg.repeat_last_n = self
-            .repeat_last_n_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(64);
-        cfg.presence_penalty = self
-            .presence_penalty_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(0.0);
-        cfg.frequency_penalty = self
-            .frequency_penalty_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(0.0);
-        cfg.seed = self
-            .seed_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(-1);
-
-        cfg.batch_size = self
-            .batch_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(512);
-        cfg.micro_batch_size = self
-            .micro_batch_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(512);
-        cfg.cache_type_k = match self.cache_k_select.read(cx).selected_value() {
-            Some(v) if v.starts_with("q8_0") => "q8_0",
-            Some(v) if v.starts_with("q4_0") => "q4_0",
-            _ => "f16",
-        }
-        .to_string();
-        cfg.cache_type_v = match self.cache_v_select.read(cx).selected_value() {
-            Some(v) if v.starts_with("q8_0") => "q8_0",
-            Some(v) if v.starts_with("q4_0") => "q4_0",
-            _ => "f16",
-        }
-        .to_string();
-        cfg.mlock = self.mlock;
-        cfg.no_mmap = self.no_mmap;
-
-        cfg.parallel_slots = self
-            .parallel_slots_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(1);
-        cfg.cont_batching = self.cont_batching;
-        cfg.threads_http = self
-            .threads_http_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(0);
-        cfg.threads_batch = self
-            .threads_batch_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(0);
-        cfg.embedding = self.enable_embedding;
-        // Overview always needs the Prometheus endpoint for live tok/s.
-        cfg.metrics = true;
-
-        cfg.main_gpu = self
-            .main_gpu_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(0);
-        cfg.split_mode = self
-            .split_mode_select
-            .read(cx)
-            .selected_value()
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| "none".into());
-        cfg.rope_scaling = self
-            .rope_scaling_select
-            .read(cx)
-            .selected_value()
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| "none".into());
-        cfg.rope_scale = self
-            .rope_scale_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(1.0);
-        cfg.rope_freq_base = self
-            .rope_freq_base_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(0.0);
-
-        cfg.mmproj_path = self.mmproj_input.read(cx).value().to_string();
-        cfg.draft_model_path = self.draft_model_input.read(cx).value().to_string();
-        cfg.enable_jinja = self.enable_jinja;
-        cfg.reasoning_format = match self.reasoning_format_select.read(cx).selected_value() {
-            Some(v) if v.contains("Legacy") => "deepseek-legacy",
-            Some(v) if v.contains("DeepSeek") => "deepseek",
-            _ => "none",
-        }
-        .to_string();
-        cfg.reasoning_effort = match self.reasoning_effort_select.read(cx).selected_value() {
-            Some(v) if v.eq_ignore_ascii_case("low") => "low",
-            Some(v) if v.eq_ignore_ascii_case("medium") => "medium",
-            Some(v) if v.eq_ignore_ascii_case("high") => "high",
-            Some(v) if v.eq_ignore_ascii_case("max") => "max",
-            Some(v) if v.eq_ignore_ascii_case("off") => "off",
-            _ => "auto",
-        }
-        .to_string();
         // Fields without UI controls keep their loaded values instead of
         // being reset to defaults on every save.
         if let Some(snapshot) = &self.loaded_config_snapshot

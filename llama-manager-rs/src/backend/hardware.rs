@@ -122,8 +122,7 @@ fn detect_windows(info: &mut HardwareInfo) {
             "Get-CimInstance Win32_Processor | Select-Object -First 1 Name, NumberOfCores, NumberOfLogicalProcessors | ConvertTo-Json",
         ])
         .output()
-    {
-        if out.status.success() {
+        && out.status.success() {
             let text = String::from_utf8_lossy(&out.stdout);
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
                 if let Some(name) = val.get("Name").and_then(|v| v.as_str()) {
@@ -132,19 +131,16 @@ fn detect_windows(info: &mut HardwareInfo) {
                         info.cpu_model = trimmed.to_string();
                     }
                 }
-                if let Some(c) = val.get("NumberOfCores").and_then(|v| v.as_u64()) {
-                    if c > 0 {
+                if let Some(c) = val.get("NumberOfCores").and_then(|v| v.as_u64())
+                    && c > 0 {
                         info.cores = c as usize;
                     }
-                }
-                if let Some(t) = val.get("NumberOfLogicalProcessors").and_then(|v| v.as_u64()) {
-                    if t > 0 {
+                if let Some(t) = val.get("NumberOfLogicalProcessors").and_then(|v| v.as_u64())
+                    && t > 0 {
                         info.threads = t as usize;
                     }
-                }
             }
         }
-    }
 
     if let Ok(out) = hidden_command("powershell")
         .args([
@@ -153,8 +149,7 @@ fn detect_windows(info: &mut HardwareInfo) {
             "Get-CimInstance Win32_VideoController | Select-Object Name, AdapterRAM | ConvertTo-Json",
         ])
         .output()
-    {
-        if out.status.success() {
+        && out.status.success() {
             let text = String::from_utf8_lossy(&out.stdout);
             let lower = text.to_lowercase();
             let extracted_name = extract_gpu_name_from_json(&text);
@@ -175,7 +170,6 @@ fn detect_windows(info: &mut HardwareInfo) {
                 info.gpu_name = extracted_name.unwrap_or_else(|| "Standard Graphics Adapter".to_string());
             }
         }
-    }
 
     if let Ok(out) = hidden_command("nvidia-smi")
         .args([
@@ -183,21 +177,20 @@ fn detect_windows(info: &mut HardwareInfo) {
             "--format=csv,noheader,nounits",
         ])
         .output()
+        && out.status.success()
     {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            if let Some(first_line) = text.lines().next() {
-                let parts: Vec<&str> = first_line.split(',').collect();
-                if parts.len() >= 2 {
-                    info.gpu_name = parts[0].trim().to_string();
-                    if let Ok(mb) = parts[1].trim().parse::<u64>() {
-                        info.vram = format!("{:.1} GB", mb as f64 / 1024.0);
-                    }
-                    info.has_nvidia = true;
-                    info.has_vulkan = true;
-                    info.recommended_backend = "cuda".to_string();
-                    info.available_backends = vec!["cuda".into(), "vulkan".into(), "cpu".into()];
+        let text = String::from_utf8_lossy(&out.stdout);
+        if let Some(first_line) = text.lines().next() {
+            let parts: Vec<&str> = first_line.split(',').collect();
+            if parts.len() >= 2 {
+                info.gpu_name = parts[0].trim().to_string();
+                if let Ok(mb) = parts[1].trim().parse::<u64>() {
+                    info.vram = format!("{:.1} GB", mb as f64 / 1024.0);
                 }
+                info.has_nvidia = true;
+                info.has_vulkan = true;
+                info.recommended_backend = "cuda".to_string();
+                info.available_backends = vec!["cuda".into(), "vulkan".into(), "cpu".into()];
             }
         }
     }

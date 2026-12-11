@@ -21,12 +21,11 @@ pub struct AppSettings {
 /// stable place to remember that choice. Portable mode keeps it next to the exe,
 /// every other platform uses the OS config dir.
 pub fn get_bootstrap_dir() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            if exe_dir.join(".portable").exists() {
-                return exe_dir.to_path_buf();
-            }
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+        && exe_dir.join(".portable").exists()
+    {
+        return exe_dir.to_path_buf();
     }
 
     if let Some(proj) = directories::BaseDirs::new() {

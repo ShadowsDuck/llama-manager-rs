@@ -21,7 +21,7 @@ cargo build --offline            # add --release only when needed
 
 - `check`/`test` produce no executable. Build before runtime/UI verification. Debug exe: `target/debug/llama-manager-rs.exe`.
 - If a crate is missing from the local cache, stop and ask. Never drop `--offline` on your own.
-- Record baseline Clippy warnings. Don't add new ones or fix unrelated ones. Use `-D warnings` only when the baseline is clean.
+- Baseline must be clean (`check`/`test`/`clippy`/`fmt --check` all pass) before other work. Record any pre-existing failures and stop. Toolchain is pinned by `rust-toolchain.toml` in `llama-manager-rs/`; `cargo fmt` defaults (edition 2024) are canonical - no `rustfmt.toml`.
 
 ### Build and restart (builds only, not check/test/clippy/fmt)
 

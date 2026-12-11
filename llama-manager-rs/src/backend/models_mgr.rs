@@ -115,28 +115,28 @@ pub fn list_local_models(models_dir: &Path, app_data_dir: &Path) -> Vec<ModelInf
         if seen.contains(&canon) {
             continue;
         }
-        if let Ok(meta) = fs::metadata(&ext_path) {
-            if meta.len() >= 1024 * 1024 {
-                seen.insert(canon);
-                let name = ext_path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("model.gguf")
-                    .to_string();
-                models.push(ModelInfo {
-                    quant: detect_quant(&name),
-                    name,
-                    path: ext_path.to_string_lossy().to_string(),
-                    size_bytes: meta.len(),
-                    size_formatted: format_bytes(meta.len()),
-                    modified_at: format_mod_time(&meta),
-                    is_external: true,
-                });
-            }
+        if let Ok(meta) = fs::metadata(&ext_path)
+            && meta.len() >= 1024 * 1024
+        {
+            seen.insert(canon);
+            let name = ext_path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("model.gguf")
+                .to_string();
+            models.push(ModelInfo {
+                quant: detect_quant(&name),
+                name,
+                path: ext_path.to_string_lossy().to_string(),
+                size_bytes: meta.len(),
+                size_formatted: format_bytes(meta.len()),
+                modified_at: format_mod_time(&meta),
+                is_external: true,
+            });
         }
     }
 
-    models.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    models.sort_by_key(|a| a.name.to_lowercase());
     models
 }
 

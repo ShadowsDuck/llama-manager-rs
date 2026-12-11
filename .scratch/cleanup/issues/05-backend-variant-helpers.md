@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] ไม่มี dead code จาก helper ทั้งสองเหลืออยู่ หรือถูกเรียกใช้จริง
-- [ ] cargo check ไม่มี dead_code warning ของ helper เหล่านี้
+- [x] ไม่มี dead code จาก helper ทั้งสองเหลืออยู่ หรือถูกเรียกใช้จริง
+- [x] cargo check ไม่มี dead_code warning ของ helper เหล่านี้

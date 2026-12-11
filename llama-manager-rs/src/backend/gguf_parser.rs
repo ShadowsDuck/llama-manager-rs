@@ -123,8 +123,8 @@ fn skip_gguf_value<R: Read>(r: &mut R, val_type: u32) -> Result<(), String> {
     match val_type {
         0 | 1 | 7 => discard_bytes(r, 1),
         2 | 3 => discard_bytes(r, 2),
-        4 | 5 | 6 => discard_bytes(r, 4),
-        10 | 11 | 12 => discard_bytes(r, 8),
+        4..=6 => discard_bytes(r, 4),
+        10..=12 => discard_bytes(r, 8),
         8 => {
             let s_len = read_u64(r)?;
             discard_bytes(r, s_len)
@@ -135,8 +135,8 @@ fn skip_gguf_value<R: Read>(r: &mut R, val_type: u32) -> Result<(), String> {
             match arr_type {
                 0 | 1 | 7 => discard_bytes(r, arr_len),
                 2 | 3 => discard_bytes(r, arr_len * 2),
-                4 | 5 | 6 => discard_bytes(r, arr_len * 4),
-                10 | 11 | 12 => discard_bytes(r, arr_len * 8),
+                4..=6 => discard_bytes(r, arr_len * 4),
+                10..=12 => discard_bytes(r, arr_len * 8),
                 8 => {
                     for _ in 0..arr_len {
                         let s_len = read_u64(r)?;
@@ -490,16 +490,14 @@ pub fn extract_model_parameters(file_path: &Path) -> Result<DetectedModelParams,
     if mtp_layers == 0 {
         for k in meta.keys() {
             let lk = k.to_lowercase();
-            if lk.ends_with(".nextn_predict_layers")
+            if (lk.ends_with(".nextn_predict_layers")
                 || lk.ends_with(".num_nextn_predict_layers")
-                || lk.ends_with(".mtp_layers")
+                || lk.ends_with(".mtp_layers"))
+                && let Some(v) = get_meta_int(&meta, std::slice::from_ref(k))
+                && v > 0
             {
-                if let Some(v) = get_meta_int(&meta, std::slice::from_ref(k)) {
-                    if v > 0 {
-                        mtp_layers = v;
-                        break;
-                    }
-                }
+                mtp_layers = v;
+                break;
             }
         }
     }
@@ -518,16 +516,17 @@ pub fn extract_model_parameters(file_path: &Path) -> Result<DetectedModelParams,
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_lowercase();
-    if let Some(dir) = file_path.parent() {
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                let lower = name.to_lowercase();
-                if lower.ends_with(".gguf") && lower.contains("mmproj") {
-                    if lower.starts_with(&base_no_ext) || mmproj_path.is_empty() {
-                        mmproj_path = entry.path().to_string_lossy().to_string();
-                    }
-                }
+    if let Some(dir) = file_path.parent()
+        && let Ok(entries) = std::fs::read_dir(dir)
+    {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let lower = name.to_lowercase();
+            if lower.ends_with(".gguf")
+                && lower.contains("mmproj")
+                && (lower.starts_with(&base_no_ext) || mmproj_path.is_empty())
+            {
+                mmproj_path = entry.path().to_string_lossy().to_string();
             }
         }
     }
