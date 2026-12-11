@@ -10,7 +10,3 @@
 - [ ] เกิน 8 GiB หรือเกิน 20,000 entries ถูกปฏิเสธ
 - [ ] symlink/hardlink ไม่ชี้หลุดออกนอก dest
 - [ ] แตกไฟล์ปกติแล้วโครงสร้างโฟลเดอร์และตำแหน่ง llama-server ถูกต้อง
-
-## Comments
-
-- ทำแล้วคู่กับ C-03 (pending user verify): เก็บโครงสร้าง dir, ปฏิเสธ absolute/`..`, จำกัด 8 GiB + 20,000 entries (copy ของ symlink/hardlink นับในงบเดียวกัน), link ต้องชี้ใน dest เท่านั้น

@@ -8,7 +8,7 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - The spec is `.scratch/<feature-slug>/spec.md`
 - Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
-- Comments and conversation history append to the bottom of the file under a `## Comments` heading
+- Ticket files contain only the local-ticket template (title, **What to build:**, **Blocked by:**, **Status:**, acceptance checklist). Working history lives in git commits, not in the ticket file.
 
 ## When a skill says "publish to the issue tracker"
 
@@ -32,6 +32,6 @@ Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
 ## Finished work
 
 - `Status:` uses the triage label vocabulary in `triage-labels.md`: fully specified work is `ready-for-agent`; code-complete work awaiting user verification is `ready-for-human`.
-- A finished ticket stays in place as the record: set `Status: resolved` and append the verification outcome (agent checks plus user-reported GUI results) under `## Comments`. There is no separate archive file.
+- A finished ticket stays in place as the record: set `Status: resolved` and check off its acceptance criteria. The verification outcome (agent checks plus user-reported GUI results) is recorded in the commit that closed it. There is no separate archive file.
 - Ticket filenames are `<NN>-<slug>.md` and headers follow the local-ticket template (**What to build:**, **Blocked by:**, **Status:**, acceptance checklist). Do not add migration metadata fields.
 - Exception to the commit rule in AGENTS.md: when Matt's `implement` skill runs on a `.scratch` ticket, its per-ticket auto-commit applies — commit that ticket's work when done and verified.

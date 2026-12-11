@@ -2,7 +2,7 @@
 
 **What to build:** ไฟล์โปรเจกต์เก่า Go/MyGo ถูกย้ายออกจากพื้นที่หลักของ repo ตามขั้นตอน cleanup ที่ตกลงไว้ โดย Rust app ยัง build และทำงานได้เหมือนเดิม
 
-**Blocked by:** Cleanup preconditions (formerly in CLEANUP_PLAN.md; see git history)
+**Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 

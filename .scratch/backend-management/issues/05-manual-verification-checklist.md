@@ -6,20 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] ตรวจครบทุกแถวตามสถานะแพลตฟอร์ม
-
-## Manual verification checklist
-
-> ย้ายมาจาก docs/TESTING.md (manual test matrix) วันที่ 2026-12-11 ระหว่างเลิกใช้ TESTING.md — สถานะแพลตฟอร์มคงเดิมจากต้นฉบับ GUI verify ต้องทำโดย user ตาม division of labor ใน AGENTS.md
-
-| Scenario | Windows | Linux | macOS |
-|---|---|---|---|
-| ติดตั้ง release `.zip` | ☑ | — | — |
-| Uninstall backend ขณะ server รัน (C-02) | ☑ | ☐ | ☐ |
-| Uninstall All backends (toast + refresh) | ☑ | ☐ | ☐ |
-| Uninstall ตอน `.exe` ถูก process อื่นล็อก → error จริง + path | ☑ | ☐ | ☐ |
-| สลับ CUDA/Vulkan/CPU (C-04) | ☑ | ☐ | — |
-
-## โควตาเทสที่เกี่ยว (migrated from TESTING.md)
-
-- uninstall: ลบ dir จริง / error เมื่อไม่มีสิทธิ์
+- [ ] ติดตั้ง release `.zip` (Windows: ☑, Linux: —, macOS: —)
+- [ ] Uninstall backend ขณะ server รัน (C-02) (Windows: ☑, Linux: ☐, macOS: ☐)
+- [ ] Uninstall All backends (toast + refresh) (Windows: ☑, Linux: ☐, macOS: ☐)
+- [ ] Uninstall ตอน `.exe` ถูก process อื่นล็อก → error จริง + path (Windows: ☑, Linux: ☐, macOS: ☐)
+- [ ] สลับ CUDA/Vulkan/CPU (C-04) (Windows: ☑, Linux: ☐, macOS: —)
+- [ ] โควตาเทส: uninstall: ลบ dir จริง / error เมื่อไม่มีสิทธิ์
