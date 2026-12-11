@@ -99,15 +99,16 @@ When you need a decision, approval, or clarification (missing crate, unverifiabl
 Report in Thai, short and plain, content only. Keep technical terms in English.
 
 ```
-ผล: <one sentence — done / blocked / needs your action>
-แก้: <files/tickets, a few words each>
+ผล: <one short sentence — done / blocked / needs your action>
+แก้: <group by folder, max 3 items>
 Commit: <hash message | No commit — reason>
-เช็ก: <pass/fail, baseline vs after, one line>
+เช็ก: <pass, or only what failed/changed vs baseline>
 ต้องทำ: <GUI steps for the user>
 ความเสี่ยง: <only real ones>
 ```
 
-- Skip lines with nothing to say. Max ~15 lines, one line per item, no paragraphs.
+- Skip lines with nothing to say. Max ~10 lines, one short sentence (~15 words) per line. No `/` chains, nested parentheses, or semicolon lists.
+- เช็ก: leave out unchanged baseline details (old warning counts, passing test numbers) and tool trivia. If nothing changed, say "same as baseline".
 - Don't narrate the process, repeat the task, or recount earlier turns. Put detail in the ticket or commit body; share it only if asked.
 - User-observed results are "reported by user". Read-only tasks: findings under ผล, then "No commit".
 
