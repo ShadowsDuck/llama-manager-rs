@@ -252,7 +252,9 @@ pub fn fetch_hf_repo_ggufs(repo_id: &str) -> Result<Vec<HuggingFaceFile>, String
         return Err("Repository ID cannot be empty".into());
     }
     let url = format!("https://huggingface.co/api/models/{repo}");
-    let resp = ureq::get(&url)
+    let agent = super::download::http_agent(super::download::API_READ_TIMEOUT);
+    let resp = agent
+        .get(&url)
         .set("User-Agent", "llama-manager")
         .call()
         .map_err(|e| format!("Hugging Face request failed: {e}"))?;

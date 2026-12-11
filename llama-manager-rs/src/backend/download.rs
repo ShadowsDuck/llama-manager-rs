@@ -11,8 +11,20 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+use std::time::Duration;
 
 const CHUNK_BYTES: usize = 128 * 1024;
+
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const API_READ_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(120);
+
+pub(crate) fn http_agent(read_timeout: Duration) -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(CONNECT_TIMEOUT)
+        .timeout_read(read_timeout)
+        .build()
+}
 
 /// Downloads `url` into `part_path`, resuming an existing partial file when the
 /// server supports byte ranges.
@@ -27,10 +39,29 @@ pub fn download_to_part(
     part_path: &Path,
     expected_total: Option<u64>,
     cancel: &Arc<AtomicBool>,
+    on_chunk: impl FnMut(u64, u64),
+) -> Result<u64, String> {
+    download_to_part_with_read_timeout(
+        url,
+        part_path,
+        expected_total,
+        cancel,
+        DOWNLOAD_READ_TIMEOUT,
+        on_chunk,
+    )
+}
+
+fn download_to_part_with_read_timeout(
+    url: &str,
+    part_path: &Path,
+    expected_total: Option<u64>,
+    cancel: &Arc<AtomicBool>,
+    read_timeout: Duration,
     mut on_chunk: impl FnMut(u64, u64),
 ) -> Result<u64, String> {
     let existing = std::fs::metadata(part_path).map(|m| m.len()).unwrap_or(0);
-    let mut req = ureq::get(url).set("User-Agent", "llama-manager");
+    let agent = http_agent(read_timeout);
+    let mut req = agent.get(url).set("User-Agent", "llama-manager");
     if existing > 0 {
         req = req.set("Range", &format!("bytes={existing}-"));
     }
@@ -51,7 +82,12 @@ pub fn download_to_part(
                 "Download failed: server rejected resume at byte {existing}"
             ));
         }
-        Err(e) => return Err(format!("Download failed: {e}")),
+        Err(e) => {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("Download cancelled".into());
+            }
+            return Err(format!("Download failed: {e}"));
+        }
     };
 
     let status = resp.status();
@@ -106,9 +142,15 @@ pub fn download_to_part(
         if cancel.load(Ordering::Relaxed) {
             return Err("Download cancelled".into());
         }
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| format!("Download interrupted: {e}"))?;
+        let n = match reader.read(&mut buf) {
+            Ok(n) => n,
+            Err(e) => {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("Download cancelled".into());
+                }
+                return Err(format!("Download interrupted: {e}"));
+            }
+        };
         if n == 0 {
             break;
         }
@@ -181,6 +223,42 @@ mod tests {
             String::from_utf8_lossy(&request).to_string()
         });
         (format!("http://{addr}/file.bin"), handle)
+    }
+
+    fn serve_stalled() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            loop {
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..n]);
+                if request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhell");
+            let _ = stream.flush();
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        });
+        format!("http://{addr}/file.bin")
+    }
+
+    fn serve_silent() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        });
+        format!("http://{addr}/file.bin")
     }
 
     fn not_cancelled() -> Arc<AtomicBool> {
@@ -362,6 +440,108 @@ mod tests {
         assert!(err.contains("rejected resume"), "unexpected error: {err}");
         assert_eq!(std::fs::read(&part).unwrap(), b"hell");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stalled_body_errors_instead_of_hanging() {
+        let (dir, part) = temp_part("stall");
+        let url = serve_stalled();
+
+        let started = std::time::Instant::now();
+        let err = download_to_part_with_read_timeout(
+            &url,
+            &part,
+            None,
+            &not_cancelled(),
+            std::time::Duration::from_millis(200),
+            |_, _| {},
+        )
+        .unwrap_err();
+
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "stall took {:?}",
+            started.elapsed()
+        );
+        assert!(err.contains("interrupted"), "unexpected error: {err}");
+        assert_eq!(std::fs::read(&part).unwrap(), b"hell");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancel_during_stall_returns_cancelled() {
+        let (dir, part) = temp_part("stall-cancel");
+        let url = serve_stalled();
+        let cancel = not_cancelled();
+        let thread_cancel = cancel.clone();
+        let thread_part = part.clone();
+        let started = std::time::Instant::now();
+        let handle = std::thread::spawn(move || {
+            download_to_part_with_read_timeout(
+                &url,
+                &thread_part,
+                None,
+                &thread_cancel,
+                std::time::Duration::from_millis(200),
+                |_, _| {},
+            )
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        cancel.store(true, Ordering::SeqCst);
+
+        let err = handle.join().unwrap().unwrap_err();
+        assert_eq!(err, "Download cancelled");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancel_before_headers_returns_cancelled() {
+        let (dir, part) = temp_part("silent-cancel");
+        let url = serve_silent();
+        let cancel = not_cancelled();
+        let thread_cancel = cancel.clone();
+        let thread_part = part.clone();
+        let started = std::time::Instant::now();
+        let handle = std::thread::spawn(move || {
+            download_to_part_with_read_timeout(
+                &url,
+                &thread_part,
+                None,
+                &thread_cancel,
+                std::time::Duration::from_millis(200),
+                |_, _| {},
+            )
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        cancel.store(true, Ordering::SeqCst);
+
+        let err = handle.join().unwrap().unwrap_err();
+        assert_eq!(err, "Download cancelled");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn http_agents_carry_connect_and_read_timeouts() {
+        let api = format!("{:?}", http_agent(API_READ_TIMEOUT));
+        assert!(api.contains("timeout_connect: Some(10s)"), "{api}");
+        assert!(api.contains("timeout_read: Some(60s)"), "{api}");
+
+        let download = format!("{:?}", http_agent(DOWNLOAD_READ_TIMEOUT));
+        assert!(
+            download.contains("timeout_connect: Some(10s)"),
+            "{download}"
+        );
+        assert!(download.contains("timeout_read: Some(120s)"), "{download}");
     }
 
     #[test]

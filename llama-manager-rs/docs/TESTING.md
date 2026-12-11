@@ -185,6 +185,12 @@ tests/settings_persist.rs
 > `parses_content_range_forms`
 > — การตัดเน็ตจริงระหว่างดาวน์โหลดยังอยู่ใน manual matrix
 
+> H-04 ทำเป็น unit test ใน `src/backend/download.rs` แล้ว: `stalled_body_errors_instead_of_hanging`,
+> `cancel_during_stall_returns_cancelled`, `cancel_before_headers_returns_cancelled`,
+> `http_agents_carry_connect_and_read_timeouts` — timeout ที่ตั้ง: `timeout_connect` 10s ทุกจุด,
+> `timeout_read` 60s สำหรับ API fetch และ 120s (stall timeout) สำหรับ download; การตัดเน็ตจริงหน้า Releases
+> ยังอยู่ใน manual matrix
+
 > C-05 ทำเป็น unit test ใน `src/backend/settings.rs` แล้ว (ไม่ต้องแยก `tests/settings_persist.rs`):
 > `app_data_dir_survives_reload`, `missing_data_dir_falls_back_without_recreating`, `empty_app_data_dir_uses_bootstrap`
 
@@ -251,6 +257,7 @@ tests/settings_persist.rs
 | Models (รอบล่าสุด): hover แถวเต็มแถวไม่ดับข้ามเซลล์; dialog ลบโมเดลอยู่กลางจอ; การ์ด Models ไม่มีปุ่ม Refresh; Status เป็นข้อความ (Running มีจุดเขียว) | ☑ | ☐ | ☐ |
 | ดาวน์โหลดโมเดล + resume (H-03) | ☑ | ☐ | ☐ |
 | ตัดเน็ตกลางดาวน์โหลด backend → error + `.part` → retry resume (H-03) | ☑ | ☐ | ☐ |
+| H-04: ตัดเน็ตกลางดาวน์โหลด release → error ภายใน stall timeout ไม่ค้าง loading และ `.part` อยู่; กด Cancel ระหว่างโหลด → หยุด; เปิดหน้า Releases ตอนเน็ตดับ → error toast ไม่ค้าง loading | ☐ | ☐ | ☐ |
 | Import GGUF จาก path ภายนอก | ☐ | ☐ | ☐ |
 | ปุ่ม `Open WebUI` (server รัน / ไม่รัน) | ☐ | ☐ | ☐ |
 | `Edit in Model` (Overview launcher/detail) → Models panel ของโมเดลที่เลือก | ☐ | ☐ | ☐ |

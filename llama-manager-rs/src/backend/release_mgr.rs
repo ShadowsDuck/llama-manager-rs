@@ -333,7 +333,9 @@ pub fn uninstall_version(app_data_dir: &Path, id: &str) -> Result<(), String> {
 
 pub fn fetch_github_releases(active_tag: &str) -> Result<Vec<ReleaseInfo>, String> {
     let url = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15";
-    let resp = ureq::get(url)
+    let agent = super::download::http_agent(super::download::API_READ_TIMEOUT);
+    let resp = agent
+        .get(url)
         .set("User-Agent", "llama-manager")
         .set("Accept", "application/vnd.github+json")
         .call()
