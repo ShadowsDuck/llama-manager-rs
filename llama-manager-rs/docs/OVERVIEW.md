@@ -7,7 +7,7 @@
 |---|---|
 | เข้าใจโครงสร้าง/โมดูล/data flow | **OVERVIEW.md** (ไฟล์นี้) |
 | ดูว่ามีบั๊กอะไร / ฟีเจอร์อะไรยังขาด / ทำอะไรต่อ | [BACKLOG.md](./BACKLOG.md) |
-| รัน test / ตรวจสอบก่อน merge | [TESTING.md](./TESTING.md) |
+| รัน test / ตรวจสอบก่อน merge | [AGENTS.md](../../AGENTS.md) |
 | แผนลบ/ย้ายโปรเจกต์เก่า Go/MyGo | [CLEANUP_PLAN.md](./CLEANUP_PLAN.md) |
 
 ## Project facts (quick reference)
@@ -26,7 +26,7 @@
 | Primary target | Windows (x64) |
 | Secondary targets | Linux / macOS (ยังไม่สมบูรณ์) |
 
-> Build/test commands และสถานะล่าสุดอยู่ใน [TESTING.md](./TESTING.md) — ไม่เก็บซ้ำที่นี่
+> Build/test commands อยู่ใน [AGENTS.md](../../AGENTS.md) — ไม่เก็บซ้ำที่นี่
 > รายการ issue ทั้งหมดอยู่ใน [BACKLOG.md](./BACKLOG.md) — ใช้ symbol/function name ในการค้นหา ไม่ใช้ line number
 
 ---

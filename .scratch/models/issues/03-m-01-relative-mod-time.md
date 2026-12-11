@@ -31,3 +31,7 @@ Migrated from: llama-manager-rs/docs/BACKLOG.md (2026-12-11)
 ## Comments
 
 - 2026-12-11: Migrated from BACKLOG.md โดยตรงตาม Matt-first migration (หนึ่ง ticket ต่อหนึ่งไฟล์ใต้ .scratch/<feature>/issues/)
+
+## โควตาเทสที่เกี่ยว (migrated from TESTING.md)
+
+- format_mod_time: mtime = now - 2 days → "2d ago" (M-01)

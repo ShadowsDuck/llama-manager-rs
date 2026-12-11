@@ -49,7 +49,7 @@ Compress-Archive -Path "$Root\*" `
   -DestinationPath "E:\Downloads\llama-manager-backup-$(Get-Date -Format yyyyMMdd).zip"
 ```
 
-> ใช้ git commit แยกงานแต่ละ issue ตามที่ [TESTING.md](./TESTING.md) แนะนำ
+> ใช้ git commit แยกงานแต่ละ issue ตาม workflow ใน [AGENTS.md](../../AGENTS.md)
 
 ---
 
@@ -393,4 +393,4 @@ Stage B — ลบถาวร (ทำเมื่อพร้อมเท่า
 - ค่าเริ่มต้นคือ **ย้ายไป `legacy/`** ไม่ใช่ลบ — ปลอดภัยที่สุดระหว่าง port ฟีเจอร์ที่เหลือ
 - การลบถาวรเป็น **Stage B** แยกต่างหาก ต้องผ่านเงื่อนไขในข้อ 6
 - `target/` เป็นข้อยกเว้นเดียวที่ลบได้ทันที เพราะ regenerate ได้
-- หลัง cleanup ควรอัปเดต `docs/OVERVIEW.md` และ `docs/TESTING.md` ให้ตัดงานที่เกี่ยวข้องออก
+- หลัง cleanup ควรอัปเดต `docs/OVERVIEW.md` และเช็คลิสต์ manual verification ใน `.scratch/` ให้ตัดงานที่เกี่ยวข้องออก

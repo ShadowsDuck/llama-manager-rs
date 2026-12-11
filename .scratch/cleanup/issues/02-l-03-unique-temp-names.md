@@ -31,3 +31,7 @@ temp filename คงที่
 ## Comments
 
 - 2026-12-11: Migrated from BACKLOG.md โดยตรงตาม Matt-first migration (หนึ่ง ticket ต่อหนึ่งไฟล์ใต้ .scratch/<feature>/issues/)
+
+## โควตาเทสที่เกี่ยว (migrated from TESTING.md)
+
+- gguf_parser ใช้ unique temp file ต่อ test (L-03)

@@ -157,7 +157,7 @@ cargo fmt --check
 |---|---|
 | [`docs/OVERVIEW.md`](llama-manager-rs/docs/OVERVIEW.md) | Architecture, modules, runtime flows, persistence |
 | [`docs/BACKLOG.md`](llama-manager-rs/docs/BACKLOG.md) | Open issues and feature gaps, with priorities |
-| [`docs/TESTING.md`](llama-manager-rs/docs/TESTING.md) | Test commands and manual verification matrix |
+| [`.scratch/`](.scratch) | Issue tickets with spec and manual verification checklists |
 | [`docs/CLEANUP_PLAN.md`](llama-manager-rs/docs/CLEANUP_PLAN.md) | Plan for retiring the legacy sources |
 
 ---

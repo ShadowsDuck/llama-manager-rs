@@ -36,7 +36,7 @@ Read only what the task needs. Paths are relative to `llama-manager-rs/`.
 |---|---|
 | Architecture, modules, data flow | `docs/OVERVIEW.md` |
 | Finished-work archive, Go→Rust parity inventory | `docs/BACKLOG.md` |
-| Tests and manual verification | `docs/TESTING.md` |
+| Manual verification checklists | `.scratch/<feature>/` (spec + tickets) |
 | Legacy cleanup | `docs/CLEANUP_PLAN.md` |
 | Plans for upcoming features/redesigns | `docs/plan/*.md` |
 
@@ -70,7 +70,7 @@ The app spawns `llama-server`; other instances may belong to LM Studio, Ollama, 
 
 The app is GUI-only (no headless mode); the agent can't see or click it.
 
-- **Agent:** inspect processes, ports, files via PowerShell (`Get-Process`, `Get-NetTCPConnection`, `Get-CimInstance Win32_Process`); update the `.scratch` ticket's `Status:` and `TESTING.md`.
+- **Agent:** inspect processes, ports, files via PowerShell (`Get-Process`, `Get-NetTCPConnection`, `Get-CimInstance Win32_Process`); update the `.scratch` ticket's `Status:` and verification comments.
 - **User:** GUI actions (Start/Stop/Restart), in-app logs, closing the window, judging UI appearance.
 
 For GUI/process/filesystem changes: give exact steps and what will be checked → user performs them → verify processes/ports/files yourself → record user observations as "reported by user". Never claim GUI verification from compilation, tests, or instructions alone, and never mark a manual test DONE without actual verification.
@@ -89,7 +89,7 @@ When you need a decision, approval, or clarification (missing crate, unverifiabl
 2. **Task:** Follow the user's explicit request (review, audit, explanation, and investigation count). Pick the top ready ticket (blockers done, lowest number first) from `.scratch/<feature>/issues/` only when asked to continue development with no task given.
 3. **Baseline** (only for tasks that edit files; skip for read-only): run check, test, clippy, fmt. Keep results (including existing Clippy warnings) for the final report; don't write them to a file. If the baseline fails, stop and report before changing anything.
 4. **Implement & verify:** Small, focused changes. Re-run all baseline checks, compare, then `cargo build --offline`. Hand off GUI-only checks to the user; don't claim unobserved behavior works.
-5. **Docs:** Update the `.scratch` ticket `Status:` and `TESTING.md` only for verified work. Items awaiting GUI checks stay "pending user verify".
+5. **Docs:** Update the `.scratch` ticket (`Status:` and verification comments) only for verified work. Items awaiting GUI checks stay "pending user verify".
 6. **Commit:** Only on an explicit instruction from the user in that turn (e.g. "commit", "commit ได้เลย"). Otherwise leave changes unstaged and report "No commit — awaiting your commit instruction." Exception: Matt's `/implement` on a `.scratch` ticket commits that ticket's work when done and verified, per its own flow (see `docs/agents/issue-tracker.md`). The rules below apply either way.
    - One conventional commit per task or ticket (`fix:`, `feat:`, `chore:`), in English, via the `git-commit` skill. Note pending GUI verification in the body. A commit is not "DONE".
    - Stage only your changes — never `git add .` or `-A`. For files with mixed user/agent changes, build a patch of your hunks and `git apply --cached <patch>`. Inspect `git diff --cached` before committing.
