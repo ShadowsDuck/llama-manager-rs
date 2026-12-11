@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, atomic::AtomicBool};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -13,16 +12,6 @@ pub struct ModelInfo {
     pub size_formatted: String,
     pub quant: String,
     pub is_external: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HuggingFaceFile {
-    pub filename: String,
-    pub size_bytes: u64,
-    pub size_formatted: String,
-    pub download_url: String,
-    pub quant: String,
 }
 
 #[derive(Debug, Clone)]
@@ -241,124 +230,6 @@ pub fn delete_model(
         fs::remove_file(model_path).map_err(|e| format!("Failed to delete model file: {e}"))?;
     }
     Ok(())
-}
-
-pub fn fetch_hf_repo_ggufs(repo_id: &str) -> Result<Vec<HuggingFaceFile>, String> {
-    let repo = repo_id.trim();
-    if repo.is_empty() {
-        return Err("Repository ID cannot be empty".into());
-    }
-    let url = format!("https://huggingface.co/api/models/{repo}");
-    let agent = super::download::http_agent(super::download::API_READ_TIMEOUT);
-    let resp = agent
-        .get(&url)
-        .set("User-Agent", "llama-manager")
-        .call()
-        .map_err(|e| format!("Hugging Face request failed: {e}"))?;
-
-    #[derive(Deserialize)]
-    struct HfModelResp {
-        #[serde(default)]
-        siblings: Vec<HfSibling>,
-    }
-    #[derive(Deserialize)]
-    struct HfSibling {
-        rfilename: String,
-        #[serde(default)]
-        size: u64,
-    }
-
-    let data: HfModelResp = resp
-        .into_json()
-        .map_err(|e| format!("Failed to parse Hugging Face response: {e}"))?;
-
-    let files = data
-        .siblings
-        .into_iter()
-        .filter(|s| s.rfilename.to_lowercase().ends_with(".gguf"))
-        .map(|s| {
-            let filename = Path::new(&s.rfilename)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(&s.rfilename)
-                .to_string();
-            let download_url =
-                format!("https://huggingface.co/{repo}/resolve/main/{}", s.rfilename);
-            HuggingFaceFile {
-                quant: detect_quant(&s.rfilename),
-                filename,
-                size_bytes: s.size,
-                size_formatted: if s.size > 0 {
-                    format_bytes(s.size)
-                } else {
-                    "Unknown".into()
-                },
-                download_url,
-            }
-        })
-        .collect();
-
-    Ok(files)
-}
-
-pub fn download_model_with_progress(
-    url: &str,
-    models_dir: &Path,
-    filename: &str,
-    cancel: &Arc<AtomicBool>,
-    mut on_progress: impl FnMut(DownloadProgress),
-) -> Result<PathBuf, String> {
-    let _ = fs::create_dir_all(models_dir);
-    let clean_name = Path::new(filename)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("model.gguf");
-    let dest_path = models_dir.join(clean_name);
-    let part_path = models_dir.join(format!("{clean_name}.part"));
-
-    let started_at = std::time::Instant::now();
-    let mut last_emit = std::time::Instant::now();
-    let mut announced = false;
-
-    let downloaded =
-        super::download::download_to_part(url, &part_path, None, cancel, |received, total| {
-            let elapsed = started_at.elapsed().as_secs_f64().max(0.1);
-            let pct = if total > 0 {
-                (received as f32 / total as f32) * 100.0
-            } else {
-                0.0
-            };
-            if !announced || received == total || last_emit.elapsed().as_millis() >= 150 {
-                announced = true;
-                last_emit = std::time::Instant::now();
-                on_progress(DownloadProgress {
-                    filename: clean_name.to_string(),
-                    downloaded: received,
-                    total,
-                    percentage: pct,
-                    speed_bps: received as f64 / elapsed,
-                    status: if total > 0 {
-                        format!("Downloading {clean_name} ({pct:.1}%)")
-                    } else {
-                        format!("Downloading {clean_name}...")
-                    },
-                });
-            }
-        })?;
-
-    if dest_path.exists() {
-        let _ = fs::remove_file(&dest_path);
-    }
-    fs::rename(&part_path, &dest_path).map_err(|e| e.to_string())?;
-    on_progress(DownloadProgress {
-        filename: clean_name.to_string(),
-        downloaded,
-        total: downloaded,
-        percentage: 100.0,
-        speed_bps: 0.0,
-        status: format!("Completed {clean_name}"),
-    });
-    Ok(dest_path)
 }
 
 #[cfg(test)]

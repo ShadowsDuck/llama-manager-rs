@@ -37,15 +37,6 @@ impl Tab {
     }
 }
 
-/// Subview of the unified Models page: the installed catalog (with the
-/// per-model settings panel) or Discover (curated + Hugging Face downloads).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum ModelsSubview {
-    #[default]
-    Installed,
-    Discover,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum RuntimePhase {
     #[default]
@@ -111,24 +102,6 @@ impl LocalModel {
 }
 
 #[derive(Clone, Debug)]
-pub struct CuratedModel {
-    pub name: SharedString,
-    pub profile: SharedString,
-    pub quant: SharedString,
-    pub size: SharedString,
-    pub filename: SharedString,
-    pub download_url: SharedString,
-}
-
-#[derive(Clone, Debug)]
-pub struct HfModelFile {
-    pub filename: SharedString,
-    pub quant: SharedString,
-    pub size: SharedString,
-    pub download_url: String,
-}
-
-#[derive(Clone, Debug)]
 pub struct InstalledVersion {
     pub id: String,
     pub version: SharedString,
@@ -163,35 +136,6 @@ pub struct BackendOption {
     pub desc: SharedString,
     pub installed: bool,
     pub active: bool,
-}
-
-pub fn default_curated_models() -> Vec<CuratedModel> {
-    vec![
-        CuratedModel {
-            name: "Llama 3.2 3B Instruct".into(),
-            profile: "Compact general assistant, extremely fast".into(),
-            quant: "Q4_K_M".into(),
-            size: "2.0 GB".into(),
-            filename: "Llama-3.2-3B-Instruct-Q4_K_M.gguf".into(),
-            download_url: "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf".into(),
-        },
-        CuratedModel {
-            name: "Qwen 2.5 Coder 7B".into(),
-            profile: "Advanced code synthesis, refactoring, agentic tasks".into(),
-            quant: "Q4_K_M".into(),
-            size: "4.7 GB".into(),
-            filename: "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf".into(),
-            download_url: "https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf".into(),
-        },
-        CuratedModel {
-            name: "DeepSeek R1 Distill Qwen 7B".into(),
-            profile: "Chain-of-thought reasoning, math and logic".into(),
-            quant: "Q4_K_M".into(),
-            size: "4.7 GB".into(),
-            filename: "DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf".into(),
-            download_url: "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf".into(),
-        },
-    ]
 }
 
 pub fn default_local_models() -> Vec<LocalModel> {

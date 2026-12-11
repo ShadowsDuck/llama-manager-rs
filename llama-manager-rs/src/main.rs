@@ -29,9 +29,8 @@ use gpui_kit::{
 };
 
 use models::{
-    BackendOption, CuratedModel, ExecMode, HfModelFile, InstalledVersion, LocalModel,
-    ModelsSubview, ReleaseEntry, Tab, ToastItem, ToastKind, default_backends,
-    default_curated_models, default_installed_versions, default_local_models, default_releases,
+    BackendOption, ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastItem, ToastKind,
+    default_backends, default_installed_versions, default_local_models, default_releases,
 };
 use ui::models::{CTX_STEPS, ModelsTableDelegate, ProfilesTableDelegate};
 use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle};
@@ -49,7 +48,6 @@ pub struct LlamaManagerApp {
     pub next_toast_id: u64,
     pub troubleshoot_report: Vec<SharedString>,
     pub status_message: SharedString,
-    pub hf_loading: bool,
     pub releases_loading: bool,
 
     pub focus_handle: FocusHandle,
@@ -79,7 +77,6 @@ pub struct LlamaManagerApp {
     pub enable_metrics: bool,
     pub enable_jinja: bool,
     pub config_adv_open: bool,
-    pub models_subview: ModelsSubview,
     /// Waste-free selection identity for the unified Models page: the absolute
     /// model path of the row shown in the settings panel.
     pub selected_model_path: Option<String>,
@@ -93,8 +90,6 @@ pub struct LlamaManagerApp {
 
     // Data collections
     pub local_models: Vec<LocalModel>,
-    pub curated_models: Vec<CuratedModel>,
-    pub hf_results: Vec<HfModelFile>,
     pub installed_versions: Vec<InstalledVersion>,
     pub releases: Vec<ReleaseEntry>,
     pub backends: Vec<BackendOption>,
@@ -132,7 +127,6 @@ pub struct LlamaManagerApp {
     pub extra_args_input: Entity<TextareaState>,
     pub mmproj_input: Entity<InputState>,
     pub draft_model_input: Entity<InputState>,
-    pub hf_repo_input: Entity<InputState>,
     pub models_search: Entity<InputState>,
     pub profiles_search: Entity<InputState>,
     pub panel_search: Entity<InputState>,
@@ -262,7 +256,6 @@ impl LlamaManagerApp {
             next_toast_id: 1,
             troubleshoot_report: Vec::new(),
             status_message: "Ready".into(),
-            hf_loading: false,
             releases_loading: false,
 
             focus_handle: cx.focus_handle(),
@@ -293,15 +286,12 @@ impl LlamaManagerApp {
             enable_jinja: true,
             config_adv_open: false,
             panel_est_open: false,
-            models_subview: ModelsSubview::Installed,
             selected_model_path: None,
             hovered_model_cells: std::collections::HashSet::new(),
             loaded_config_snapshot: None,
             lan_start_pending: false,
 
             local_models,
-            curated_models: default_curated_models(),
-            hf_results: Vec::new(),
             installed_versions: default_installed_versions(),
             releases: default_releases(),
             backends: default_backends(),
@@ -364,9 +354,6 @@ impl LlamaManagerApp {
             }),
             draft_model_input: cx.new(|cx| {
                 InputState::new(window, cx).placeholder("No drafter model linked (Optional)")
-            }),
-            hf_repo_input: cx.new(|cx| {
-                InputState::new(window, cx).placeholder("e.g. bartowski/Llama-3.2-3B-Instruct-GGUF")
             }),
             models_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search models")),
             profiles_search: cx

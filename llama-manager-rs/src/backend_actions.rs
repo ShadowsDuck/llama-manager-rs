@@ -16,8 +16,7 @@ use crate::backend::{
 use gpui_kit::component::{WindowExt as _, button::ButtonVariant};
 
 use crate::models::{
-    BackendOption, ExecMode, HfModelFile, InstalledVersion, LocalModel, ModelsSubview,
-    ReleaseEntry, Tab, ToastKind,
+    BackendOption, ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind,
 };
 
 /// Compares two paths, tolerating separators/case and missing directories
@@ -1292,7 +1291,6 @@ impl LlamaManagerApp {
     pub fn open_model_settings(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.select_model_by_path(path, window, cx);
         if self.selected_model_path.as_deref() == Some(path) {
-            self.models_subview = ModelsSubview::Installed;
             self.active_tab = Tab::Models;
         }
         cx.notify();
@@ -1884,142 +1882,6 @@ impl LlamaManagerApp {
                     break;
                 }
             }
-        })
-        .detach();
-    }
-
-    pub fn fetch_hf_repo_async(&mut self, cx: &mut Context<Self>) {
-        let repo = self.hf_repo_input.read(cx).value().to_string();
-        self.hf_loading = true;
-        self.status_message = format!("Fetching {repo}...").into();
-        cx.notify();
-
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { models_mgr::fetch_hf_repo_ggufs(&repo) })
-                .await;
-
-            let _ = this.update(cx, |app, cx| {
-                app.hf_loading = false;
-                match res {
-                    Ok(files) => {
-                        app.status_message = format!("Found {} GGUF files", files.len()).into();
-                        app.hf_results = files
-                            .into_iter()
-                            .map(|f| HfModelFile {
-                                filename: f.filename.into(),
-                                quant: f.quant.into(),
-                                size: f.size_formatted.into(),
-                                download_url: f.download_url,
-                            })
-                            .collect();
-                    }
-                    Err(e) => {
-                        app.status_message = e.clone().into();
-                        app.push_log(format!("[hf] {e}"));
-                        app.push_toast(ToastKind::Error, "Hugging Face Lookup Failed", e, cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub fn download_model_async(
-        &mut self,
-        url: String,
-        filename: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.active_download.is_some() {
-            self.push_toast(
-                ToastKind::Warning,
-                "Download in Progress",
-                "Please wait or cancel the active download first.",
-                cx,
-            );
-            cx.notify();
-            return;
-        }
-        let models_dir = PathBuf::from(&self.app_settings.models_dir);
-        self.download_cancel.store(false, Ordering::SeqCst);
-        let cancel = self.download_cancel.clone();
-        let shared = Arc::new(Mutex::new(Some(models_mgr::DownloadProgress {
-            filename: filename.clone(),
-            downloaded: 0,
-            total: 0,
-            percentage: 0.0,
-            speed_bps: 0.0,
-            status: format!("Connecting to download {filename}..."),
-        })));
-        self.active_download = shared.lock().ok().and_then(|g| g.clone());
-        self.status_message = format!("Starting download: {filename}").into();
-        let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        self.spawn_download_poller(shared.clone(), finished.clone(), cx);
-        cx.notify();
-
-        let shared_bg = shared.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let fname_done = filename.clone();
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    models_mgr::download_model_with_progress(
-                        &url,
-                        &models_dir,
-                        &filename,
-                        &cancel,
-                        |prog| {
-                            if let Ok(mut g) = shared_bg.lock() {
-                                *g = Some(prog);
-                            }
-                        },
-                    )
-                })
-                .await;
-
-            finished.store(true, Ordering::SeqCst);
-            if let Ok(mut g) = shared.lock() {
-                *g = None;
-            }
-            let _ = this.update_in(cx, |app, window, cx| {
-                app.active_download = None;
-                match res {
-                    Ok(_) => {
-                        app.status_message = format!("Downloaded {fname_done}").into();
-                        app.push_log(format!("[models] Downloaded {fname_done}"));
-                        app.push_toast(
-                            ToastKind::Success,
-                            "Download Complete",
-                            format!("{fname_done} is ready in your models folder."),
-                            cx,
-                        );
-                        app.refresh_models_from_disk_async(
-                            window,
-                            cx,
-                            ModelsScanCompletion::KeepSelection,
-                        );
-                    }
-                    Err(e) => {
-                        app.status_message = format!("Download failed: {e}").into();
-                        app.push_log(format!("[error] Download {fname_done}: {e}"));
-                        if e == download::DOWNLOAD_CANCELLED {
-                            app.push_toast(
-                                ToastKind::Info,
-                                "Cancelling",
-                                "Stopping active download...",
-                                cx,
-                            );
-                        } else {
-                            app.push_toast(ToastKind::Error, "Download Failed", e, cx);
-                        }
-                    }
-                }
-                cx.notify();
-            });
         })
         .detach();
     }
