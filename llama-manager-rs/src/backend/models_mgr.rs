@@ -205,7 +205,10 @@ fn format_mod_time(meta: &fs::Metadata) -> String {
         .unwrap_or_else(|| "Ready".to_string())
 }
 
-pub fn register_external_model(app_data_dir: &Path, source_path: &Path) -> Result<ModelInfo, String> {
+pub fn register_external_model(
+    app_data_dir: &Path,
+    source_path: &Path,
+) -> Result<ModelInfo, String> {
     let meta = fs::metadata(source_path).map_err(|e| format!("Cannot read file: {e}"))?;
     if meta.len() < 1024 * 1024 {
         return Err("Selected file is smaller than 1 MB or invalid GGUF".into());
@@ -232,7 +235,11 @@ pub fn register_external_model(app_data_dir: &Path, source_path: &Path) -> Resul
     })
 }
 
-pub fn delete_model(app_data_dir: &Path, model_path: &Path, is_external: bool) -> Result<(), String> {
+pub fn delete_model(
+    app_data_dir: &Path,
+    model_path: &Path,
+    is_external: bool,
+) -> Result<(), String> {
     let target = model_path.to_string_lossy().to_string();
     let mut paths = load_registered_paths(app_data_dir);
     let before = paths.len();
@@ -285,7 +292,8 @@ pub fn fetch_hf_repo_ggufs(repo_id: &str) -> Result<Vec<HuggingFaceFile>, String
                 .and_then(|n| n.to_str())
                 .unwrap_or(&s.rfilename)
                 .to_string();
-            let download_url = format!("https://huggingface.co/{repo}/resolve/main/{}", s.rfilename);
+            let download_url =
+                format!("https://huggingface.co/{repo}/resolve/main/{}", s.rfilename);
             HuggingFaceFile {
                 quant: detect_quant(&s.rfilename),
                 filename,
@@ -322,12 +330,8 @@ pub fn download_model_with_progress(
     let mut last_emit = std::time::Instant::now();
     let mut announced = false;
 
-    let downloaded = super::download::download_to_part(
-        url,
-        &part_path,
-        None,
-        cancel,
-        |received, total| {
+    let downloaded =
+        super::download::download_to_part(url, &part_path, None, cancel, |received, total| {
             let elapsed = started_at.elapsed().as_secs_f64().max(0.1);
             let pct = if total > 0 {
                 (received as f32 / total as f32) * 100.0
@@ -350,8 +354,7 @@ pub fn download_model_with_progress(
                     },
                 });
             }
-        },
-    )?;
+        })?;
 
     if dest_path.exists() {
         let _ = fs::remove_file(&dest_path);

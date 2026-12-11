@@ -26,7 +26,9 @@ pub struct HardwareInfo {
 static CACHED_HARDWARE: OnceLock<HardwareInfo> = OnceLock::new();
 
 pub fn detect_hardware() -> HardwareInfo {
-    CACHED_HARDWARE.get_or_init(detect_hardware_uncached).clone()
+    CACHED_HARDWARE
+        .get_or_init(detect_hardware_uncached)
+        .clone()
 }
 
 /// Instant non-blocking hardware placeholder for first-frame startup (< 1ms).
@@ -176,7 +178,10 @@ fn detect_windows(info: &mut HardwareInfo) {
     }
 
     if let Ok(out) = hidden_command("nvidia-smi")
-        .args(["--query-gpu=gpu_name,memory.total", "--format=csv,noheader,nounits"])
+        .args([
+            "--query-gpu=gpu_name,memory.total",
+            "--format=csv,noheader,nounits",
+        ])
         .output()
     {
         if out.status.success() {
@@ -222,10 +227,10 @@ fn detect_windows_vram_total(gpu_name: &str) -> Option<u64> {
     let mut best: Option<u64> = None;
     let mut matched: Option<u64> = None;
     for item in items {
-        let Some(vram) = item
-            .get("Vram")
-            .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-        else {
+        let Some(vram) = item.get("Vram").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        }) else {
             continue;
         };
         if vram == 0 {
@@ -267,7 +272,10 @@ fn detect_linux(info: &mut HardwareInfo) {
     }
 
     if let Ok(out) = hidden_command("nvidia-smi")
-        .args(["--query-gpu=gpu_name,memory.total", "--format=csv,noheader,nounits"])
+        .args([
+            "--query-gpu=gpu_name,memory.total",
+            "--format=csv,noheader,nounits",
+        ])
         .output()
     {
         if out.status.success() {
@@ -309,9 +317,16 @@ fn extract_gpu_name_from_json(json_str: &str) -> Option<String> {
             .filter_map(|item| item.get("Name").and_then(|v| v.as_str()))
             .find(|name| {
                 let l = name.to_lowercase();
-                l.contains("nvidia") || l.contains("rtx") || l.contains("geforce") || l.contains("amd") || l.contains("radeon")
+                l.contains("nvidia")
+                    || l.contains("rtx")
+                    || l.contains("geforce")
+                    || l.contains("amd")
+                    || l.contains("radeon")
             })
-            .or_else(|| arr.first().and_then(|item| item.get("Name").and_then(|v| v.as_str())))
+            .or_else(|| {
+                arr.first()
+                    .and_then(|item| item.get("Name").and_then(|v| v.as_str()))
+            })
             .map(|s| s.trim().to_string()),
         serde_json::Value::Object(map) => map
             .get("Name")

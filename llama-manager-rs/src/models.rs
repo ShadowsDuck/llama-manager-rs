@@ -141,7 +141,13 @@ pub struct ReleaseEntry {
     pub target: SharedString,
     pub installed: bool,
     pub raw: Option<crate::backend::release_mgr::ReleaseInfo>,
-    pub target_select: Option<gpui_kit::Entity<gpui_kit::component::select::SelectState<gpui_kit::component::select::SearchableVec<SharedString>>>>,
+    pub target_select: Option<
+        gpui_kit::Entity<
+            gpui_kit::component::select::SelectState<
+                gpui_kit::component::select::SearchableVec<SharedString>,
+            >,
+        >,
+    >,
     pub selected_variant: String,
 }
 

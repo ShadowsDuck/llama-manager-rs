@@ -172,7 +172,11 @@ pub fn load_model_config(app_data_dir: &Path, model_path: &Path) -> ServerConfig
     cfg
 }
 
-pub fn save_model_config(app_data_dir: &Path, model_path: &Path, cfg: &ServerConfig) -> Result<(), String> {
+pub fn save_model_config(
+    app_data_dir: &Path,
+    model_path: &Path,
+    cfg: &ServerConfig,
+) -> Result<(), String> {
     let path = model_config_path(app_data_dir, model_path);
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
     fs::write(path, json).map_err(|e| e.to_string())
@@ -200,7 +204,11 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
     if is_cpu_only {
         args.extend(["-ngl".into(), "0".into(), "--device".into(), "none".into()]);
     } else if cfg.execution_mode == "gpu" {
-        let ngl = if cfg.gpu_layers <= 0 { 99 } else { cfg.gpu_layers };
+        let ngl = if cfg.gpu_layers <= 0 {
+            99
+        } else {
+            cfg.gpu_layers
+        };
         args.extend(["-ngl".into(), ngl.to_string()]);
     } else {
         args.extend(["-ngl".into(), cfg.gpu_layers.max(0).to_string()]);
@@ -238,10 +246,7 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
                 "none".into(),
             ]);
         } else if cfg.draft_gpu_layers > 0 {
-            args.extend([
-                "--spec-draft-ngl".into(),
-                cfg.draft_gpu_layers.to_string(),
-            ]);
+            args.extend(["--spec-draft-ngl".into(), cfg.draft_gpu_layers.to_string()]);
         }
     }
     if !cfg.draft_spec_type.is_empty() && cfg.draft_spec_type != "none" {
@@ -280,7 +285,10 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
         args.extend(["--typical".into(), format!("{:.2}", cfg.typical_p)]);
     }
     if cfg.repeat_penalty > 0.0 {
-        args.extend(["--repeat-penalty".into(), format!("{:.2}", cfg.repeat_penalty)]);
+        args.extend([
+            "--repeat-penalty".into(),
+            format!("{:.2}", cfg.repeat_penalty),
+        ]);
     }
     if cfg.repeat_last_n > 0 {
         args.extend(["--repeat-last-n".into(), cfg.repeat_last_n.to_string()]);
@@ -513,9 +521,8 @@ impl ServerRuntime {
             if cfg.model_path.trim().is_empty() {
                 return Err("No model file selected".into());
             }
-            let meta = fs::metadata(&cfg.model_path).map_err(|_| {
-                format!("Selected model file does not exist: {}", cfg.model_path)
-            })?;
+            let meta = fs::metadata(&cfg.model_path)
+                .map_err(|_| format!("Selected model file does not exist: {}", cfg.model_path))?;
             if meta.len() < 1024 * 1024 {
                 return Err(format!("Invalid or empty model file: {}", cfg.model_path));
             }
@@ -546,7 +553,11 @@ impl ServerRuntime {
             .stderr(Stdio::piped());
 
         if let Ok(existing_path) = std::env::var("PATH") {
-            let sep = if cfg!(target_os = "windows") { ";" } else { ":" };
+            let sep = if cfg!(target_os = "windows") {
+                ";"
+            } else {
+                ":"
+            };
             cmd.env("PATH", format!("{}{sep}{existing_path}", bin_dir.display()));
         }
 
@@ -724,7 +735,10 @@ pub fn run_troubleshoot_checks(app_data_dir: &Path, bin_dir: &Path, port: u16) -
     if cfg!(target_os = "windows") {
         let cuda_dll = bin_dir.join("ggml-cuda.dll");
         if cuda_dll.exists() {
-            report.push(format!("[diag] OK: CUDA backend DLL present ({})", cuda_dll.display()));
+            report.push(format!(
+                "[diag] OK: CUDA backend DLL present ({})",
+                cuda_dll.display()
+            ));
         }
     }
     report
@@ -769,7 +783,11 @@ mod tests {
 
         cfg.reasoning_effort = "high".into();
         let high_args = build_server_args(&cfg);
-        assert!(high_args.windows(2).any(|w| w == ["--reasoning-effort", "high"]));
+        assert!(
+            high_args
+                .windows(2)
+                .any(|w| w == ["--reasoning-effort", "high"])
+        );
     }
 
     #[test]

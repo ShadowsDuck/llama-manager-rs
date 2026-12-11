@@ -1,10 +1,6 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
-use gpui_kit::component::{
-    ActiveTheme, Sizable as _,
-    button::ButtonVariants as _,
-    h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme, Sizable as _, button::ButtonVariants as _, h_flex, v_flex};
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
@@ -18,7 +14,11 @@ use crate::ui::{
 };
 
 impl LlamaManagerApp {
-    pub fn render_releases(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_releases(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme();
         let rel_len = self.releases.len();
         let diag_lines = self.troubleshoot_report.clone();

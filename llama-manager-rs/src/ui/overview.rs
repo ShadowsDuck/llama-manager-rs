@@ -1074,8 +1074,7 @@ impl LlamaManagerApp {
                     let used = if multi {
                         list_used
                     } else {
-                        vram_used_for_display(Some(list_used), live.vram_used)
-                            .unwrap_or(list_used)
+                        vram_used_for_display(Some(list_used), live.vram_used).unwrap_or(list_used)
                     };
                     format_bytes(used.saturating_sub(reserved_first))
                 })
@@ -1601,10 +1600,7 @@ mod tests {
 
     #[test]
     fn single_gpu_prefers_live_vram() {
-        assert_eq!(
-            vram_used_for_display(Some(798), Some(7_100)),
-            Some(7_100)
-        );
+        assert_eq!(vram_used_for_display(Some(798), Some(7_100)), Some(7_100));
     }
 
     #[test]

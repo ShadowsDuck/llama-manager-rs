@@ -107,9 +107,17 @@ pub fn is_asset_compatible_with_host(asset_name: &str) -> bool {
 }
 
 pub fn is_specialized_build(lower: &str) -> bool {
-    ["openvino", "sycl", "opencl", "adreno", "snapdragon", "s390x", "xcframework"]
-        .iter()
-        .any(|s| lower.contains(s))
+    [
+        "openvino",
+        "sycl",
+        "opencl",
+        "adreno",
+        "snapdragon",
+        "s390x",
+        "xcframework",
+    ]
+    .iter()
+    .any(|s| lower.contains(s))
 }
 
 pub fn cuda_version_of(lower: &str) -> String {
@@ -226,7 +234,10 @@ pub fn variant_display_name(variant: &str) -> &'static str {
     }
 }
 
-pub fn get_installed_versions(app_data_dir: &Path, active_version: &str) -> Vec<InstalledVersionInfo> {
+pub fn get_installed_versions(
+    app_data_dir: &Path,
+    active_version: &str,
+) -> Vec<InstalledVersionInfo> {
     let backends_dir = app_data_dir.join("backends");
     let exe_name = server_exe_name();
     let mut versions = Vec::new();
@@ -265,7 +276,11 @@ pub fn get_installed_versions(app_data_dir: &Path, active_version: &str) -> Vec<
     versions
 }
 
-pub fn resolve_active_bin_dir(app_data_dir: &Path, active_version: &str, active_backend: &str) -> PathBuf {
+pub fn resolve_active_bin_dir(
+    app_data_dir: &Path,
+    active_version: &str,
+    active_backend: &str,
+) -> PathBuf {
     let backends = app_data_dir.join("backends");
     let exe = server_exe_name();
 
@@ -449,11 +464,7 @@ pub fn download_and_install_release(
         .iter()
         .filter_map(|a| {
             let score = score_primary_asset(&a.name.to_lowercase(), variant);
-            if score >= 0 {
-                Some((score, a))
-            } else {
-                None
-            }
+            if score >= 0 { Some((score, a)) } else { None }
         })
         .max_by_key(|(score, _)| *score)
         .map(|(_, a)| a)
@@ -798,10 +809,7 @@ fn extract_zip(src_zip: &Path, dst_dir: &Path) -> Result<(), String> {
         let declared_size = entry.size();
         if mode.is_some_and(|m| m & 0o170000 == 0o120000) {
             if declared_size > MAX_TAR_METADATA_BYTES {
-                return Err(format!(
-                    "Symlink target for {} is too large",
-                    rel.display()
-                ));
+                return Err(format!("Symlink target for {} is too large", rel.display()));
             }
             let mut target = String::new();
             entry
@@ -1086,7 +1094,10 @@ fn flatten_single_root_dir(dest: &Path, exclude: Option<&Path>) -> Result<(), St
     let mut files = 0usize;
     for entry in entries.flatten() {
         let path = entry.path();
-        if excluded.as_ref().is_some_and(|e| path.canonicalize().ok().as_ref() == Some(e)) {
+        if excluded
+            .as_ref()
+            .is_some_and(|e| path.canonicalize().ok().as_ref() == Some(e))
+        {
             continue;
         }
         if path.is_dir() {
@@ -1143,8 +1154,8 @@ fn find_file_recursive(dir: &Path, file_name: &str, depth: usize) -> Option<Path
 }
 
 fn move_dir_contents(from: &Path, to: &Path) -> Result<(), String> {
-    let entries = fs::read_dir(from)
-        .map_err(|e| format!("Failed to read {}: {e}", from.display()))?;
+    let entries =
+        fs::read_dir(from).map_err(|e| format!("Failed to read {}: {e}", from.display()))?;
     let items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     for item in items {
         let Some(name) = item.file_name() else {
@@ -1271,10 +1282,7 @@ mod tests {
         let archive = root.join("llama-b1-bin-win-cpu-x64.zip");
         write_zip(
             &archive,
-            &[
-                ("llama-server.exe", b"exe"),
-                ("ggml-cpu.dll", b"dll"),
-            ],
+            &[("llama-server.exe", b"exe"), ("ggml-cpu.dll", b"dll")],
         );
 
         extract_archive(&archive, &dst).unwrap();
@@ -1322,13 +1330,7 @@ mod tests {
         let dst = root.join("dst");
         fs::create_dir_all(&dst).unwrap();
         let mut tar = Vec::new();
-        let header = tar_header(
-            "bomb.bin",
-            b'0',
-            0o644,
-            MAX_EXTRACTED_BYTES + 1,
-            "",
-        );
+        let header = tar_header("bomb.bin", b'0', 0o644, MAX_EXTRACTED_BYTES + 1, "");
         tar.extend_from_slice(&header);
         let archive = root.join("bomb.tar.gz");
         fs::write(&archive, gzip(&finish_tar(tar))).unwrap();
@@ -1373,13 +1375,7 @@ mod tests {
         );
         push_tar_file(&mut tar, "ignored", b"binary");
         let long_name = "llama-b1/libggml-long-name.so\0";
-        push_tar_entry(
-            &mut tar,
-            "././@LongLink",
-            b'L',
-            long_name.as_bytes(),
-            "",
-        );
+        push_tar_entry(&mut tar, "././@LongLink", b'L', long_name.as_bytes(), "");
         push_tar_file(&mut tar, "ignored2", b"library");
         let archive = root.join("long.tar.gz");
         fs::write(&archive, gzip(&finish_tar(tar))).unwrap();

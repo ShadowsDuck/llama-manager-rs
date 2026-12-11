@@ -1,11 +1,6 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
-use gpui_kit::component::{
-    ActiveTheme, Sizable as _,
-    button::ButtonVariants as _,
-    h_flex,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme, Sizable as _, button::ButtonVariants as _, h_flex, v_flex};
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
@@ -16,7 +11,11 @@ use crate::ui::theme::{bg_input, border_subtle, primary};
 use crate::ui::{accent_badge, neutral_badge, success_badge, surface_card, surface_header};
 
 impl LlamaManagerApp {
-    pub fn render_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme();
         let active_backend_name = self
             .backends
