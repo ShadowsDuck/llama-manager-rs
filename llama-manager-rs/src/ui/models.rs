@@ -605,7 +605,14 @@ impl LlamaManagerApp {
                                                                 .child(SharedString::from(
                                                                     row.filename.clone(),
                                                                 )),
-                                                        ),
+                                                        )
+                                                        .when(row.is_external, |cell| {
+                                                            cell.child(
+                                                                div().flex_shrink_0().child(
+                                                                    accent_badge("external"),
+                                                                ),
+                                                            )
+                                                        }),
                                                 ),
                                             )
                                             .child(
