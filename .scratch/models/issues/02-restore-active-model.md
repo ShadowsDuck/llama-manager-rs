@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] import โมเดลใหม่ → โมเดลที่เลือกอยู่ยังถูกเลือก
-- [ ] Refresh รายชื่อ → โมเดลที่เลือกอยู่ยังถูกเลือก (อ้าง path ไม่ใช่ index)
-- [ ] ตั้ง default model → เปิดแอปใหม่เลือกตัวนั้น (ไม่ใช่ตัวเลือกครั้งล่าสุด)
-- [ ] โมเดลที่เลือกถูกลบไปแล้ว แต่ default ยังอยู่ → fallback ไป default model
-- [ ] โมเดลที่เลือกและ default หายทั้งคู่ → เลือกตัวแรก โหลด config และตั้ง snapshot ใหม่
-- [ ] หลัง fallback ต้องไม่ขึ้น Unsaved Changes ปลอม และสลับโมเดลได้ทันที
-- [ ] default model หายจากดิสก์ → คงค่าใน settings และแสดง `<ชื่อ> (missing)` พร้อมคำเตือน ไม่แทนที่ด้วยตัวบนสุด
+- [x] import โมเดลใหม่ → โมเดลที่เลือกอยู่ยังถูกเลือก
+- [x] Refresh รายชื่อ → โมเดลที่เลือกอยู่ยังถูกเลือก (อ้าง path ไม่ใช่ index)
+- [x] ตั้ง default model → เปิดแอปใหม่เลือกตัวนั้น (ไม่ใช่ตัวเลือกครั้งล่าสุด)
+- [x] โมเดลที่เลือกถูกลบไปแล้ว แต่ default ยังอยู่ → fallback ไป default model
+- [x] โมเดลที่เลือกและ default หายทั้งคู่ → เลือกตัวแรก โหลด config และตั้ง snapshot ใหม่
+- [x] หลัง fallback ต้องไม่ขึ้น Unsaved Changes ปลอม และสลับโมเดลได้ทันที
+- [x] default model หายจากดิสก์ → คงค่าใน settings และแสดง `<ชื่อ> (missing)` พร้อมคำเตือน ไม่แทนที่ด้วยตัวบนสุด
