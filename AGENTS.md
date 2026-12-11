@@ -100,3 +100,17 @@ Report in Thai, keeping technical terms in English. Commit messages are English,
 
 - **Repo changed:** changed files + brief descriptions; commit hash or "No commit" with reason; commands run and results (baseline vs after); agent-verified checks; remaining user actions and GUI results ("reported by user"); risks/limitations/surprises.
 - **Read-only task:** findings; "No commit"; commands run (if any); risks/limitations/surprises.
+
+## Agent skills
+
+### Issue tracker
+
+Local markdown issues live under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default triage label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context domain docs. See `docs/agents/domain.md`.
