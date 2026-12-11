@@ -393,6 +393,17 @@ impl LlamaManagerApp {
     ) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let models_dir = self.app_settings.models_dir.clone();
+        let has_model_rows = self
+            .models_table
+            .as_ref()
+            .is_some_and(|delegate| !delegate.rows().is_empty());
+        let empty_message = if self.models_loading {
+            "Scanning models..."
+        } else if self.models_table.is_none() {
+            "Models table is not ready."
+        } else {
+            "No models match."
+        };
 
         v_flex()
             .w_full()
@@ -432,7 +443,15 @@ impl LlamaManagerApp {
                                     .text_xs()
                                     .text_color(muted)
                                     .child(models_dir.clone()),
-                            ),
+                            )
+                            .when(self.models_loading && has_model_rows, |this| {
+                                this.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child("Scanning models..."),
+                                )
+                            }),
                     )
                     .child(div().flex_1().min_w_0())
                     .child(
@@ -704,11 +723,7 @@ impl LlamaManagerApp {
                     .p(px(16.))
                     .text_xs()
                     .text_color(muted)
-                    .child(if self.models_loading {
-                        "Scanning models..."
-                    } else {
-                        "No models match."
-                    })
+                    .child(empty_message)
                     .into_any_element(),
                 None => div()
                     .flex_1()
@@ -716,11 +731,7 @@ impl LlamaManagerApp {
                     .p(px(16.))
                     .text_xs()
                     .text_color(muted)
-                    .child(if self.models_loading {
-                        "Scanning models..."
-                    } else {
-                        "Models table is not ready."
-                    })
+                    .child(empty_message)
                     .into_any_element(),
             })
     }

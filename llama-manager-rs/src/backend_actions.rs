@@ -35,7 +35,7 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ModelsScanCompletion {
-    SyncOnly,
+    NoFollowUp,
     LoadActiveConfig,
     SelectFirstAndLoad,
 }
@@ -610,7 +610,7 @@ impl LlamaManagerApp {
                 app.sync_models_table(cx);
                 app.sync_select_models(window, cx);
                 match completion {
-                    ModelsScanCompletion::SyncOnly => {}
+                    ModelsScanCompletion::NoFollowUp => {}
                     ModelsScanCompletion::LoadActiveConfig => {
                         app.load_active_model_config(window, cx);
                     }
@@ -1270,11 +1270,14 @@ impl LlamaManagerApp {
                 if was_selected {
                     self.selected_model_path = None;
                     self.loaded_config_snapshot = None;
+                    self.model_config_generation = self.model_config_generation.wrapping_add(1);
                 }
+                self.local_models.retain(|m| m.path != path);
+                self.sync_models_table(cx);
                 let completion = if was_selected {
                     ModelsScanCompletion::SelectFirstAndLoad
                 } else {
-                    ModelsScanCompletion::SyncOnly
+                    ModelsScanCompletion::NoFollowUp
                 };
                 self.refresh_models_from_disk_async(window, cx, completion);
             }
@@ -1528,7 +1531,9 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         };
-        self.status_message = "Reading GGUF metadata...".into();
+        let previous_status = self.status_message.clone();
+        let loading_status: SharedString = "Reading GGUF metadata...".into();
+        self.status_message = loading_status.clone();
         cx.notify();
         let bg_path = model_path.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -1536,8 +1541,11 @@ impl LlamaManagerApp {
                 .background_executor()
                 .spawn(async move { gguf_parser::extract_model_parameters(Path::new(&bg_path)) })
                 .await;
-            let _ = this.update_in(cx, |app, window, cx| {
+            let _ = this.update_in(cx, move |app, window, cx| {
                 if app.active_model_path(cx).as_deref() != Some(model_path.as_str()) {
+                    if app.status_message == loading_status {
+                        app.status_message = previous_status;
+                    }
                     return;
                 }
                 match res {
@@ -1619,7 +1627,7 @@ impl LlamaManagerApp {
                             app.refresh_models_from_disk_async(
                                 window,
                                 cx,
-                                ModelsScanCompletion::SyncOnly,
+                                ModelsScanCompletion::NoFollowUp,
                             );
                         }
                         Err(e) => app.status_message = e.into(),
@@ -1672,7 +1680,11 @@ impl LlamaManagerApp {
                     let _ = settings::save_settings(&app.bootstrap_dir, &app.app_settings);
                     app.models_dir_input
                         .update(cx, |inp, cx| inp.set_value(dir_str, window, cx));
-                    app.refresh_models_from_disk_async(window, cx, ModelsScanCompletion::SyncOnly);
+                    app.refresh_models_from_disk_async(
+                        window,
+                        cx,
+                        ModelsScanCompletion::NoFollowUp,
+                    );
                     cx.notify();
                 });
             }
@@ -1708,7 +1720,7 @@ impl LlamaManagerApp {
                     app.refresh_models_from_disk_async(
                         window,
                         cx,
-                        ModelsScanCompletion::SyncOnly,
+                        ModelsScanCompletion::NoFollowUp,
                     );
                     app.refresh_versions_and_backends();
                     cx.notify();
@@ -1888,7 +1900,7 @@ impl LlamaManagerApp {
                         app.refresh_models_from_disk_async(
                             window,
                             cx,
-                            ModelsScanCompletion::SyncOnly,
+                            ModelsScanCompletion::NoFollowUp,
                         );
                     }
                     Err(e) => {
@@ -2213,7 +2225,7 @@ mod tests {
     }
 
     #[test]
-    fn first_model_is_active_without_default_match() {
+    fn first_model_is_active_without_default() {
         let disk = vec![
             disk_model("a.gguf", "/models/a.gguf"),
             disk_model("b.gguf", "/models/b.gguf"),
