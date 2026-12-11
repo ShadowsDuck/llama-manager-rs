@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] สแกนโฟลเดอร์ 10k ไฟล์ → UI ยังตอบสนอง
-- [ ] ระหว่างสแกนมี loading state และผลแสดงเมื่อเสร็จ
+- [x] สแกนโฟลเดอร์ 10k ไฟล์ → UI ยังตอบสนอง
+- [x] ระหว่างสแกนมี loading state และผลแสดงเมื่อเสร็จ

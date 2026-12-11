@@ -22,4 +22,4 @@
 - [ ] `Edit in Model` (Overview launcher/detail) → Models panel ของโมเดลที่เลือก (Windows: ☐, Linux: ☐, macOS: ☐)
 - [ ] Models: ลบโมเดล → dialog ยืนยันระบุชื่อไฟล์ (external = unlink ไม่ลบไฟล์จริง); ยกเลิกแล้วไฟล์ยังอยู่; ลบไม่ได้ → error toast จริง (Windows: ☐, Linux: ☐, macOS: ☐)
 - [ ] Import GGUF จาก path ภายนอก (Windows: ☐, Linux: ☐, macOS: ☐)
-- [ ] สแกนโฟลเดอร์โมเดลใหญ่ → UI ไม่ค้าง (Windows: ☐, Linux: ☐, macOS: ☐)
+- [x] สแกนโฟลเดอร์โมเดลใหญ่ → UI ไม่ค้าง (Windows: ☑, Linux: ☐, macOS: ☐)
