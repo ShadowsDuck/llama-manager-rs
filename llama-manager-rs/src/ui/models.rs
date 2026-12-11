@@ -1154,6 +1154,7 @@ impl LlamaManagerApp {
                             .w_full()
                             .justify_between()
                             .items_center()
+                            .mt(px(8.))
                             .text_xs()
                             .child(div().text_color(muted).child("RAM"))
                             .child(div().font_family("Consolas").text_color(secondary).child(
@@ -2347,6 +2348,7 @@ impl LlamaManagerApp {
                         h_flex()
                             .w_full()
                             .min_w_0()
+                            .mt(px(8.))
                             .gap(px(8.))
                             .items_center()
                             .child(div().flex_1().min_w_0().child(clean_input_disableable(
@@ -2952,15 +2954,15 @@ enum SortTarget {
 fn meter(fraction: f32, color: gpui_kit::Hsla, over: bool) -> gpui_kit::Div {
     div()
         .w_full()
-        .h(px(4.))
-        .rounded(px(2.))
+        .h(px(6.))
+        .rounded(px(3.))
         .bg(raised())
         .overflow_hidden()
         .child(
             div()
                 .h_full()
                 .w(relative(fraction.clamp(0.0, 1.0)))
-                .rounded(px(2.))
+                .rounded(px(3.))
                 .bg(if over { warning() } else { color }),
         )
 }
@@ -2977,11 +2979,14 @@ fn meter_segments(segments: &[(u64, gpui_kit::Hsla)], capacity: u64, over: bool)
         .bg(raised())
         .overflow_hidden()
         .when(over, |bar| bar.border_1().border_color(warning()))
-        .children(segments.iter().map(|(size, color)| {
+        .children(segments.iter().enumerate().map(|(index, (size, color))| {
+            let last = segments.len().saturating_sub(1);
             div()
                 .h_full()
                 .min_w_0()
                 .w(relative((*size as f32 / capacity as f32).clamp(0.0, 1.0)))
+                .when(index == 0, |el| el.rounded_l_full())
+                .when(index == last, |el| el.rounded_r_full())
                 .bg(*color)
         }))
         .when(total == 0, |bar| bar.child(div().flex_1()))
