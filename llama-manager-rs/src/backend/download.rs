@@ -18,6 +18,7 @@ const CHUNK_BYTES: usize = 128 * 1024;
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const API_READ_TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const DOWNLOAD_CANCELLED: &str = "Download cancelled";
 
 pub(crate) fn http_agent(read_timeout: Duration) -> ureq::Agent {
     ureq::AgentBuilder::new()
@@ -54,7 +55,7 @@ pub fn download_to_part(
 fn download_cancelled(cancel: &Arc<AtomicBool>) -> Option<String> {
     cancel
         .load(Ordering::Relaxed)
-        .then(|| "Download cancelled".to_string())
+        .then(|| DOWNLOAD_CANCELLED.to_string())
 }
 
 fn download_to_part_with_read_timeout(

@@ -9,7 +9,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window, px};
 
 use crate::LlamaManagerApp;
 use crate::backend::{
-    gguf_parser, hardware, instance, log_parse, models_mgr, release_mgr, runtime_metrics,
+    download, gguf_parser, hardware, instance, log_parse, models_mgr, release_mgr, runtime_metrics,
     server_mgr::{self, ServerConfig},
     settings,
 };
@@ -1798,7 +1798,9 @@ impl LlamaManagerApp {
                     Err(e) => {
                         app.status_message = format!("Download failed: {e}").into();
                         app.push_log(format!("[error] Download {fname_done}: {e}"));
-                        app.push_toast(ToastKind::Error, "Download Failed", e, cx);
+                        if e != download::DOWNLOAD_CANCELLED {
+                            app.push_toast(ToastKind::Error, "Download Failed", e, cx);
+                        }
                     }
                 }
                 cx.notify();
@@ -1997,7 +1999,9 @@ impl LlamaManagerApp {
                     Err(e) => {
                         app.status_message = format!("Install failed: {e}").into();
                         app.push_log(format!("[error] Release install: {e}"));
-                        app.push_toast(ToastKind::Error, "Install Failed", e, cx);
+                        if e != download::DOWNLOAD_CANCELLED {
+                            app.push_toast(ToastKind::Error, "Install Failed", e, cx);
+                        }
                     }
                 }
                 cx.notify();
