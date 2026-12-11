@@ -93,14 +93,16 @@ impl LlamaManagerApp {
                     .selected(!installed),
             )
             .on_click(move |indices, _window, cx| {
-                let _ = weak.update_in(cx, |this, _, cx| {
-                    if indices.contains(&0) {
-                        this.models_subview = ModelsSubview::Installed;
-                    } else if indices.contains(&1) {
-                        this.models_subview = ModelsSubview::Discover;
-                    }
-                    cx.notify();
-                });
+                if let Some(entity) = weak.upgrade() {
+                    entity.update(cx, |this, cx| {
+                        if indices.contains(&0) {
+                            this.models_subview = ModelsSubview::Installed;
+                        } else if indices.contains(&1) {
+                            this.models_subview = ModelsSubview::Discover;
+                        }
+                        cx.notify();
+                    });
+                }
             })
     }
 
@@ -1384,10 +1386,11 @@ impl LlamaManagerApp {
                         .child(switch_box(clean_switch_disableable(
                             "panel-vision-sw",
                             has_mmproj,
-                            move |checked, _, cx| {
+                            move |checked, window, cx| {
                                 let weak = vision_weak.clone();
                                 let target = mmproj_target.clone();
-                                let _ = weak.update_in(cx, |this, window, cx| {
+                                if let Some(entity) = weak.upgrade() {
+                                    entity.update(cx, |this, cx| {
                                     if *checked {
                                         this.link_file_dialog(
                                             "Select Vision Projector (mmproj)",
@@ -1401,7 +1404,8 @@ impl LlamaManagerApp {
                                         });
                                         cx.notify();
                                     }
-                                });
+                                    });
+                                }
                             },
                             window,
                             cx,

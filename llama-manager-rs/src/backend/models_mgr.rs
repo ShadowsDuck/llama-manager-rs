@@ -399,6 +399,55 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn delete_unregisters_external_model_and_keeps_file() {
+        let root = temp_root("delete-external");
+        let data = root.join("data");
+        let models = root.join("models");
+        let outside = root.join("outside");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&models).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let file = outside.join("external-model.gguf");
+        write_gguf(&file);
+        register_external_model(&data, &file).unwrap();
+
+        let listed = list_local_models(&models, &data);
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].is_external);
+
+        delete_model(&data, Path::new(&listed[0].path), listed[0].is_external).unwrap();
+        assert!(file.exists());
+        assert!(load_registered_paths(&data).is_empty());
+        assert!(list_local_models(&models, &data).is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_walk_found_model_removes_file_and_registration() {
+        let root = temp_root("delete-walk-found");
+        let data = root.join("data");
+        let drive = root.join("drive");
+        let downloads = drive.join("Users").join("ShadowsDuck").join("Downloads");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&downloads).unwrap();
+        let file = downloads.join("Qwen3.5-2B-UD-IQ2_XXS.gguf");
+        write_gguf(&file);
+        register_external_model(&data, &file).unwrap();
+
+        let listed = list_local_models(&drive, &data);
+        assert_eq!(listed.len(), 1);
+        assert!(!listed[0].is_external);
+
+        delete_model(&data, Path::new(&listed[0].path), listed[0].is_external).unwrap();
+        assert!(!file.exists());
+        assert!(load_registered_paths(&data).is_empty());
+        assert!(list_local_models(&drive, &data).is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
     fn write_gguf(path: &Path) {
         fs::write(path, vec![0u8; 1024 * 1024 + 1]).unwrap();
     }

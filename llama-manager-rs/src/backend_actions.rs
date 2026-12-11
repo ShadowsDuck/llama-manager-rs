@@ -377,9 +377,7 @@ impl LlamaManagerApp {
 
     pub fn start_instance(&mut self, cx: &mut Context<Self>) {
         if self.models_loading {
-            self.push_log(
-                "[warn] Model scan in progress; server start waits until it finishes.",
-            );
+            self.push_log("[warn] Model scan in progress; server start waits until it finishes.");
             return;
         }
         let profile = self.launcher_profile(cx);
@@ -1339,10 +1337,12 @@ impl LlamaManagerApp {
                 .description(description.clone())
                 .ok_text("Delete")
                 .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, _window, cx| {
-                    let _ = weak.update_in(cx, |this, window, cx| {
-                        this.delete_model_by_path(&dialog_path, window, cx);
-                    });
+                .on_ok(move |_, window, cx| {
+                    if let Some(entity) = weak.upgrade() {
+                        entity.update(cx, |this, cx| {
+                            this.delete_model_by_path(&dialog_path, window, cx);
+                        });
+                    }
                     true
                 })
         });
