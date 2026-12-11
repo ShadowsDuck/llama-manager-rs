@@ -1,129 +1,67 @@
-# Llama Manager RS — Backlog
+# Llama Manager RS — Backlog (Archive)
 
-> **แหล่งเดียว (single source of truth)** ของงานที่เหลือทั้งหมด: บั๊ก + ฟีเจอร์ที่ยังไม่ port
-> ถ้าเอกสารอื่นขัดกับไฟล์นี้ ให้ถือว่าไฟล์นี้ถูกต้อง
+> **ไฟล์นี้เป็น archive แล้วตั้งแต่ 2026-12-11** งานที่ยังไม่เสร็จย้ายไปอยู่ใต้ `.scratch/<feature>/issues/` ตาม Matt workflow (หนึ่ง ticket ต่อหนึ่งไฟล์) ดูตารางดัชนีด้านล่าง
 >
-> - ใช้ **symbol/function name** ในการค้นหา ไม่ใช้ line number (เลขบรรทัดจะเลื่อน)
-> - ฟีเจอร์ที่ยังเป็น ❌/⚠️ อยู่ **ห้ามลบไฟล์ Go ต้นทาง** — ดู [CLEANUP_PLAN.md](./CLEANUP_PLAN.md)
-
-## Legend
-
-**สถานะ**
-
-| สัญลักษณ์ | ความหมาย |
-|---|---|
-| ✅ | ใช้งานได้ |
-| ⚠️ | ทำงานแต่มีบั๊ก/ไม่สมบูรณ์ (ดู ID ที่อ้างในหมายเหตุ) |
-| ❌ | ยังไม่ทำ |
-| — | ตัดทิ้งโดยเจตนา |
-| `TODO` / `DOING` / `DONE` | สถานะงานบั๊ก |
-
-**Priority**
-- `P0` = ต้องมีก่อนประกาศว่า port เสร็จ (กระทบความถูกต้อง/ความปลอดภัย/การใช้งานหลัก)
-- `P1` = ควรมี (UX / ความครบถ้วน)
-- `P2` = nice to have / ทำภายหลังได้
-
-**Effort:** `S` ≈ ครึ่งวัน, `M` ≈ 1–2 วัน, `L` ≈ 3+ วัน (รวม test)
-
-> **ไม่มีตารางสรุปตัวเลข** โดยเจตนา — ตารางด้านล่างคือข้อมูลจริง ไม่ต้อง sync ตัวเลขซ้ำอีกที่
+> ไฟล์นี้คงไว้เพื่อ: (1) บันทึกงานที่เสร็จแล้วพร้อมหลักฐาน verify, (2) ตาราง parity ในข้อ 3 เป็นสินค้าคงคลังของฟีเจอร์ Go → Rust
+>
+> ห้ามเพิ่มงาน active ลงไฟล์นี้ ให้สร้าง ticket ใต้ `.scratch/` แทน และแก้ `docs/agents/issue-tracker.md` เป็นแหล่ง convention ของ tracker
 
 ---
 
-## 1. เริ่มตรงไหน (priority queue)
+## ดัชนีงาน active ที่ย้ายแล้ว
 
-### P0 — ความถูกต้อง/ความปลอดภัยของ process/filesystem
-
-| ลำดับ | ID | งาน | depends | effort |
-|---|---|---|---|---|
-| 1 | C-01 | ลบ global kill → เก็บ PID + Job Object + single-instance + graceful stop | — | L |
-| 2 | C-02 | stop server ก่อน uninstall + propagate error | C-01 | S |
-| 3 | C-04 | แก้ `resolve_active_bin_dir()` ให้สลับ backend ได้จริง | — | M |
-| 4 | C-05 | persist `app_data_dir` ผ่าน bootstrap dir + migration | — | M |
-| 5 | C-03 | รองรับ `.tar.gz` | L-02 | M |
-| 6 | H-03 | ตรวจ content-length/checksum ก่อน rename | — | M |
-| 7 | H-04 | ตั้ง timeout ทุก HTTP call | — | S |
-| 8 | H-01 | capability detection ของ CLI flags | — | M |
-| 9 | H-02 | tokenizer สำหรับ `extra_args` | — | S |
-
-**Definition of done ของ P0**
-- ไม่มี orphan process หลังปิดแอป
-- server ที่รันจากภายนอกไม่ถูกฆ่า
-- ติดตั้ง/สลับ backend ได้บน Windows และ Linux
-- download ที่ขาดกลางทางต้องไม่ถูกนับว่าสำเร็จ
-
-### P1 — UX และความถูกต้องของ state
-
-| ลำดับ | ID | งาน |
-|---|---|---|
-| 10 | H-05 | แยก app_logs / server_logs + Clear ทำงานจริง |
-| 11 | H-06 | poller generation/cancellation |
-| 12 | H-07 | drop subscription เก่าใน releases |
-| 13 | H-10 | restore active model หลัง refresh |
-| 14 | H-11 | `Option<f32>` สำหรับ sampling |
-| 15 | H-12 | config key จาก path + migration |
-| 16 | H-09 | ย้าย scan/`dir_size`/GGUF parse ไป background |
-| 17 | H-13 | warning/API key เมื่อ bind `0.0.0.0` |
-| 18 | M-01..M-15 | แก้ตามตาราง medium (ยกเว้น M-05 ที่ตัดออก, M-03/M-09/M-10 ที่เป็น P2) |
-| 19 | FP-LoRA-UI | LoRA UI (เพิ่ม/ลบ adapter + scale) |
-| 20 | FP-Diagnostics | Diagnostics ครบ + `RepairBackend` |
-| 21 | FP-Uninstall-All | Uninstall all backends (verify แล้ว บน Windows) + repair variant |
-| 22 | FP-Import | hardlink/symlink import + drag-and-drop |
-| 23 | FP-ActivateVersion | `ActivateVersion` ให้ชัดเจน |
-
-**Definition of done ของ P1**
-- restart หลายครั้งไม่มี poller ซ้ำ
-- UI ไม่ค้างเมื่อสแกนโฟลเดอร์ใหญ่
-- ไม่มี dead state (`status_message` ถูกใช้หรือถูกลบ)
-
-### P2 — คุณภาพและความสะอาด
-
-| ลำดับ | ID | งาน |
-|---|---|---|
-| 24 | L-01 | atomic writes |
-| 25 | L-02 | zip/tar safety + size limit (ทำคู่กับ C-03) |
-| 26 | L-03..L-15 | เก็บงานเล็ก (ยกเว้น L-04/05/06 ที่รวมใน C-01, L-07 ที่ย้ายไป H-13) |
-| 27 | M-03, M-09, M-10 | งาน medium ที่เหลือ |
-| 28 | FP-LoRA-Hotswap | Runtime LoRA hot-swap |
-| 29 | FP-SaveSnippet | Save snippet dialog |
-| 30 | FP-TrimWS | `trimProcessWorkingSet` |
-| 31 | FP-ROCm | ROCm variant |
-
-> งาน cleanup ไฟล์ legacy ไม่ได้อยู่ใน backlog นี้ — เป็นขั้นตอนแยกใน [CLEANUP_PLAN.md](./CLEANUP_PLAN.md)
+| ID | Ticket | Status | Priority |
+|---|---|---|---|
+| L-02 | [`.scratch/downloads-and-releases/issues/01-l-02-archive-safety.md`](../../.scratch/downloads-and-releases/issues/01-l-02-archive-safety.md) | ready-for-agent | P2 |
+| C-03 | [`.scratch/downloads-and-releases/issues/02-c-03-tar-gz-install.md`](../../.scratch/downloads-and-releases/issues/02-c-03-tar-gz-install.md) | ready-for-agent | P0 |
+| H-04 | [`.scratch/downloads-and-releases/issues/03-h-04-http-timeouts.md`](../../.scratch/downloads-and-releases/issues/03-h-04-http-timeouts.md) | ready-for-agent | P0 |
+| M-15 | [`.scratch/downloads-and-releases/issues/04-m-15-download-retry-backoff.md`](../../.scratch/downloads-and-releases/issues/04-m-15-download-retry-backoff.md) | ready-for-agent | P1 |
+| H-01 | [`.scratch/server-launch/issues/01-h-01-cli-capability-detection.md`](../../.scratch/server-launch/issues/01-h-01-cli-capability-detection.md) | ready-for-agent | P0 |
+| H-02 | [`.scratch/server-launch/issues/02-h-02-extra-args-tokenizer.md`](../../.scratch/server-launch/issues/02-h-02-extra-args-tokenizer.md) | ready-for-agent | P0 |
+| H-11 | [`.scratch/server-launch/issues/03-h-11-sampling-zero-values.md`](../../.scratch/server-launch/issues/03-h-11-sampling-zero-values.md) | ready-for-agent | P1 |
+| H-12 | [`.scratch/server-launch/issues/04-h-12-config-key-by-path.md`](../../.scratch/server-launch/issues/04-h-12-config-key-by-path.md) | ready-for-agent | P1 |
+| H-13 | [`.scratch/server-launch/issues/05-h-13-lan-bind-warning-api-key.md`](../../.scratch/server-launch/issues/05-h-13-lan-bind-warning-api-key.md) | ready-for-agent | P1 |
+| M-03 | [`.scratch/server-launch/issues/06-m-03-ngl-slider-limit.md`](../../.scratch/server-launch/issues/06-m-03-ngl-slider-limit.md) | ready-for-agent | P2 |
+| FP-LoRA-UI | [`.scratch/server-launch/issues/07-fp-lora-ui-lora-ui.md`](../../.scratch/server-launch/issues/07-fp-lora-ui-lora-ui.md) | ready-for-agent | P1 |
+| FP-LoRA-Hotswap | [`.scratch/server-launch/issues/08-fp-lora-hotswap-lora-hotswap.md`](../../.scratch/server-launch/issues/08-fp-lora-hotswap-lora-hotswap.md) | ready-for-agent | P2 |
+| FP-Profiles | [`.scratch/server-launch/issues/09-fp-profiles-named-profiles.md`](../../.scratch/server-launch/issues/09-fp-profiles-named-profiles.md) | ready-for-agent | P2 |
+| H-09 | [`.scratch/models/issues/01-h-09-background-scan-parse.md`](../../.scratch/models/issues/01-h-09-background-scan-parse.md) | ready-for-agent | P1 |
+| H-10 | [`.scratch/models/issues/02-h-10-restore-active-model.md`](../../.scratch/models/issues/02-h-10-restore-active-model.md) | ready-for-agent | P1 |
+| M-01 | [`.scratch/models/issues/03-m-01-relative-mod-time.md`](../../.scratch/models/issues/03-m-01-relative-mod-time.md) | ready-for-agent | P1 |
+| M-06 | [`.scratch/models/issues/04-m-06-delete-model-errors.md`](../../.scratch/models/issues/04-m-06-delete-model-errors.md) | ready-for-human | P1 |
+| M-07 | [`.scratch/models/issues/05-m-07-gguf-magic-validation.md`](../../.scratch/models/issues/05-m-07-gguf-magic-validation.md) | ready-for-agent | P1 |
+| M-14 | [`.scratch/models/issues/06-m-14-hf-fetch-blobs.md`](../../.scratch/models/issues/06-m-14-hf-fetch-blobs.md) | ready-for-agent | P1 |
+| FP-Import | [`.scratch/models/issues/07-fp-import-hardlink-drag-drop-import.md`](../../.scratch/models/issues/07-fp-import-hardlink-drag-drop-import.md) | ready-for-agent | P1 |
+| FP-SaveSnippet | [`.scratch/models/issues/08-fp-savesnippet-save-snippet-dialog.md`](../../.scratch/models/issues/08-fp-savesnippet-save-snippet-dialog.md) | ready-for-agent | P2 |
+| FP-UnifiedModels | [`.scratch/models/issues/09-fp-unifiedmodels-unified-models-checklist.md`](../../.scratch/models/issues/09-fp-unifiedmodels-unified-models-checklist.md) | ready-for-human | P1 |
+| H-05 | [`.scratch/runtime-ui-state/issues/01-h-05-separate-app-server-logs.md`](../../.scratch/runtime-ui-state/issues/01-h-05-separate-app-server-logs.md) | ready-for-agent | P1 |
+| H-06 | [`.scratch/runtime-ui-state/issues/02-h-06-poller-generation.md`](../../.scratch/runtime-ui-state/issues/02-h-06-poller-generation.md) | ready-for-agent | P1 |
+| H-07 | [`.scratch/runtime-ui-state/issues/03-h-07-release-subscription-leak.md`](../../.scratch/runtime-ui-state/issues/03-h-07-release-subscription-leak.md) | ready-for-agent | P1 |
+| M-02 | [`.scratch/runtime-ui-state/issues/04-m-02-threads-slider-clamp.md`](../../.scratch/runtime-ui-state/issues/04-m-02-threads-slider-clamp.md) | ready-for-agent | P1 |
+| M-08 | [`.scratch/runtime-ui-state/issues/05-m-08-status-message-dead-state.md`](../../.scratch/runtime-ui-state/issues/05-m-08-status-message-dead-state.md) | ready-for-agent | P1 |
+| M-09 | [`.scratch/runtime-ui-state/issues/06-m-09-cross-platform-folder-opener.md`](../../.scratch/runtime-ui-state/issues/06-m-09-cross-platform-folder-opener.md) | ready-for-agent | P2 |
+| M-11 | [`.scratch/runtime-ui-state/issues/07-m-11-unknown-vram-fallback.md`](../../.scratch/runtime-ui-state/issues/07-m-11-unknown-vram-fallback.md) | ready-for-agent | P1 |
+| M-12 | [`.scratch/runtime-ui-state/issues/08-m-12-physical-core-count.md`](../../.scratch/runtime-ui-state/issues/08-m-12-physical-core-count.md) | ready-for-agent | P1 |
+| FP-Diagnostics | [`.scratch/backend-management/issues/01-fp-diagnostics-diagnostics-repair.md`](../../.scratch/backend-management/issues/01-fp-diagnostics-diagnostics-repair.md) | ready-for-agent | P1 |
+| FP-ActivateVersion | [`.scratch/backend-management/issues/02-fp-activateversion-activate-version.md`](../../.scratch/backend-management/issues/02-fp-activateversion-activate-version.md) | ready-for-agent | P1 |
+| FP-Uninstall-All | [`.scratch/backend-management/issues/03-fp-uninstall-all-uninstall-all-repair.md`](../../.scratch/backend-management/issues/03-fp-uninstall-all-uninstall-all-repair.md) | ready-for-agent | P1 |
+| FP-ROCm | [`.scratch/backend-management/issues/04-fp-rocm-rocm-variant.md`](../../.scratch/backend-management/issues/04-fp-rocm-rocm-variant.md) | ready-for-agent | P2 |
+| L-01 | [`.scratch/cleanup/issues/01-l-01-atomic-writes.md`](../../.scratch/cleanup/issues/01-l-01-atomic-writes.md) | ready-for-agent | P2 |
+| L-03 | [`.scratch/cleanup/issues/02-l-03-unique-temp-names.md`](../../.scratch/cleanup/issues/02-l-03-unique-temp-names.md) | ready-for-agent | P2 |
+| L-08 | [`.scratch/cleanup/issues/03-l-08-root-readme-rust.md`](../../.scratch/cleanup/issues/03-l-08-root-readme-rust.md) | ready-for-agent | P2 |
+| L-10 | [`.scratch/cleanup/issues/04-l-10-single-stack-setting.md`](../../.scratch/cleanup/issues/04-l-10-single-stack-setting.md) | ready-for-agent | P2 |
+| L-11 | [`.scratch/cleanup/issues/05-l-11-backend-variant-helpers.md`](../../.scratch/cleanup/issues/05-l-11-backend-variant-helpers.md) | ready-for-agent | P2 |
+| L-12 | [`.scratch/cleanup/issues/06-l-12-unused-window-param.md`](../../.scratch/cleanup/issues/06-l-12-unused-window-param.md) | ready-for-agent | P2 |
+| L-13 | [`.scratch/cleanup/issues/07-l-13-default-backends-installed.md`](../../.scratch/cleanup/issues/07-l-13-default-backends-installed.md) | ready-for-agent | P2 |
+| L-14 | [`.scratch/cleanup/issues/08-l-14-poller-stop-state.md`](../../.scratch/cleanup/issues/08-l-14-poller-stop-state.md) | ready-for-agent | P2 |
+| FP-TrimWS | [`.scratch/cleanup/issues/09-fp-trimws-trim-working-set.md`](../../.scratch/cleanup/issues/09-fp-trimws-trim-working-set.md) | ready-for-agent | P2 |
+| L-15 | [`.scratch/cleanup/issues/10-l-15-legacy-cleanup.md`](../../.scratch/cleanup/issues/10-l-15-legacy-cleanup.md) | ready-for-agent | P2 |
 
 ---
 
-## 2. บั๊ก (bugs)
+## งานที่เสร็จแล้ว (DONE)
 
-> บั๊กคือฟีเจอร์ที่ **port แล้วแต่ยังไม่ถูกต้อง** ต่างจากฟีเจอร์ที่ยังไม่ port (ข้อ 3)
-> ID `C/H/M/L` คงไว้เหมือนเดิมเพื่อให้ commit message และการอ้างอิงเดิมยังใช้ได้
-
-### 2.1 ตารางสรุป C/H
-
-| ID | Severity | สถานะ | Priority | depends | effort | Acceptance (ย่อ) |
-|---|---|---|---|---|---|---|
-| C-01 | Critical | DONE | P0 | — | L | server ภายนอกไม่ถูกฆ่า; ปิดแอปไม่มี orphan; เปิดแอปซ้อนถูกปฏิเสธ |
-| C-02 | Critical | DONE | P0 | C-01 | S | uninstall ขณะรัน → stop ก่อน; ลบไม่ได้ต้องแสดง error จริง |
-| C-03 | Critical | DOING | P0 | L-02 | M | ติดตั้ง `.tar.gz` ได้; `.zip` ยังได้ |
-| C-04 | Critical | DONE | P0 | — | M | เลือก Vulkan/CPU แล้วใช้ binary จริง |
-| C-05 | Critical | DONE | P0 | — | M | เปลี่ยน data dir แล้วยังอยู่หลัง restart |
-| H-01 | High | TODO | P0 | — | M | start ได้กับ ≥2 version; flag ไม่รองรับถูก skip + warning |
-| H-02 | High | TODO | P0 | — | S | `extra_args` ที่มี quote แตกถูกต้อง |
-| H-03 | High | DONE | P0 | — | M | ตัดเน็ต → error + `.part`; ไฟล์ครบเท่านั้นที่ rename |
-| H-04 | High | TODO | P0 | — | S | เน็ตหลุด → error ภายใน timeout ไม่ค้างตลอดไป |
-| H-05 | High | TODO | P1 | — | S | Clear log ว่างจริง; app log ไม่หาย |
-| H-06 | High | TODO | P1 | — | S | restart 5 ครั้ง → poller active 1 ตัว |
-| H-07 | High | TODO | P1 | — | S | refresh 10 ครั้ง → subscription คงที่ |
-| H-09 | High | TODO | P1 | — | M | สแกน 10k ไฟล์ → UI ยังตอบสนอง |
-| H-10 | High | TODO | P1 | — | S | import โมเดลใหม่ → โมเดลที่เลือกยังอยู่ |
-| H-11 | High | TODO | P1 | — | S | ตั้ง temp 0 → greedy จริง |
-| H-12 | High | TODO | P1 | — | M | ชื่อซ้ำคนละ dir → config แยก + migrate ของเก่า |
-| H-13 | High | DOING | P1 | — | S | `0.0.0.0` → warning + ยืนยันก่อน Start (กด Start ซ้ำ) ทำแล้วใน Phase 2B, pending user verify; API key ยังไม่ทำ |
-| H-14 | High | DONE | P1 | — | S | ไฟล์ mmproj เลือกเป็น main model ไม่ได้; ลิงก์ผ่าน Vision Projector เท่านั้น |
-
-> **ID ที่ถูกตัดออก (ไม่นำกลับมาใช้):** `H-08`, `M-05`, `M-16`, `M-17`
-> เพราะหน้า Playground และ backend chat ถูกลบตาม CR-03
-
-### 2.2 รายละเอียด C/H
+### รายละเอียด C/H ที่เสร็จ
 
 #### C-01 — `kill_zombie_servers()` ฆ่า process ทั้งเครื่อง
 
@@ -208,47 +146,6 @@
 
 ---
 
-#### C-03 — ติดตั้ง release รองรับแค่ `.zip`
-
-**อาการ**
-บน Linux/macOS release asset มักเป็น `.tar.gz` → ดาวน์โหลดแล้วแตกไม่ได้/ติดตั้งไม่สำเร็จ
-
-**ตำแหน่ง**
-- `src/backend/release_mgr.rs` — `download_and_install_release()`, `extract_archive()`, `extract_zip()`, `extract_tar()`
-
-**สาเหตุ**
-implementation แตกไฟล์เฉพาะ zip
-
-**แนวทางแก้**
-1. เพิ่ม `tar` + `flate2` (gzip) แล้วเลือก extractor ตามนามสกุล
-2. เก็บ logic extract เป็น trait/function เดียว: `extract_archive(path, dest)`
-3. คงข้อกำหนดความปลอดภัย: ห้าม path traversal, จำกัดขนาด
-
-**Acceptance criteria**
-- ติดตั้ง release `.tar.gz` บน Linux ได้
-- ยังติดตั้ง `.zip` บน Windows ได้เหมือนเดิม
-
-> **สถานะ 2026-12-09 — DOING (code complete, pending user verify):** `extract_archive()` เลือก
-> `.zip` / `.tar` / `.tar.gz` / `.tgz` ตามนามสกุล; ใช้ `flate2` (MultiGzDecoder) และ tar reader ภายใน
-> (ไม่เพิ่ม crate `tar` เพราะ offline cache ไม่มี) รองรับ PAX `path=`/`linkpath=`, GNU long name/long link,
-> symlink (เทียบโฟลเดอร์ที่เก็บไฟล์) และ hardlink (เทียบ root ของ archive);
-> เก็บโครงสร้าง dir แล้ว hoist wrapper dir / dir ที่มี `llama-server` ขึ้นไปที่ root ของ backend;
-> คงสิทธิ์ execute บน Unix; cudart asset ใช้ extractor เดียวกัน · unit test 9 ตัวผ่าน
-> (`extracts_tar_gz_and_hoists_wrapper_dir`, `extracts_zip_with_flat_layout`,
-> `rejects_parent_dir_paths_in_tar_and_zip`, `rejects_tar_entry_over_the_size_limit`,
-> `materializes_symlinks_inside_dest_only`, `reads_pax_and_gnu_long_paths`,
-> `extracts_plain_tar_and_resolves_hardlinks_from_root`, `reads_pax_linkpath_for_symlinks`,
-> `supported_archive_names`)
-> · ปรับให้เข้ากับ `zip 9` (`entry.name()` คืน `Result`) พร้อมกับงานชุดนี้
-> · ตรวจ agent-side: แตก `.tar.gz` ที่สร้างด้วย `tar.exe` ของ Windows และ `.zip` จาก `Compress-Archive`
-> ผ่าน test ชั่วคราวแล้ว (ลบ test ออกแล้ว, รวม 39 tests ผ่าน)
-> · **Manual verified บน Windows (2026-12-09, reported by user):** ติดตั้ง backend `.zip` (CPU)
-> → toast สำเร็จ และกด Start ได้; agent ตรวจ filesystem: `backends\b13097-cpu\llama-server.exe`
-> มีจริง (52 ไฟล์, 64.3 MB)
-> · **ยังเหลือ:** ติดตั้ง `.tar.gz` บน Linux → C-03 ยังเป็น DOING จนกว่าจะตรวจ Linux
-
----
-
 #### C-04 — สลับ backend (CUDA/Vulkan/CPU) ไม่มีผลจริง
 
 **อาการ**
@@ -325,45 +222,6 @@ implementation แตกไฟล์เฉพาะ zip
 
 ---
 
-#### H-01 — CLI flags อาจไม่ตรงกับ llama.cpp รุ่นที่ติดตั้ง
-
-**ตำแหน่ง**
-- `src/backend/server_mgr.rs` — `build_server_args()`
-
-**รายละเอียด**
-flag ที่มีความเสี่ยง: `--reasoning`, `--reasoning-effort`, `--spec-type`, `--spec-draft-ngl`, `--spec-draft-n-max`, `--models-path` (ใช้ร่วมกับ `-m`), `--device none`, `-fa auto`
-
-**แนวทางแก้**
-1. ตรวจ `llama-server --help` ของ version จริง แล้ว map flag ตาม version
-2. ทำ capability detection: parse help output เก็บ set ของ flag ที่รองรับ
-3. ถ้า flag ไม่รองรับ → ข้าม + log warning (ไม่ทำให้ start ล้ม)
-
-**Acceptance criteria**
-- Start สำเร็จกับ backend อย่างน้อย 2 version ต่างกัน
-- flag ที่ไม่รองรับถูก skip พร้อม warning ใน log
-
-> **หมายเหตุจาก CR-04:** `--reasoning [on|off|auto]` ถูกตรวจกับ backend จริงแล้วว่าใช้ได้
-> แต่ยังไม่มี capability check — version เก่ามากที่ไม่มี flag นี้อาจ start ไม่ขึ้น
-
----
-
-#### H-02 — `extra_args` ไม่รองรับ quote
-
-**ตำแหน่ง**
-- `src/backend/server_mgr.rs` — `build_server_args()` (ใช้ `split_whitespace()`)
-
-**อาการ**
-`--alias "my model"` ถูกแตกเป็น 2 argument → server error
-
-**แนวทางแก้**
-1. ใช้ shell-words parser (เช่น crate `shell-words`) หรือเขียน tokenizer รองรับ `"` และ `'`
-2. ห้ามใช้ shell จริง (คงความปลอดภัยเดิม)
-
-**Acceptance criteria**
-- `--alias "my model" --temp 0.7` → ได้ 4 argument ถูกต้อง: `--alias`, `my model`, `--temp`, `0.7`
-
----
-
 #### H-03 — ดาวน์โหลดไม่ตรวจความสมบูรณ์
 
 **ตำแหน่ง**
@@ -408,191 +266,6 @@ connection ขาดกลางทาง → ไฟล์ `.gguf`/zip ไม่
 
 ---
 
-#### H-04 — HTTP request ไม่มี timeout
-
-**ตำแหน่ง**
-ทุกจุดที่เรียก `ureq`:
-- `models_mgr::fetch_hf_repo_ggufs`, `download_model_with_progress`
-- `release_mgr::fetch_github_releases`, `download_and_install_release`
-- `server_mgr::run_troubleshoot_checks`
-
-**ผลกระทบ**
-task ค้าง indefinite, UI ค้างสถานะ loading, cancel ไม่ทำงาน
-
-**แนวทางแก้**
-1. ตั้ง `timeout_connect` + `timeout_read` (เช่น 10s / 60s; download ใช้ read timeout ยาวขึ้น)
-2. surface error กลับ UI ทุกครั้ง
-3. download ที่ยาว ต้องยัง cancel ได้ระหว่างรอ
-
-**Acceptance criteria**
-- เน็ตหลุด → error ภายในเวลาที่กำหนด ไม่ค้างตลอดไป
-
----
-
-#### H-05 — Log ของแอปหายเมื่อ sync runtime
-
-**ตำแหน่ง**
-- `src/backend_actions.rs` — `sync_runtime_state()`
-- `src/ui/logs.rs` — ปุ่ม Clear
-
-**อาการ**
-`sync_runtime_state()` แทนที่ `console_logs` ด้วย runtime logs ทั้งก้อน → log ของแอปหาย และ Clear ถูก refill ทันที
-
-**แนวทางแก้**
-1. แยก buffer: `app_logs` (ของแอป) กับ `server_logs` (ของ process)
-2. แสดงรวมแบบ chronological หรือแยก tab
-3. Clear ต้อง clear buffer ต้นทาง ไม่ใช่แค่ UI
-
-**Acceptance criteria**
-- Clear log → ว่างจริงจนมี log ใหม่
-- log ของแอปไม่หายเมื่อ server มี output
-
----
-
-#### H-06 — Poller ซ้ำหลัง restart + re-render ถี่
-
-**ตำแหน่ง**
-- `src/backend_actions.rs` — `spawn_log_poller()`, `restart_server()`
-
-**อาการ**
-restart หลายครั้ง → poller เก่ายังทำงาน → หลาย poller สะสม, `cx.notify()` ทุก 300ms
-
-**แนวทางแก้**
-1. เก็บ `poller_generation: u64` หรือ `CancellationToken`
-2. poller เก่าต้องหยุดเมื่อ generation เปลี่ยน
-3. ใช้ dirty flag/version counter แทน notify ทุก tick
-
-**Acceptance criteria**
-- restart 5 ครั้ง → มี poller active 1 ตัว
-- ไม่มี notify เมื่อ log ไม่เปลี่ยน
-
----
-
-#### H-07 — Subscription leak ใน Releases
-
-**ตำแหน่ง**
-- `src/backend_actions.rs` — `fetch_releases_async()` (สร้าง `SelectState` ต่อแถว)
-- `src/models.rs` — `ReleaseEntry` เก็บ `Entity<SelectState<...>>` และ `_subscriptions`
-
-**อาการ**
-refresh releases หลายครั้ง → subscription เก่าไม่ถูก drop → memory โต + `row_idx` ชี้ผิดแถว
-
-**แนวทางแก้**
-1. เก็บ subscription ต่อ entry แล้ว drop เมื่อ entry ถูกแทนที่
-2. หรือใช้ subscription ระดับ list ตัวเดียว + map ด้วย id
-3. หลีกเลี่ยงการเก็บ `Entity<SelectState>` ใน data model — เก็บเฉพาะค่าที่เลือก
-
-**Acceptance criteria**
-- refresh 10 ครั้ง → จำนวน subscription คงที่
-- เลือก variant ในแถวที่ N → ตรงกับแถวนั้นเสมอ
-
----
-
-#### H-09 — งาน I/O หนักทำบน UI thread
-
-**ตำแหน่ง**
-- `src/backend_actions.rs` — `refresh_models_from_disk()`, `dir_size()`, parse GGUF
-
-**อาการ**
-โฟลเดอร์ใหญ่/ไดรฟ์ช้า → หน้าต่างค้าง
-
-**แนวทางแก้**
-1. ย้าย scan/`dir_size`/parse ไป `background_executor`
-2. ส่งผลกลับผ่าน `this.update(cx, ...)`
-3. แสดง loading state ระหว่างรอ
-
-**Acceptance criteria**
-- สแกนโฟลเดอร์ 10k ไฟล์ → UI ยังตอบสนอง
-
----
-
-#### H-10 — Active model หลุดหลัง refresh
-
-**ตำแหน่ง**
-- `src/backend_actions.rs` — `refresh_models_from_disk()`, `sync_select_models()`
-
-**อาการ**
-ดาวน์โหลด/import เสร็จ → โมเดลที่ผู้ใช้เลือกถูก reset เป็น default/first
-
-**แนวทางแก้**
-1. เก็บ path ที่เลือกไว้ก่อน refresh แล้วพยายาม restore
-2. ถ้าไม่มีแล้ว → fallback ตาม `app_settings.default_model` → first
-3. `default_model_select` ต้องสะท้อน `app_settings.default_model` จริง
-
-**Acceptance criteria**
-- import โมเดลใหม่ → โมเดลที่เลือกอยู่ยังถูกเลือก
-- ตั้ง default model → เปิดแอปใหม่เลือกตัวนั้น
-
----
-
-#### H-11 — ค่า 0 ใน sampling ถูก omit
-
-**ตำแหน่ง**
-- `src/backend/server_mgr.rs` — `build_server_args()`
-
-**อาการ**
-ตั้ง `temperature = 0` (greedy) ไม่มีผล เพราะโค้ด omit ค่า 0 → server ใช้ default
-
-**แนวทางแก้**
-1. ใช้ `Option<f32>` สำหรับค่าที่ "ไม่ตั้ง" vs "ตั้งเป็น 0"
-2. หรือส่งค่าที่ผู้ใช้ตั้งเสมอเมื่อ field ถูก enable
-
-**Acceptance criteria**
-- ตั้ง temp 0 → request ใช้ greedy จริง
-
----
-
-#### H-12 — Config ผูกด้วยชื่อไฟล์อย่างเดียว
-
-**ตำแหน่ง**
-- `src/backend/server_mgr.rs` — `model_config_path()`
-
-**อาการ**
-โมเดลชื่อเดียวกันคนละโฟลเดอร์ใช้ config ร่วมกัน
-
-**แนวทางแก้**
-1. ใช้ hash ของ absolute path เป็น key หรือ sanitize path เป็นชื่อไฟล์
-2. เก็บ mapping path → config id ใน registry
-3. **ต้องมี migration:** ตอนโหลด config ให้ fallback ไปอ่านชื่อไฟล์แบบเก่า (`<basename>.json`) ก่อน
-   ถ้าเจอให้ย้าย/บันทึกเป็น key ใหม่แล้วลบไฟล์เก่า (หรือเก็บ alias ไว้)
-   ไม่งั้น config เดิมของผู้ใช้จะ "หาย" หลังอัปเดต
-
-**Acceptance criteria**
-- 2 โมเดลชื่อ `model.gguf` คนละ dir → config แยกกัน
-- ผู้ใช้ที่มี `configs/model.gguf.json` เดิม → เปิดแอปแล้ว config ยังถูกโหลดและย้ายเป็น key ใหม่อัตโนมัติ
-
----
-
-#### H-13 — bind `0.0.0.0` เปิด API ออก LAN โดยไม่มีคำเตือน/API key
-
-**ตำแหน่ง**
-- `src/backend/server_mgr.rs` — `build_server_args()` (`--host`)
-- `src/ui/models.rs` — ช่อง host ใน Model settings panel; `backend_actions::start_instance` — จุดยืนยัน
-
-**อาการ**
-ผู้ใช้ตั้ง host เป็น `0.0.0.0` แล้ว API เปิดให้ทุกเครื่องใน LAN เข้าถึงได้ โดยไม่มีคำเตือนและไม่มี API key
-
-**ผลกระทบ**
-- เครื่องอื่นในเครือข่ายเรียก `/v1/chat/completions` ได้
-- อาจถูกใช้เป็น proxy ฟรี หรือดึงข้อมูลโมเดล
-
-**แนวทางแก้**
-1. แสดง warning ชัดเจนเมื่อ host ไม่ใช่ `127.0.0.1`/`localhost`
-2. รองรับ `--api-key` และสุ่มค่าให้อัตโนมัติเมื่อ bind `0.0.0.0`
-3. แสดงสถานะ "เปิดให้ LAN" ใน topbar
-
-**Acceptance criteria**
-- ตั้ง `0.0.0.0` → มี warning + ต้องยืนยันก่อน start
-- ถ้าเปิด API key → request ที่ไม่มี key ถูกปฏิเสธ
-
-> **สถานะ 2026-12-10 — DOING (code complete, pending user verify):** panel เตือนเมื่อ host เป็น LAN bind
-> (`server_mgr::is_lan_bind_host`) และ `start_instance` ต้องกด Start ครั้งที่สองเพื่อยืนยัน;
-> เหลือ API key (`--api-key`) และสถานะ "เปิดให้ LAN" ใน topbar
-
-> ย้ายมาจาก L-07 เดิม เพราะเป็นความเสี่ยงด้านความปลอดภัย ไม่ใช่เรื่องความสะอาด
-
----
-
 #### H-14 — ไฟล์ mmproj ถูกเลือกเป็น main model ได้
 
 **อาการ**
@@ -632,40 +305,14 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 
 ---
 
-### 2.3 ตาราง M/L
+### แถว M/L ที่เสร็จแล้ว (จาก §2.3 เดิม)
 
 | ID | Severity | Priority | depends | effort | ตำแหน่ง | ปัญหา | แนวทาง |
 |---|---|---|---|---|---|---|---|
-| M-01 | Medium | P1 | — | S | `models_mgr.rs` — `format_mod_time()` | แสดง `20000d ago` แทน `2d ago` | ใช้ `SystemTime::now().duration_since(mtime)` แล้ว format relative |
-| M-02 | Medium | P1 | — | S | `main.rs` — slider + subscriber | slider max = `threads.max(16)` แต่ clamp `1.0..16.0` → 32 threads ลากเกิน 16 ไม่ได้ | ใช้ค่า max เดียวกันทั้ง slider และ clamp |
-| M-03 | Medium | P2 | — | S | `main.rs`, `ui/models.rs` | `-ngl` slider max 99 → โมเดล >99 layers offload ไม่เต็ม | เพิ่ม max หรือ numeric input; เช็ก `--help` ว่า `-1`/`all` หมายถึงอะไร |
-| M-04 | Medium | P1 | — | S | `ui/models.rs` | LoRA UI ไม่มี handler เพิ่ม/ลบ/scale (panel แสดง read-only + preserve on save) | เชื่อม handler; ดู FP-LoRA-UI |
-| M-06 | Medium | P1 | — | S | `ui/models.rs` | `delete_model` ignore error → toast "Model Removed" เสมอ | ตรวจ `Result` แล้วแสดง error — **แก้แล้ว (Phase 2, pending user verify):** confirmation dialog ก่อนลบ + toast error จริงเมื่อลบไม่ได้ |
-| M-07 | Medium | P1 | — | S | `models_mgr.rs`, `server_mgr.rs` | ไม่ตรวจ magic `GGUF` → ไฟล์ผิดชนิดหลุดเข้าไป | อ่าน 4 bytes แรก เทียบ `GGUF` |
-| M-08 | Medium | P1 | — | S | `main.rs` field, set หลายจุดใน `backend_actions.rs` | `status_message` เป็น dead state ไม่ถูก render | แสดงใน topbar/status bar หรือลบทิ้ง |
-| M-09 | Medium | P2 | — | S | `ui/settings.rs` | ใช้ `explorer` อย่างเดียว → Linux/macOS ใช้ไม่ได้ | แยก opener ตาม OS (`open`, `xdg-open`, `explorer`) |
-| M-10 | Medium | P2 | — | S | `backend_actions.rs` — `refresh_versions_and_backends()` | backend list ไม่มี ROCm แต่เลือก asset ได้ | เพิ่ม variant `rocm` ให้สอดคล้อง scoring |
-| M-11 | Medium | P1 | — | S | `hardware.rs` — `detect_windows()` | `nvidia-smi` ล้ม → VRAM hardcode "12 GB" | คืน "Unknown" หรือ query WMI/DXGI |
-| M-12 | Medium | P1 | — | S | `hardware.rs` | `cores = threads / 2` ผิดบน CPU ไม่มี SMT | ใช้ `num_cpus::get_physical()` หรือ WMI `NumberOfCores` |
-| M-13 | Medium | P1 | — | S | `server_mgr.rs` — `run_troubleshoot_checks()` | มี 4 checks แต่ README อ้าง 6 + self-repair | เพิ่ม checks หรือปรับ README |
-| M-14 | Medium | P1 | — | S | `models_mgr.rs` — `fetch_hf_repo_ggufs()` | ไม่ใส่ `?blobs=true` → ขนาด "Unknown", list รวม mmproj | ใช้ tree API พร้อม `blobs=true`, กรอง `.gguf` |
-| M-15 | Medium | P1 | — | S | `models_mgr.rs`, `release_mgr.rs` | download ไม่มี retry/backoff | retry 3 ครั้ง exponential, รักษา `.part` |
-| L-01 | Low | P2 | — | S | `settings.rs`, `server_mgr.rs`, `models_mgr.rs` | เขียนไฟล์ non-atomic | เขียน `.tmp` แล้ว rename |
-| L-02 | Low | P2 | C-03 | S | `release_mgr.rs` — `extract_archive()` | ไม่มี size limit / zip-bomb, path traversal | **ทำแล้วคู่กับ C-03 (pending user verify):** เก็บโครงสร้าง dir, ปฏิเสธ absolute/`..`, จำกัด 8 GiB + 20,000 entries (copy ของ symlink/hardlink นับในงบเดียวกัน), link ต้องชี้ใน dest เท่านั้น |
-| L-03 | Low | P2 | — | S | `gguf_parser.rs` test | temp filename คงที่ | ใช้ unique temp name |
 | L-04 | Low | — | — | — | ทั้งแอป | ไม่มี single-instance lock | **DONE (C-01)** — `instance_lock` (named mutex / flock) |
 | L-05 | Low | — | — | — | `server_mgr.rs` — `stop()` | `child.kill()` hard kill | **DONE (C-01)** — Unix SIGTERM; Windows force ผ่าน Job Object |
 | L-06 | Low | — | — | — | `server_mgr.rs` — `Drop` | ไม่รับประกัน child ตาย | **DONE (C-01)** — Job Object + force-only Drop |
-| L-08 | Low | P2 | — | S | `README.md` (root) | ยังบรรยาย Go/MyGo | อัปเดตเป็น Rust/GPUI (ตอน cleanup) |
 | L-09 | Low | — | — | S | repo root | `target/` ยังไม่ถูก ignore | **DONE** — เพิ่ม `/llama-manager-rs/target/` ใน `.gitignore` แล้ว |
-| L-10 | Low | P2 | — | S | `build.rs` + `.cargo/config.toml` | ตั้ง `/STACK` ซ้ำ | เลือกที่เดียว |
-| L-11 | Low | P2 | — | S | `release_mgr.rs` | `BackendVariantInfo`, `default_backend_for_host` ไม่ถูกใช้ | ลบหรือใช้งาน |
-| L-12 | Low | P2 | — | S | `main.rs` — `nav_button` | param `_window` ไม่ได้ใช้ | ลบ param |
-| L-13 | Low | P2 | — | S | `models.rs` — `default_backends()` | `installed: true` placeholder | ใช้ค่าจริงตั้งแต่ต้น |
-| L-14 | Low | P2 | — | S | `backend_actions.rs` | poller หยุดเมื่อ `snap.is_none()` | ใช้สถานะ explicit แทน |
-| L-15 | Low | P2 | CLEANUP_PLAN | M | repo root | ไฟล์โปรเจกต์เก่า Go/MyGo ยังปนกับ Rust | ดู [CLEANUP_PLAN.md](./CLEANUP_PLAN.md) |
-
-> `L-07` ย้ายไปเป็น **H-13** แล้ว (ความปลอดภัย ไม่ใช่ความสะอาด)
 
 ---
 
@@ -776,6 +423,8 @@ model list ไม่กรองไฟล์ projector ออก จึงเล
 | `RepairBackend` (auto-fix) | ❌ | — | P1 | FP-Diagnostics |
 
 > `AutoDetectMMProj` นับอยู่ในหมวด **Models** แล้ว ไม่นับซ้ำที่นี่
+
+---
 
 ---
 

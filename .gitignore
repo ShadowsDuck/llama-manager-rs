@@ -22,3 +22,7 @@ Thumbs.db
 
 # Legacy quarantine (see llama-manager-rs/docs/CLEANUP_PLAN.md)
 /legacy/
+
+# Matt tracker: .scratch/models/ is a feature directory of tickets, not model files
+!.scratch/models/
+!.scratch/models/**
