@@ -96,8 +96,20 @@ When you need a decision, approval, or clarification (missing crate, unverifiabl
 
 ## Reporting
 
-Report in Thai, keeping technical terms in English. Cover: changed files, commit hash or "No commit" + reason, commands run and results (baseline vs after), agent-verified checks, remaining user actions and GUI results ("reported by user"), risks/limitations/surprises.
-Read-only tasks (review, audit, explanation, investigation): findings, "No commit", commands run (if any), risks/limitations/surprises.
+Report in Thai, short and plain, content only. Keep technical terms in English.
+
+```
+ผล: <one sentence — done / blocked / needs your action>
+แก้: <files/tickets, a few words each>
+Commit: <hash message | No commit — reason>
+เช็ก: <pass/fail, baseline vs after, one line>
+ต้องทำ: <GUI steps for the user>
+ความเสี่ยง: <only real ones>
+```
+
+- Skip lines with nothing to say. Max ~15 lines, one line per item, no paragraphs.
+- Don't narrate the process, repeat the task, or recount earlier turns. Put detail in the ticket or commit body; share it only if asked.
+- User-observed results are "reported by user". Read-only tasks: findings under ผล, then "No commit".
 
 ## Agent skills
 
