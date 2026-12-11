@@ -14,7 +14,7 @@
 |---|---|---|---|
 | L-02 | [`.scratch/downloads-and-releases/issues/01-l-02-archive-safety.md`](../../.scratch/downloads-and-releases/issues/01-l-02-archive-safety.md) | ready-for-agent | P2 |
 | C-03 | [`.scratch/downloads-and-releases/issues/02-c-03-tar-gz-install.md`](../../.scratch/downloads-and-releases/issues/02-c-03-tar-gz-install.md) | ready-for-agent | P0 |
-| H-04 | [`.scratch/downloads-and-releases/issues/03-h-04-http-timeouts.md`](../../.scratch/downloads-and-releases/issues/03-h-04-http-timeouts.md) | ready-for-agent | P0 |
+| H-04 | [`.scratch/downloads-and-releases/issues/03-h-04-http-timeouts.md`](../../.scratch/downloads-and-releases/issues/03-h-04-http-timeouts.md) | resolved | P0 |
 | M-15 | [`.scratch/downloads-and-releases/issues/04-m-15-download-retry-backoff.md`](../../.scratch/downloads-and-releases/issues/04-m-15-download-retry-backoff.md) | ready-for-agent | P1 |
 | H-01 | [`.scratch/server-launch/issues/01-h-01-cli-capability-detection.md`](../../.scratch/server-launch/issues/01-h-01-cli-capability-detection.md) | ready-for-agent | P0 |
 | H-02 | [`.scratch/server-launch/issues/02-h-02-extra-args-tokenizer.md`](../../.scratch/server-launch/issues/02-h-02-extra-args-tokenizer.md) | ready-for-agent | P0 |
