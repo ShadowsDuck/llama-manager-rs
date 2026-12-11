@@ -105,6 +105,12 @@ pub struct LocalModel {
     pub is_external: bool,
 }
 
+impl LocalModel {
+    pub fn matches_default(&self, default_model: &str) -> bool {
+        self.filename.as_ref() == default_model || self.path == default_model
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CuratedModel {
     pub name: SharedString,

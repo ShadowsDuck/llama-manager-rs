@@ -35,9 +35,16 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ModelsScanCompletion {
-    NoFollowUp,
+    KeepSelection,
     LoadActiveConfig,
     SelectActiveAndLoad,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ScanSelection {
+    Keep,
+    Fallback(String),
+    Clear,
 }
 
 fn build_local_models(
@@ -57,14 +64,14 @@ fn build_local_models(
             is_external: m.is_external,
         })
         .collect();
-    let default_path = (!default_model.is_empty())
-        .then(|| {
-            models
-                .iter()
-                .find(|m| m.filename.as_ref() == default_model || m.path == default_model)
-                .map(|m| m.path.clone())
-        })
-        .flatten();
+    let default_path = if default_model.is_empty() {
+        None
+    } else {
+        models
+            .iter()
+            .find(|m| m.matches_default(default_model))
+            .map(|m| m.path.clone())
+    };
     let active = selected_path
         .filter(|selected| models.iter().any(|m| m.path == **selected))
         .map(str::to_string)
@@ -78,26 +85,48 @@ fn build_local_models(
     models
 }
 
+pub(crate) fn default_model_display_name(default_model: &str) -> &str {
+    Path::new(default_model)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(default_model)
+}
+
 fn default_model_select_choices(
     models: &[LocalModel],
     default_model: &str,
 ) -> (Vec<SharedString>, Option<usize>) {
     if models.is_empty() {
-        return (vec!["No models installed".into()], Some(0));
+        if default_model.is_empty() {
+            return (vec!["No models installed".into()], Some(0));
+        }
+        let label = format!("{} (missing)", default_model_display_name(default_model));
+        return (vec!["No models installed".into(), label.into()], Some(1));
     }
     let mut choices: Vec<SharedString> = models.iter().map(|m| m.filename.clone()).collect();
     if default_model.is_empty() {
         return (choices, Some(0));
     }
-    if let Some(index) = models
-        .iter()
-        .position(|m| m.filename.as_ref() == default_model || m.path == default_model)
-    {
+    if let Some(index) = models.iter().position(|m| m.matches_default(default_model)) {
         return (choices, Some(index));
     }
-    choices.push(format!("{default_model} (missing)").into());
+    choices.push(format!("{} (missing)", default_model_display_name(default_model)).into());
     let index = choices.len() - 1;
     (choices, Some(index))
+}
+
+fn scan_selection(previous: Option<&str>, models: &[LocalModel]) -> ScanSelection {
+    if models.is_empty() {
+        return ScanSelection::Clear;
+    }
+    if previous.is_some_and(|path| models.iter().any(|m| m.path == path)) {
+        return ScanSelection::Keep;
+    }
+    models
+        .iter()
+        .find(|m| m.is_active)
+        .map(|m| ScanSelection::Fallback(m.path.clone()))
+        .unwrap_or(ScanSelection::Clear)
 }
 
 impl LlamaManagerApp {
@@ -112,7 +141,7 @@ impl LlamaManagerApp {
             && let Some(m) = self
                 .local_models
                 .iter()
-                .find(|m| m.filename.as_ref() == default_model || &m.path == default_model)
+                .find(|m| m.matches_default(default_model))
         {
             return Some(m.path.clone());
         }
@@ -650,23 +679,23 @@ impl LlamaManagerApp {
                     build_local_models(disk_models, &default_model, selected_path.as_deref());
                 app.sync_models_table(cx);
                 app.sync_select_models(window, cx);
-                let selection_lost = selected_path
-                    .as_deref()
-                    .is_some_and(|path| !app.local_models.iter().any(|m| m.path == path));
-                if app.local_models.is_empty() {
-                    app.selected_model_path = None;
-                    app.loaded_config_snapshot = None;
-                } else if selection_lost {
-                    app.selected_model_path = app
-                        .local_models
-                        .iter()
-                        .find(|m| m.is_active)
-                        .map(|m| m.path.clone());
-                    app.loaded_config_snapshot = None;
-                }
+                let selection = scan_selection(selected_path.as_deref(), &app.local_models);
+                let reload = match selection {
+                    ScanSelection::Keep => false,
+                    ScanSelection::Fallback(path) => {
+                        app.selected_model_path = Some(path);
+                        app.loaded_config_snapshot = None;
+                        true
+                    }
+                    ScanSelection::Clear => {
+                        app.selected_model_path = None;
+                        app.loaded_config_snapshot = None;
+                        false
+                    }
+                };
                 match completion {
-                    ModelsScanCompletion::NoFollowUp => {
-                        if selection_lost {
+                    ModelsScanCompletion::KeepSelection => {
+                        if reload {
                             app.load_active_model_config(window, cx);
                         }
                     }
@@ -1347,7 +1376,7 @@ impl LlamaManagerApp {
                 let completion = if was_selected {
                     ModelsScanCompletion::SelectActiveAndLoad
                 } else {
-                    ModelsScanCompletion::NoFollowUp
+                    ModelsScanCompletion::KeepSelection
                 };
                 self.refresh_models_from_disk_async(window, cx, completion);
             }
@@ -1699,7 +1728,7 @@ impl LlamaManagerApp {
                             app.refresh_models_from_disk_async(
                                 window,
                                 cx,
-                                ModelsScanCompletion::NoFollowUp,
+                                ModelsScanCompletion::KeepSelection,
                             );
                         }
                         Err(e) => app.status_message = e.into(),
@@ -1755,7 +1784,7 @@ impl LlamaManagerApp {
                     app.refresh_models_from_disk_async(
                         window,
                         cx,
-                        ModelsScanCompletion::NoFollowUp,
+                        ModelsScanCompletion::KeepSelection,
                     );
                     cx.notify();
                 });
@@ -1792,7 +1821,7 @@ impl LlamaManagerApp {
                     app.refresh_models_from_disk_async(
                         window,
                         cx,
-                        ModelsScanCompletion::NoFollowUp,
+                        ModelsScanCompletion::KeepSelection,
                     );
                     app.refresh_versions_and_backends();
                     cx.notify();
@@ -1972,7 +2001,7 @@ impl LlamaManagerApp {
                         app.refresh_models_from_disk_async(
                             window,
                             cx,
-                            ModelsScanCompletion::NoFollowUp,
+                            ModelsScanCompletion::KeepSelection,
                         );
                     }
                     Err(e) => {
@@ -2385,10 +2414,87 @@ mod tests {
     }
 
     #[test]
-    fn missing_default_choice_is_not_appended_without_models() {
+    fn missing_default_choice_is_appended_without_models() {
         let models = built_models(&[]);
-        let (choices, index) = default_model_select_choices(&models, "gone.gguf");
+        let (choices, index) = default_model_select_choices(&models, "/models/gone.gguf");
+        assert_eq!(
+            choices,
+            vec![
+                SharedString::from("No models installed"),
+                SharedString::from("gone.gguf (missing)")
+            ]
+        );
+        assert_eq!(index, Some(1));
+    }
+
+    #[test]
+    fn empty_default_choice_without_models() {
+        let models = built_models(&[]);
+        let (choices, index) = default_model_select_choices(&models, "");
         assert_eq!(choices, vec![SharedString::from("No models installed")]);
         assert_eq!(index, Some(0));
+    }
+
+    #[test]
+    fn scan_selection_keeps_existing_path() {
+        let models = built_models(&[("a.gguf", "/models/a.gguf"), ("b.gguf", "/models/b.gguf")]);
+        assert_eq!(
+            scan_selection(Some("/models/b.gguf"), &models),
+            ScanSelection::Keep
+        );
+    }
+
+    #[test]
+    fn scan_selection_falls_back_to_default() {
+        let disk = vec![
+            disk_model("a.gguf", "/models/a.gguf"),
+            disk_model("b.gguf", "/models/b.gguf"),
+        ];
+        let models = build_local_models(disk, "/models/b.gguf", Some("/models/gone.gguf"));
+        assert_eq!(
+            scan_selection(Some("/models/gone.gguf"), &models),
+            ScanSelection::Fallback("/models/b.gguf".into())
+        );
+    }
+
+    #[test]
+    fn scan_selection_falls_back_to_first() {
+        let disk = vec![
+            disk_model("a.gguf", "/models/a.gguf"),
+            disk_model("b.gguf", "/models/b.gguf"),
+        ];
+        let models = build_local_models(
+            disk,
+            "/models/gone-default.gguf",
+            Some("/models/gone-selected.gguf"),
+        );
+        assert_eq!(
+            scan_selection(Some("/models/gone-selected.gguf"), &models),
+            ScanSelection::Fallback("/models/a.gguf".into())
+        );
+    }
+
+    #[test]
+    fn scan_selection_selects_active_when_previous_was_none() {
+        let models = built_models(&[("a.gguf", "/models/a.gguf"), ("b.gguf", "/models/b.gguf")]);
+        assert_eq!(
+            scan_selection(None, &models),
+            ScanSelection::Fallback("/models/a.gguf".into())
+        );
+    }
+
+    #[test]
+    fn scan_selection_clears_without_models() {
+        let models = built_models(&[]);
+        assert_eq!(
+            scan_selection(Some("/models/a.gguf"), &models),
+            ScanSelection::Clear
+        );
+    }
+
+    #[test]
+    fn default_missing_label_uses_filename() {
+        assert_eq!(default_model_display_name("/models/a.gguf"), "a.gguf");
+        assert_eq!(default_model_display_name("a.gguf"), "a.gguf");
     }
 }

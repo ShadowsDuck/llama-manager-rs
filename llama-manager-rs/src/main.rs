@@ -496,9 +496,10 @@ impl LlamaManagerApp {
                 }
             },
         );
-        let sub_default_model = cx.subscribe(
+        let sub_default_model = cx.subscribe_in(
             &app.default_model_select,
-            |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
+            window,
+            |this, _, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(name)) = event {
                     let Some(model) = this
                         .local_models
@@ -510,6 +511,7 @@ impl LlamaManagerApp {
                     this.app_settings.default_model = model.filename.to_string();
                     let _ =
                         backend::settings::save_settings(&this.bootstrap_dir, &this.app_settings);
+                    this.sync_select_models(window, cx);
                     cx.notify();
                 }
             },

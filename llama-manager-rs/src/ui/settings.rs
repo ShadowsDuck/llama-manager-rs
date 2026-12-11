@@ -7,6 +7,7 @@ use gpui_kit::{
 };
 
 use crate::LlamaManagerApp;
+use crate::backend_actions::default_model_display_name;
 use crate::ui::theme::{bg_input, border_subtle, primary, warning};
 use crate::ui::{accent_badge, neutral_badge, success_badge, surface_card, surface_header};
 
@@ -26,11 +27,12 @@ impl LlamaManagerApp {
 
         let diag_lines = self.troubleshoot_report.clone();
         let default_model = self.app_settings.default_model.clone();
-        let default_missing = !default_model.is_empty()
+        let default_missing = !self.models_loading
+            && !default_model.is_empty()
             && !self
                 .local_models
                 .iter()
-                .any(|m| m.filename.as_ref() == default_model || m.path == default_model);
+                .any(|m| m.matches_default(&default_model));
         v_flex()
             .w_full()
             .min_w_0()
@@ -212,7 +214,8 @@ impl LlamaManagerApp {
                                         .text_xs()
                                         .text_color(warning())
                                         .child(format!(
-                                            "\"{default_model}\" is missing from disk. It stays as the startup default until you choose another model."
+                                            "\"{}\" is missing from disk. It stays as the startup default until you choose another model.",
+                                            default_model_display_name(&default_model)
                                         )),
                                 )
                             }),
