@@ -1045,12 +1045,7 @@ impl Render for LlamaManagerApp {
                             cx.listener(|this, _, _, cx| {
                                 this.download_cancel
                                     .store(true, std::sync::atomic::Ordering::SeqCst);
-                                this.push_toast(
-                                    ToastKind::Info,
-                                    "Cancelling",
-                                    "Stopping active download...",
-                                    cx,
-                                );
+                                this.status_message = "Stopping active download...".into();
                                 cx.notify();
                             }),
                             cx,

@@ -1798,7 +1798,14 @@ impl LlamaManagerApp {
                     Err(e) => {
                         app.status_message = format!("Download failed: {e}").into();
                         app.push_log(format!("[error] Download {fname_done}: {e}"));
-                        if e != download::DOWNLOAD_CANCELLED {
+                        if e == download::DOWNLOAD_CANCELLED {
+                            app.push_toast(
+                                ToastKind::Info,
+                                "Cancelling",
+                                "Stopping active download...",
+                                cx,
+                            );
+                        } else {
                             app.push_toast(ToastKind::Error, "Download Failed", e, cx);
                         }
                     }
@@ -1999,7 +2006,14 @@ impl LlamaManagerApp {
                     Err(e) => {
                         app.status_message = format!("Install failed: {e}").into();
                         app.push_log(format!("[error] Release install: {e}"));
-                        if e != download::DOWNLOAD_CANCELLED {
+                        if e == download::DOWNLOAD_CANCELLED {
+                            app.push_toast(
+                                ToastKind::Info,
+                                "Cancelling",
+                                "Stopping active download...",
+                                cx,
+                            );
+                        } else {
                             app.push_toast(ToastKind::Error, "Install Failed", e, cx);
                         }
                     }
