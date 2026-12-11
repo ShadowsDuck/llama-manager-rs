@@ -51,6 +51,12 @@ pub fn download_to_part(
     )
 }
 
+fn download_cancelled(cancel: &Arc<AtomicBool>) -> Option<String> {
+    cancel
+        .load(Ordering::Relaxed)
+        .then(|| "Download cancelled".to_string())
+}
+
 fn download_to_part_with_read_timeout(
     url: &str,
     part_path: &Path,
@@ -83,8 +89,8 @@ fn download_to_part_with_read_timeout(
             ));
         }
         Err(e) => {
-            if cancel.load(Ordering::Relaxed) {
-                return Err("Download cancelled".into());
+            if let Some(err) = download_cancelled(cancel) {
+                return Err(err);
             }
             return Err(format!("Download failed: {e}"));
         }
@@ -139,14 +145,14 @@ fn download_to_part_with_read_timeout(
     on_chunk(received, total);
 
     loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("Download cancelled".into());
+        if let Some(err) = download_cancelled(cancel) {
+            return Err(err);
         }
         let n = match reader.read(&mut buf) {
             Ok(n) => n,
             Err(e) => {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err("Download cancelled".into());
+                if let Some(err) = download_cancelled(cancel) {
+                    return Err(err);
                 }
                 return Err(format!("Download interrupted: {e}"));
             }
