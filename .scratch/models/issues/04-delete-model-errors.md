@@ -4,8 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] ลบโมเดลมี dialog ยืนยันระบุชื่อไฟล์ก่อนทุกครั้ง
-- [ ] ลบไม่ได้ → toast error จริง ไม่ใช่ Model Removed
-- [ ] ยกเลิก dialog แล้วไฟล์ยังอยู่
+- [x] ลบโมเดลมี dialog ยืนยันระบุชื่อไฟล์ก่อนทุกครั้ง
+- [x] ลบไม่ได้ → toast error จริง ไม่ใช่ Model Removed
+- [x] ยกเลิก dialog แล้วไฟล์ยังอยู่
