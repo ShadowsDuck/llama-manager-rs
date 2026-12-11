@@ -1737,6 +1737,41 @@ impl LlamaManagerApp {
         .detach();
     }
 
+    pub fn import_dropped_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.is_empty() || self.models_loading {
+            return;
+        }
+        let outcome = models_mgr::import_model_paths(&self.app_data_dir, &paths);
+        let imported = outcome.imported.len();
+        if imported == 0 {
+            let detail = outcome
+                .failed
+                .first()
+                .map(|(_, e)| e.clone())
+                .unwrap_or_else(|| "No files were dropped.".to_string());
+            self.status_message = format!("Import failed: {detail}").into();
+            self.push_toast(ToastKind::Error, "Import Failed", detail, cx);
+        } else {
+            self.status_message = format!("Imported {imported} model(s)").into();
+            if let Some((_, first)) = outcome.failed.first() {
+                let skipped = outcome.failed.len();
+                self.push_toast(
+                    ToastKind::Warning,
+                    "Some Files Skipped",
+                    format!("{skipped} file(s) could not be imported. First: {first}"),
+                    cx,
+                );
+            }
+            self.refresh_models_from_disk_async(window, cx, ModelsScanCompletion::KeepSelection);
+        }
+        cx.notify();
+    }
+
     pub fn link_file_dialog(
         &mut self,
         title: &'static str,

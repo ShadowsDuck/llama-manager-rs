@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
@@ -14,9 +14,9 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, AnyView, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px, relative,
+    AnyElement, AnyView, App, Context, ExternalPaths, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px, relative,
 };
 
 use crate::LlamaManagerApp;
@@ -202,6 +202,10 @@ impl LlamaManagerApp {
             .rounded(px(12.))
             .bg(bg_card())
             .overflow_hidden()
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                let dropped: Vec<PathBuf> = paths.paths().to_vec();
+                this.import_dropped_paths(dropped, window, cx);
+            }))
             .child(
                 h_flex()
                     .w_full()
@@ -232,6 +236,12 @@ impl LlamaManagerApp {
                                     .text_xs()
                                     .text_color(muted)
                                     .child(models_dir.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child("Drop .gguf files here to import."),
                             )
                             .when(self.models_loading && has_model_rows, |this| {
                                 this.child(

@@ -4,8 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] import แบบ hardlink ได้และไฟล์ใช้งานได้
+- [x] import แบบ hardlink ได้และไฟล์ใช้งานได้
 - [ ] import แบบ symlink ได้และไฟล์ใช้งานได้
 - [ ] ลากไฟล์ GGUF วางในแอปแล้ว import ได้

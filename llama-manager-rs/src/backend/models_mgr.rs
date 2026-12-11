@@ -99,14 +99,14 @@ pub fn list_local_models(models_dir: &Path, app_data_dir: &Path) -> Vec<ModelInf
         if is_projector_file(&ext_path) {
             continue;
         }
-        let canon = fs::canonicalize(&ext_path).unwrap_or_else(|_| ext_path.clone());
-        if seen.contains(&canon) {
+        let identity = file_identity(&ext_path);
+        if seen.contains(&identity) {
             continue;
         }
         if let Ok(meta) = fs::metadata(&ext_path)
             && meta.len() >= 1024 * 1024
         {
-            seen.insert(canon);
+            seen.insert(identity);
             let name = ext_path
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -131,7 +131,7 @@ fn walk_models_dir(
     root: &Path,
     dir: &Path,
     depth: usize,
-    seen: &mut HashSet<PathBuf>,
+    seen: &mut HashSet<String>,
     out: &mut Vec<ModelInfo>,
 ) {
     if depth > 3 {
@@ -162,8 +162,7 @@ fn walk_models_dir(
         if meta.len() < 1024 * 1024 {
             continue;
         }
-        let canon = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        if !seen.insert(canon) {
+        if !seen.insert(file_identity(&path)) {
             continue;
         }
         let display_name = match path.strip_prefix(root).ok().and_then(|r| r.parent()) {
@@ -183,6 +182,39 @@ fn walk_models_dir(
     }
 }
 
+fn file_identity(path: &Path) -> String {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+        };
+        if let Ok(file) = fs::File::open(path) {
+            let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+            let ok =
+                unsafe { GetFileInformationByHandle(file.as_raw_handle() as HANDLE, &mut info) };
+            if ok != 0 {
+                let index = ((info.nFileIndexHigh as u64) << 32) | u64::from(info.nFileIndexLow);
+                return format!("windows:{}:{}", info.dwVolumeSerialNumber, index);
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Ok(meta) = fs::metadata(path) {
+            return format!("unix:{}:{}", meta.dev(), meta.ino());
+        }
+    }
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    format!("path:{}", resolved.display())
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    file_identity(a) == file_identity(b)
+}
+
 pub fn register_external_model(
     app_data_dir: &Path,
     source_path: &Path,
@@ -195,7 +227,10 @@ pub fn register_external_model(
     }
     let path_str = source_path.to_string_lossy().to_string();
     let mut paths = load_registered_paths(app_data_dir);
-    if !paths.iter().any(|p| p == &path_str) {
+    if !paths
+        .iter()
+        .any(|p| p == &path_str || same_file(Path::new(p), source_path))
+    {
         paths.push(path_str.clone());
         save_registered_paths(app_data_dir, &paths);
     }
@@ -212,6 +247,53 @@ pub fn register_external_model(
         size_formatted: format_bytes(meta.len()),
         is_external: true,
     })
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportOutcome {
+    pub imported: Vec<ModelInfo>,
+    pub failed: Vec<(PathBuf, String)>,
+}
+
+pub fn import_model_paths(app_data_dir: &Path, paths: &[PathBuf]) -> ImportOutcome {
+    let mut outcome = ImportOutcome {
+        imported: Vec::new(),
+        failed: Vec::new(),
+    };
+    let mut seen: HashSet<String> = HashSet::new();
+    for path in paths {
+        if !path.is_file() {
+            outcome
+                .failed
+                .push((path.clone(), "Not a file".to_string()));
+            continue;
+        }
+        let file_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if !file_name.ends_with(".gguf") {
+            outcome
+                .failed
+                .push((path.clone(), "Not a GGUF file".to_string()));
+            continue;
+        }
+        if is_projector_file(path) {
+            outcome.failed.push((
+                path.clone(),
+                "Vision projector files cannot be imported as models".to_string(),
+            ));
+            continue;
+        }
+        if !seen.insert(file_identity(path)) {
+            continue;
+        }
+        match register_external_model(app_data_dir, path) {
+            Ok(info) => outcome.imported.push(info),
+            Err(e) => outcome.failed.push((path.clone(), e)),
+        }
+    }
+    outcome
 }
 
 pub fn delete_model(
@@ -322,6 +404,174 @@ mod tests {
         assert!(list_local_models(&drive, &data).is_empty());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn hardlink_import_lists_once_and_is_usable() {
+        let root = temp_root("hardlink-import");
+        let data = root.join("data");
+        let models = root.join("models");
+        let outside = root.join("outside");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&models).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let original = outside.join("model.Q4_K_M.gguf");
+        write_gguf(&original);
+        let link = outside.join("model-hardlink.gguf");
+        fs::hard_link(&original, &link).unwrap();
+
+        register_external_model(&data, &original).unwrap();
+        let info = register_external_model(&data, &link).unwrap();
+        assert_eq!(load_registered_paths(&data).len(), 1);
+
+        let listed = list_local_models(&models, &data);
+        assert_eq!(
+            listed.len(),
+            1,
+            "same file via hardlink must list once: {listed:?}"
+        );
+        assert!(super::super::gguf_parser::validate_gguf_magic(Path::new(&info.path)).is_ok());
+        assert!(listed[0].size_bytes >= 1024 * 1024);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn symlink_import_lists_once_and_is_usable() {
+        let root = temp_root("symlink-import");
+        let data = root.join("data");
+        let models = root.join("models");
+        let outside = root.join("outside");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&models).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let target = outside.join("real-model.gguf");
+        write_gguf(&target);
+        let link = outside.join("linked-model.gguf");
+        if !symlink_file(&target, &link) {
+            #[cfg(unix)]
+            panic!("symlink creation must succeed on unix");
+            #[cfg(not(unix))]
+            {
+                let _ = fs::remove_dir_all(&root);
+                return;
+            }
+        }
+
+        let info = register_external_model(&data, &link).unwrap();
+        register_external_model(&data, &target).unwrap();
+        assert_eq!(load_registered_paths(&data).len(), 1);
+
+        let listed = list_local_models(&models, &data);
+        assert_eq!(
+            listed.len(),
+            1,
+            "same file via symlink must list once: {listed:?}"
+        );
+        assert!(super::super::gguf_parser::validate_gguf_magic(Path::new(&info.path)).is_ok());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn walk_dedupes_hardlinked_files_in_models_dir() {
+        let root = temp_root("walk-hardlink");
+        let data = root.join("data");
+        let models = root.join("models");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&models).unwrap();
+        let original = models.join("a-model.gguf");
+        write_gguf(&original);
+        fs::hard_link(&original, models.join("b-model.gguf")).unwrap();
+
+        let listed = list_local_models(&models, &data);
+        assert_eq!(
+            listed.len(),
+            1,
+            "hardlinked files in models dir must list once: {listed:?}"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn batch_import_registers_gguf_files_and_reports_failures() {
+        let root = temp_root("batch-import");
+        let data = root.join("data");
+        let models = root.join("models");
+        let outside = root.join("outside");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&models).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let good = outside.join("good-model.gguf");
+        write_gguf(&good);
+        let bad_magic = outside.join("bad-model.gguf");
+        fs::write(&bad_magic, vec![0u8; 1024 * 1024 + 1]).unwrap();
+        let text_file = outside.join("notes.txt");
+        fs::write(&text_file, b"not a model").unwrap();
+        let projector = outside.join("model.mmproj-f16.gguf");
+        write_gguf(&projector);
+
+        let outcome = import_model_paths(
+            &data,
+            &[
+                good.clone(),
+                bad_magic.clone(),
+                text_file.clone(),
+                projector.clone(),
+                outside.clone(),
+            ],
+        );
+
+        assert_eq!(outcome.imported.len(), 1, "{outcome:?}");
+        assert_eq!(outcome.imported[0].name, "good-model.gguf");
+        assert_eq!(outcome.failed.len(), 4, "{outcome:?}");
+        let reasons: Vec<String> = outcome.failed.iter().map(|(_, e)| e.clone()).collect();
+        assert!(reasons.iter().any(|e| e.contains("GGUF")), "{reasons:?}");
+        assert!(
+            reasons.iter().any(|e| e.contains("projector")),
+            "{reasons:?}"
+        );
+        assert_eq!(list_local_models(&models, &data).len(), 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn batch_import_dedupes_same_file_reached_twice() {
+        let root = temp_root("batch-dedupe");
+        let data = root.join("data");
+        let outside = root.join("outside");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let original = outside.join("model.gguf");
+        write_gguf(&original);
+        let link = outside.join("model-copy.gguf");
+        fs::hard_link(&original, &link).unwrap();
+
+        let outcome = import_model_paths(&data, &[original, link]);
+
+        assert_eq!(outcome.imported.len(), 1, "{outcome:?}");
+        assert!(outcome.failed.is_empty(), "{outcome:?}");
+        assert_eq!(load_registered_paths(&data).len(), 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn symlink_file(target: &Path, link: &Path) -> bool {
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_file(target, link).is_ok()
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link).is_ok()
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            let _ = (target, link);
+            false
+        }
     }
 
     fn write_gguf(path: &Path) {
