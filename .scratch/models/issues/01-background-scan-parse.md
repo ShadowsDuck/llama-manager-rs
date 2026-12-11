@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] สแกนโฟลเดอร์ 10k ไฟล์ → UI ยังตอบสนอง
 - [ ] ระหว่างสแกนมี loading state และผลแสดงเมื่อเสร็จ

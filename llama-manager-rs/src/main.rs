@@ -139,6 +139,9 @@ pub struct LlamaManagerApp {
     pub models_table: Option<ModelsTableDelegate>,
     pub profiles_table: Option<ProfilesTableDelegate>,
     pub models_version: u64,
+    pub models_loading: bool,
+    pub models_scan_generation: u64,
+    pub model_config_generation: u64,
     pub models_dir_input: Entity<InputState>,
     pub appdata_dir_input: Entity<InputState>,
 
@@ -372,6 +375,9 @@ impl LlamaManagerApp {
             models_table: None,
             profiles_table: None,
             models_version: 0,
+            models_loading: false,
+            models_scan_generation: 0,
+            model_config_generation: 0,
             models_dir_input: cx.new(|cx| {
                 InputState::new(window, cx).default_value(app_settings.models_dir.clone())
             }),
@@ -625,11 +631,12 @@ impl LlamaManagerApp {
             );
         }
 
-        app.refresh_models_from_disk(cx);
-        app.sync_select_models(window, cx);
+        app.refresh_models_from_disk_async(
+            window,
+            cx,
+            backend_actions::ModelsScanCompletion::LoadActiveConfig,
+        );
         app.refresh_versions_and_backends();
-        app.load_active_model_config(window, cx);
-        app.sync_models_table(cx);
         app.detect_hardware_async(cx);
         app.load_gpu_devices_async(window, cx);
         app.spawn_ui_poller(cx);

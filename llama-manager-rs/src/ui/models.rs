@@ -704,7 +704,11 @@ impl LlamaManagerApp {
                     .p(px(16.))
                     .text_xs()
                     .text_color(muted)
-                    .child("No models match.")
+                    .child(if self.models_loading {
+                        "Scanning models..."
+                    } else {
+                        "No models match."
+                    })
                     .into_any_element(),
                 None => div()
                     .flex_1()
@@ -712,7 +716,11 @@ impl LlamaManagerApp {
                     .p(px(16.))
                     .text_xs()
                     .text_color(muted)
-                    .child("Models table is not ready.")
+                    .child(if self.models_loading {
+                        "Scanning models..."
+                    } else {
+                        "Models table is not ready."
+                    })
                     .into_any_element(),
             })
     }

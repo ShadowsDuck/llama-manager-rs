@@ -33,6 +33,45 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ModelsScanCompletion {
+    SyncOnly,
+    LoadActiveConfig,
+    SelectFirstAndLoad,
+}
+
+fn build_local_models(
+    disk_models: Vec<models_mgr::ModelInfo>,
+    default_model: &str,
+    selected_path: Option<&str>,
+) -> Vec<LocalModel> {
+    let mut models: Vec<LocalModel> = disk_models
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| LocalModel {
+            is_active: if !default_model.is_empty() {
+                m.name == default_model || m.path == default_model
+            } else {
+                i == 0
+            },
+            filename: m.name.into(),
+            path: m.path,
+            quant: m.quant.into(),
+            size: m.size_formatted.into(),
+            modified: m.modified_at.into(),
+            is_external: m.is_external,
+        })
+        .collect();
+    if let Some(selected) = selected_path
+        && models.iter().any(|m| m.path == selected)
+    {
+        for m in &mut models {
+            m.is_active = m.path == selected;
+        }
+    }
+    models
+}
+
 impl LlamaManagerApp {
     pub fn active_model_path(&self, cx: &App) -> Option<String> {
         if let Some(path) = &self.selected_model_path
@@ -540,39 +579,51 @@ impl LlamaManagerApp {
         .detach();
     }
 
-    pub fn refresh_models_from_disk(&mut self, cx: &mut Context<Self>) {
+    pub fn refresh_models_from_disk_async(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        completion: ModelsScanCompletion,
+    ) {
         self.models_version = self.models_version.wrapping_add(1);
-        let models_dir = PathBuf::from(&self.app_settings.models_dir);
-        let disk_models = models_mgr::list_local_models(&models_dir, &self.app_data_dir);
-        let default_model = self.app_settings.default_model.clone();
+        self.models_scan_generation = self.models_scan_generation.wrapping_add(1);
+        let generation = self.models_scan_generation;
+        self.models_loading = true;
+        cx.notify();
 
-        self.local_models = disk_models
-            .into_iter()
-            .enumerate()
-            .map(|(i, m)| LocalModel {
-                is_active: if !default_model.is_empty() {
-                    m.name == default_model || m.path == default_model
-                } else {
-                    i == 0
-                },
-                filename: m.name.into(),
-                path: m.path,
-                quant: m.quant.into(),
-                size: m.size_formatted.into(),
-                modified: m.modified_at.into(),
-                is_external: m.is_external,
-            })
-            .collect();
-        // Keep the panel selection stable across refreshes when the model
-        // still exists (selection identity is the path, not the row index).
-        if let Some(selected) = &self.selected_model_path
-            && self.local_models.iter().any(|m| &m.path == selected)
-        {
-            for m in &mut self.local_models {
-                m.is_active = &m.path == selected;
-            }
-        }
-        self.sync_models_table(cx);
+        let models_dir = PathBuf::from(&self.app_settings.models_dir);
+        let app_data_dir = self.app_data_dir.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let disk_models = cx
+                .background_executor()
+                .spawn(async move { models_mgr::list_local_models(&models_dir, &app_data_dir) })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                if app.models_scan_generation != generation {
+                    return;
+                }
+                app.models_loading = false;
+                let default_model = app.app_settings.default_model.clone();
+                let selected_path = app.selected_model_path.clone();
+                app.local_models =
+                    build_local_models(disk_models, &default_model, selected_path.as_deref());
+                app.sync_models_table(cx);
+                app.sync_select_models(window, cx);
+                match completion {
+                    ModelsScanCompletion::SyncOnly => {}
+                    ModelsScanCompletion::LoadActiveConfig => {
+                        app.load_active_model_config(window, cx);
+                    }
+                    ModelsScanCompletion::SelectFirstAndLoad => {
+                        if let Some(first) = app.local_models.first().map(|m| m.path.clone()) {
+                            app.select_model_by_path(&first, window, cx);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn sync_select_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1064,23 +1115,44 @@ impl LlamaManagerApp {
         let Some(model_path) = self.active_model_path(cx) else {
             return;
         };
-        let mut cfg = server_mgr::load_model_config(&self.app_data_dir, Path::new(&model_path));
-        if cfg.threads <= 0 {
-            cfg.threads = self.hw_info.cores.max(1) as i32;
-        }
-        self.launcher_model_size = std::fs::metadata(&model_path).ok().map(|m| m.len());
-        self.launcher_model_params =
-            gguf_parser::extract_model_parameters(Path::new(&model_path)).ok();
-        self.apply_server_config_to_ui(&cfg, window, cx);
-        self.selected_model_path = Some(model_path.clone());
-        self.loaded_config_snapshot = Some(self.collect_server_config(cx));
-        self.push_log(format!(
-            "[config] Loaded profile for {}",
-            Path::new(&model_path)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(&model_path)
-        ));
+        self.model_config_generation = self.model_config_generation.wrapping_add(1);
+        let generation = self.model_config_generation;
+        let app_data_dir = self.app_data_dir.clone();
+        let cores = self.hw_info.cores;
+        let bg_path = model_path.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (cfg, size, params) = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut cfg = server_mgr::load_model_config(&app_data_dir, Path::new(&bg_path));
+                    if cfg.threads <= 0 {
+                        cfg.threads = cores.max(1) as i32;
+                    }
+                    let size = std::fs::metadata(&bg_path).ok().map(|m| m.len());
+                    let params = gguf_parser::extract_model_parameters(Path::new(&bg_path)).ok();
+                    (cfg, size, params)
+                })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                if app.model_config_generation != generation {
+                    return;
+                }
+                app.launcher_model_size = size;
+                app.launcher_model_params = params;
+                app.apply_server_config_to_ui(&cfg, window, cx);
+                app.selected_model_path = Some(model_path.clone());
+                app.loaded_config_snapshot = Some(app.collect_server_config(cx));
+                app.push_log(format!(
+                    "[config] Loaded profile for {}",
+                    Path::new(&model_path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&model_path)
+                ));
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Selects a model by stable path identity, loads its saved config into
@@ -1199,13 +1271,12 @@ impl LlamaManagerApp {
                     self.selected_model_path = None;
                     self.loaded_config_snapshot = None;
                 }
-                self.refresh_models_from_disk(cx);
-                self.sync_select_models(window, cx);
-                if was_selected
-                    && let Some(first) = self.local_models.first().map(|m| m.path.clone())
-                {
-                    self.select_model_by_path(&first, window, cx);
-                }
+                let completion = if was_selected {
+                    ModelsScanCompletion::SelectFirstAndLoad
+                } else {
+                    ModelsScanCompletion::SyncOnly
+                };
+                self.refresh_models_from_disk_async(window, cx, completion);
             }
             Err(e) => {
                 self.push_log(format!("[error] Delete model {} failed: {e}", model.path));
@@ -1457,54 +1528,74 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         };
-        match gguf_parser::extract_model_parameters(Path::new(&model_path)) {
-            Ok(params) => {
-                if params.block_count > 0 {
-                    let ngl = (params.block_count as f32).clamp(0.0, 99.0);
-                    self.gpu_layers = ngl as u32;
-                    self.ngl_slider
-                        .update(cx, |s, cx| s.set_value(ngl, window, cx));
-                }
-                self.context_input.update(cx, |inp, cx| {
-                    inp.set_value(params.recommended_context.to_string(), window, cx)
-                });
-                if let Some(t) = params.temperature {
-                    self.temp_input
-                        .update(cx, |inp, cx| inp.set_value(format!("{t:.2}"), window, cx));
-                }
-                if let Some(p) = params.top_p {
-                    self.top_p_input
-                        .update(cx, |inp, cx| inp.set_value(format!("{p:.2}"), window, cx));
-                }
-                if let Some(k) = params.top_k {
-                    self.top_k_input
-                        .update(cx, |inp, cx| inp.set_value(k.to_string(), window, cx));
-                }
-                if let Some(m) = params.min_p {
-                    self.min_p_input
-                        .update(cx, |inp, cx| inp.set_value(format!("{m:.2}"), window, cx));
-                }
-                if let Some(r) = params.repeat_penalty {
-                    self.repeat_penalty_input
-                        .update(cx, |inp, cx| inp.set_value(format!("{r:.2}"), window, cx));
-                }
-                self.enable_jinja = params.enable_jinja;
-                if !params.mmproj_path.is_empty() {
-                    self.mmproj_input.update(cx, |inp, cx| {
-                        inp.set_value(params.mmproj_path.clone(), window, cx)
-                    });
-                }
-                self.status_message = params.summary.clone().into();
-                self.push_log(format!("[gguf] {}", params.summary));
-                self.push_toast(ToastKind::Success, "GGUF Auto-Detected", params.summary, cx);
-            }
-            Err(e) => {
-                self.status_message = format!("GGUF inspect failed: {e}").into();
-                self.push_log(format!("[error] GGUF inspect: {e}"));
-                self.push_toast(ToastKind::Error, "GGUF Inspect Failed", e, cx);
-            }
-        }
+        self.status_message = "Reading GGUF metadata...".into();
         cx.notify();
+        let bg_path = model_path.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { gguf_parser::extract_model_parameters(Path::new(&bg_path)) })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                if app.active_model_path(cx).as_deref() != Some(model_path.as_str()) {
+                    return;
+                }
+                match res {
+                    Ok(params) => {
+                        if params.block_count > 0 {
+                            let ngl = (params.block_count as f32).clamp(0.0, 99.0);
+                            app.gpu_layers = ngl as u32;
+                            app.ngl_slider
+                                .update(cx, |s, cx| s.set_value(ngl, window, cx));
+                        }
+                        app.context_input.update(cx, |inp, cx| {
+                            inp.set_value(params.recommended_context.to_string(), window, cx)
+                        });
+                        if let Some(t) = params.temperature {
+                            app.temp_input
+                                .update(cx, |inp, cx| inp.set_value(format!("{t:.2}"), window, cx));
+                        }
+                        if let Some(p) = params.top_p {
+                            app.top_p_input
+                                .update(cx, |inp, cx| inp.set_value(format!("{p:.2}"), window, cx));
+                        }
+                        if let Some(k) = params.top_k {
+                            app.top_k_input
+                                .update(cx, |inp, cx| inp.set_value(k.to_string(), window, cx));
+                        }
+                        if let Some(m) = params.min_p {
+                            app.min_p_input
+                                .update(cx, |inp, cx| inp.set_value(format!("{m:.2}"), window, cx));
+                        }
+                        if let Some(r) = params.repeat_penalty {
+                            app.repeat_penalty_input
+                                .update(cx, |inp, cx| inp.set_value(format!("{r:.2}"), window, cx));
+                        }
+                        app.enable_jinja = params.enable_jinja;
+                        if !params.mmproj_path.is_empty() {
+                            app.mmproj_input.update(cx, |inp, cx| {
+                                inp.set_value(params.mmproj_path.clone(), window, cx)
+                            });
+                        }
+                        app.status_message = params.summary.clone().into();
+                        app.push_log(format!("[gguf] {}", params.summary));
+                        app.push_toast(
+                            ToastKind::Success,
+                            "GGUF Auto-Detected",
+                            params.summary,
+                            cx,
+                        );
+                    }
+                    Err(e) => {
+                        app.status_message = format!("GGUF inspect failed: {e}").into();
+                        app.push_log(format!("[error] GGUF inspect: {e}"));
+                        app.push_toast(ToastKind::Error, "GGUF Inspect Failed", e, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn import_gguf_async(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1525,8 +1616,11 @@ impl LlamaManagerApp {
                     match res {
                         Ok(info) => {
                             app.status_message = format!("Imported {}", info.name).into();
-                            app.refresh_models_from_disk(cx);
-                            app.sync_select_models(window, cx);
+                            app.refresh_models_from_disk_async(
+                                window,
+                                cx,
+                                ModelsScanCompletion::SyncOnly,
+                            );
                         }
                         Err(e) => app.status_message = e.into(),
                     }
@@ -1578,8 +1672,7 @@ impl LlamaManagerApp {
                     let _ = settings::save_settings(&app.bootstrap_dir, &app.app_settings);
                     app.models_dir_input
                         .update(cx, |inp, cx| inp.set_value(dir_str, window, cx));
-                    app.refresh_models_from_disk(cx);
-                    app.sync_select_models(window, cx);
+                    app.refresh_models_from_disk_async(window, cx, ModelsScanCompletion::SyncOnly);
                     cx.notify();
                 });
             }
@@ -1612,8 +1705,11 @@ impl LlamaManagerApp {
                         "Saved. Existing backends and configs stay in the old directory.",
                         cx,
                     );
-                    app.refresh_models_from_disk(cx);
-                    app.sync_select_models(window, cx);
+                    app.refresh_models_from_disk_async(
+                        window,
+                        cx,
+                        ModelsScanCompletion::SyncOnly,
+                    );
                     app.refresh_versions_and_backends();
                     cx.notify();
                 });
@@ -1789,8 +1885,11 @@ impl LlamaManagerApp {
                             format!("{fname_done} is ready in your models folder."),
                             cx,
                         );
-                        app.refresh_models_from_disk(cx);
-                        app.sync_select_models(window, cx);
+                        app.refresh_models_from_disk_async(
+                            window,
+                            cx,
+                            ModelsScanCompletion::SyncOnly,
+                        );
                     }
                     Err(e) => {
                         app.status_message = format!("Download failed: {e}").into();
@@ -2076,5 +2175,70 @@ fn open_url_in_browser(url: &str) -> Result<(), String> {
             .spawn()
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn disk_model(name: &str, path: &str) -> models_mgr::ModelInfo {
+        models_mgr::ModelInfo {
+            name: name.into(),
+            path: path.into(),
+            size_bytes: 2 * 1024 * 1024,
+            size_formatted: "2.00 MB".into(),
+            quant: "Q4_K_M".into(),
+            modified_at: "0d ago".into(),
+            is_external: false,
+        }
+    }
+
+    fn active_paths(models: &[LocalModel]) -> Vec<&str> {
+        models
+            .iter()
+            .filter(|m| m.is_active)
+            .map(|m| m.path.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn default_model_by_path_is_active() {
+        let disk = vec![
+            disk_model("a.gguf", "/models/a.gguf"),
+            disk_model("b.gguf", "/models/b.gguf"),
+        ];
+        let built = build_local_models(disk, "/models/b.gguf", None);
+        assert_eq!(active_paths(&built), vec!["/models/b.gguf"]);
+    }
+
+    #[test]
+    fn first_model_is_active_without_default_match() {
+        let disk = vec![
+            disk_model("a.gguf", "/models/a.gguf"),
+            disk_model("b.gguf", "/models/b.gguf"),
+        ];
+        let built = build_local_models(disk, "", None);
+        assert_eq!(active_paths(&built), vec!["/models/a.gguf"]);
+    }
+
+    #[test]
+    fn selected_model_stays_active_over_default() {
+        let disk = vec![
+            disk_model("a.gguf", "/models/a.gguf"),
+            disk_model("b.gguf", "/models/b.gguf"),
+        ];
+        let built = build_local_models(disk, "/models/b.gguf", Some("/models/a.gguf"));
+        assert_eq!(active_paths(&built), vec!["/models/a.gguf"]);
+    }
+
+    #[test]
+    fn missing_selected_keeps_default_active() {
+        let disk = vec![
+            disk_model("a.gguf", "/models/a.gguf"),
+            disk_model("b.gguf", "/models/b.gguf"),
+        ];
+        let built = build_local_models(disk, "/models/b.gguf", Some("/models/gone.gguf"));
+        assert_eq!(active_paths(&built), vec!["/models/b.gguf"]);
     }
 }
