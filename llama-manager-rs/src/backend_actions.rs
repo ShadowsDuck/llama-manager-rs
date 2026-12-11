@@ -1214,6 +1214,7 @@ impl LlamaManagerApp {
         };
         self.model_config_generation = self.model_config_generation.wrapping_add(1);
         let generation = self.model_config_generation;
+        self.loaded_config_snapshot = None;
         let app_data_dir = self.app_data_dir.clone();
         let cores = self.hw_info.cores;
         let bg_path = model_path.clone();
