@@ -1,6 +1,6 @@
-# 02: H-10 — Active model หลุดหลัง refresh
+# 02: Active model หลุดหลัง refresh
 
-**What to build:** ดาวน์โหลด/import เสร็จ → โมเดลที่ผู้ใช้เลือกถูก reset เป็น default/first
+**What to build:** โมเดลที่ผู้ใช้เลือกอยู่ปัจจุบันไม่หลุดไปเป็น default/first เมื่อ refresh รายชื่อ และเมื่อโมเดลที่เลือกหายไปจริงระบบ fallback ไป default model ก่อน first model
 
 **Blocked by:** None (can start immediately)
 
@@ -8,10 +8,4 @@
 
 - [ ] import โมเดลใหม่ → โมเดลที่เลือกอยู่ยังถูกเลือก
 - [ ] ตั้ง default model → เปิดแอปใหม่เลือกตัวนั้น
-
-
-## แนวทางแก้
-
-1. เก็บ path ที่เลือกไว้ก่อน refresh แล้วพยายาม restore
-2. ถ้าไม่มีแล้ว → fallback ตาม `app_settings.default_model` → first
-3. `default_model_select` ต้องสะท้อน `app_settings.default_model` จริง
+- [ ] โมเดลที่เลือกถูกลบไปแล้ว → fallback ไป default model ก่อน first model

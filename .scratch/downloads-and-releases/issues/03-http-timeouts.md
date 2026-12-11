@@ -1,19 +1,12 @@
-# 03: H-04 — Timeouts on all HTTP calls
+# 03: Timeouts on all HTTP calls
 
-**What to build:** task ค้าง indefinite, UI ค้างสถานะ loading, cancel ไม่ทำงาน
+**What to build:** การค้นหาโมเดลบน Hugging Face การดึงรายการ release บน GitHub และการดาวน์โหลดไฟล์ต้องหมดเวลาและแจ้ง error แทนการค้าง loading ตลอดไปเมื่อเน็ตหลุดหรือค้างกลางทาง และการดาวน์โหลดที่ค้างอยู่ต้องกด Cancel ให้หยุดได้
 
 **Blocked by:** None (can start immediately)
 
 **Status:** resolved
 
 - [x] เน็ตหลุด → error ภายในเวลาที่กำหนด ไม่ค้างตลอดไป
-
-
-## แนวทางแก้
-
-1. ตั้ง `timeout_connect` + `timeout_read` (เช่น 10s / 60s; download ใช้ read timeout ยาวขึ้น)
-2. surface error กลับ UI ทุกครั้ง
-3. download ที่ยาว ต้องยัง cancel ได้ระหว่างรอ
 
 ## Comments
 

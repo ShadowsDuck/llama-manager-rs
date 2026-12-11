@@ -1,11 +1,10 @@
-# 07: M-11 — Unknown VRAM when nvidia-smi fails
+# 07: Unknown VRAM when nvidia-smi fails
 
-**What to build:** `nvidia-smi` ล้ม → VRAM hardcode "12 GB"
-
-คืน "Unknown" หรือ query WMI/DXGI
+**What to build:** เมื่อ nvidia-smi ใช้ไม่ได้ ค่า VRAM ที่แสดงเป็น Unknown หรือค่าจริงจากแหล่งสำรอง แทนตัวเลข hardcode ที่ผิด
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] nvidia-smi ล้ม → VRAM แสดง Unknown หรือค่าจริงจากแหล่งสำรอง
+- [ ] ไม่มี hardcode VRAM ผิดค้างอยู่

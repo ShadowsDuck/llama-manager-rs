@@ -1,11 +1,10 @@
-# 03: L-08 — Update root README to Rust/GPUI
+# 03: Update root README to Rust/GPUI
 
-**What to build:** ยังบรรยาย Go/MyGo
-
-อัปเดตเป็น Rust/GPUI (ตอน cleanup)
+**What to build:** README หลักของ repo บรรยายโปรเจกต์ Rust/GPUI ปัจจุบันถูกต้องแทนเนื้อหา Go/MyGo เดิม
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] README ตรงกับสถานะ Rust/GPUI ปัจจุบัน
+- [ ] ไม่มีเนื้อหา Go/MyGo ที่ทำให้เข้าใจผิดเหลืออยู่

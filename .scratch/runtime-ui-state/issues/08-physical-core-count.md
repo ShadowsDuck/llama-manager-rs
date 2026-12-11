@@ -1,11 +1,10 @@
-# 08: M-12 — Physical core count detection
+# 08: Physical core count detection
 
-**What to build:** `cores = threads / 2` ผิดบน CPU ไม่มี SMT
-
-ใช้ `num_cpus::get_physical()` หรือ WMI `NumberOfCores`
+**What to build:** จำนวน physical cores ที่ใช้อ้างอิงเป็นค่าจริงของ CPU แม้เครื่องไม่มี SMT เพื่อให้ threads ที่แนะนำถูกต้อง
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] physical cores ถูกต้องทั้งบน CPU แบบมีและไม่มี SMT
+- [ ] threads เริ่มต้นอิง physical cores จริง

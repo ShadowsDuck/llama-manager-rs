@@ -1,16 +1,10 @@
-# 04: FP-ROCm — ROCm backend variant
+# 04: ROCm backend variant
 
-**What to build:** ROCm backend variant
-
-- ROCm variant
-- ROCm variant
+**What to build:** ผู้ใช้เลือกและติดตั้ง backend แบบ ROCm ได้ โดยการจัดคะแนนและเลือก variant ROCm สอดคล้องกับ scoring เดิมของระบบ (รวม M-10)
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ฟีเจอร์ข้างต้นใช้งานได้จริงครบทุกแถว
-
-## งานที่รวมเข้ามาใน ticket นี้
-
-- M-10 (merged: เพิ่ม variant rocm ให้สอดคล้อง scoring)
+- [ ] ติดตั้ง backend variant ROCm ได้
+- [ ] การเลือก variant ROCm ตรงตาม scoring (M-10)

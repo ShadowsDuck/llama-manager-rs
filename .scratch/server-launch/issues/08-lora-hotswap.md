@@ -1,12 +1,10 @@
-# 08: FP-LoRA-Hotswap — Runtime LoRA hot-swap
+# 08: Runtime LoRA hot-swap
 
-**What to build:** Runtime LoRA hot-swap
+**What to build:** ผู้ใช้เปลี่ยน LoRA adapter ที่ server กำลังรันอยู่ได้ทันทีผ่าน /lora-adapters โดยไม่ต้อง restart server
 
-- Runtime LoRA hot-swap
-- **Runtime LoRA hot-swap** (`/lora-adapters`)
-
-**Blocked by:** 07: FP-LoRA-UI
+**Blocked by:** 07: LoRA UI: add/remove adapter and scale
 
 **Status:** ready-for-agent
 
-- [ ] ฟีเจอร์ข้างต้นใช้งานได้จริงครบทุกแถว
+- [ ] เปลี่ยน adapter ระหว่างรันผ่าน /lora-adapters ได้
+- [ ] server ทำงานต่อโดยไม่ต้อง restart

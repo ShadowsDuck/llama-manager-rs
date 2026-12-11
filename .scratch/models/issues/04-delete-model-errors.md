@@ -1,14 +1,14 @@
-# 04: M-06 — Delete model confirmation and error handling
+# 04: Delete model confirmation and error handling
 
-**What to build:** `delete_model` ignore error → toast "Model Removed" เสมอ
-
-ตรวจ `Result` แล้วแสดง error — **แก้แล้ว (Phase 2, pending user verify):** confirmation dialog ก่อนลบ + toast error จริงเมื่อลบไม่ได้
+**What to build:** การลบโมเดลต้องผ่าน dialog ยืนยันที่ระบุชื่อไฟล์ก่อนลบเสมอ และลบไม่ได้ต้องแสดง error จริงแทนการแจ้งว่า Model Removed ทั้งที่ไฟล์ยังอยู่
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-human
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] ลบโมเดลมี dialog ยืนยันระบุชื่อไฟล์ก่อนทุกครั้ง
+- [ ] ลบไม่ได้ → toast error จริง ไม่ใช่ Model Removed
+- [ ] ยกเลิก dialog แล้วไฟล์ยังอยู่
 
 ## Manual verification checklist
 

@@ -1,19 +1,9 @@
-# 02: H-02 — `extra_args` ไม่รองรับ quote
+# 02: `extra_args` ไม่รองรับ quote
 
-**What to build:** `--alias "my model"` ถูกแตกเป็น 2 argument → server error
+**What to build:** ผู้ใช้ใส่ extra_args ที่มีเครื่องหมายคำพูดได้ เช่น --alias "my model" แล้วแอปแตก argument ถูกต้องตามที่เขียน โดยไม่ต้องผ่าน shell จริง
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] `--alias "my model" --temp 0.7` → ได้ 4 argument ถูกต้อง: `--alias`, `my model`, `--temp`, `0.7`
-
-
-## แนวทางแก้
-
-1. ใช้ shell-words parser (เช่น crate `shell-words`) หรือเขียน tokenizer รองรับ `"` และ `'`
-2. ห้ามใช้ shell จริง (คงความปลอดภัยเดิม)
-
-## โควตาเทสที่เกี่ยว (migrated from TESTING.md)
-
-- extra_args ที่มี quote → tokenize ถูกต้อง (H-02)
+- [ ] --alias "my model" --temp 0.7 → ได้ 4 argument ถูกต้อง: --alias, my model, --temp, 0.7

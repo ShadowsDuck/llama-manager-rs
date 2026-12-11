@@ -1,11 +1,10 @@
-# 07: L-13 — Real default_backends installed-state values
+# 07: Real default_backends installed-state values
 
-**What to build:** `installed: true` placeholder
-
-ใช้ค่าจริงตั้งแต่ต้น
+**What to build:** สถานะ installed ของ default backends ตั้งแต่เปิดแอปครั้งแรกสะท้อนไฟล์จริงบนดิสก์แทน placeholder
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] backend ที่ติดตั้งอยู่รายงาน installed = true จากไฟล์จริง
+- [ ] backend ที่ไม่ได้ติดตั้งรายงาน installed = false ถูกต้อง

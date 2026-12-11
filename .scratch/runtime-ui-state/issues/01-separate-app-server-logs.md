@@ -1,6 +1,6 @@
-# 01: H-05 — Log ของแอปหายเมื่อ sync runtime
+# 01: Log ของแอปหายเมื่อ sync runtime
 
-**What to build:** `sync_runtime_state()` แทนที่ `console_logs` ด้วย runtime logs ทั้งก้อน → log ของแอปหาย และ Clear ถูก refill ทันที
+**What to build:** log ของแอปและ log ของ server แยก buffer กัน ไม่ทับหายเมื่อ sync runtime และปุ่ม Clear ล้าง buffer ต้นทางจริงจนกว่าจะมี log ใหม่
 
 **Blocked by:** None (can start immediately)
 
@@ -8,13 +8,6 @@
 
 - [ ] Clear log → ว่างจริงจนมี log ใหม่
 - [ ] log ของแอปไม่หายเมื่อ server มี output
-
-
-## แนวทางแก้
-
-1. แยก buffer: `app_logs` (ของแอป) กับ `server_logs` (ของ process)
-2. แสดงรวมแบบ chronological หรือแยก tab
-3. Clear ต้อง clear buffer ต้นทาง ไม่ใช่แค่ UI
 
 ## Manual verification checklist
 

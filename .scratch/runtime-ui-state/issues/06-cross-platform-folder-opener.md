@@ -1,11 +1,11 @@
-# 06: M-09 — Cross-platform folder opener
+# 06: Cross-platform folder opener
 
-**What to build:** ใช้ `explorer` อย่างเดียว → Linux/macOS ใช้ไม่ได้
-
-แยก opener ตาม OS (`open`, `xdg-open`, `explorer`)
+**What to build:** ปุ่มเปิดโฟลเดอร์ทำงานได้ทุกแพลตฟอร์มด้วยตัวเปิดเฉพาะ OS (explorer บน Windows, open บน macOS, xdg-open บน Linux)
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] เปิดโฟลเดอร์ด้วย explorer บน Windows ได้
+- [ ] เปิดโฟลเดอร์ด้วย open บน macOS ได้
+- [ ] เปิดโฟลเดอร์ด้วย xdg-open บน Linux ได้

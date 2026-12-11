@@ -1,11 +1,10 @@
-# 04: M-02 — Threads slider clamp mismatch
+# 04: Threads slider clamp mismatch
 
-**What to build:** slider max = `threads.max(16)` แต่ clamp `1.0..16.0` → 32 threads ลากเกิน 16 ไม่ได้
-
-ใช้ค่า max เดียวกันทั้ง slider และ clamp
+**What to build:** slider ตั้งค่า threads ลากได้ถึงค่าจริงที่เครื่องรองรับ โดย max ของ slider และช่วง clamp เป็นค่าเดียวกัน
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] ตั้ง threads สูงสุดตามเครื่องผ่าน slider ได้ (เช่น 32 threads)
+- [ ] ค่าที่บันทึกตรงกับตำแหน่ง slider ที่เลือก

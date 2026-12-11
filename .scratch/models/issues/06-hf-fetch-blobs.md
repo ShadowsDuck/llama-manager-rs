@@ -1,11 +1,10 @@
-# 06: M-14 — HF repo fetch with blobs sizes and mmproj filtering
+# 06: HF repo fetch with blobs sizes and mmproj filtering
 
-**What to build:** ไม่ใส่ `?blobs=true` → ขนาด "Unknown", list รวม mmproj
-
-ใช้ tree API พร้อม `blobs=true`, กรอง `.gguf`
+**What to build:** รายชื่อไฟล์จาก Hugging Face แสดงขนาดจริงทุกไฟล์โดยใช้ blobs=true และกรองเอาเฉพาะไฟล์ .gguf ออกจากรายการ
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] ขนาดไฟล์แสดงค่าจริง ไม่ใช่ Unknown
+- [ ] รายการไม่รวม mmproj และไฟล์ที่ไม่ใช่ .gguf

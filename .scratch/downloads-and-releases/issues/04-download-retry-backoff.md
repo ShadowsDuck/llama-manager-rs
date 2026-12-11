@@ -1,11 +1,11 @@
-# 04: M-15 — Download retry with backoff
+# 04: Download retry with backoff
 
-**What to build:** download ไม่มี retry/backoff
-
-retry 3 ครั้ง exponential, รักษา `.part`
+**What to build:** การดาวน์โหลดที่สะดุดกลางทางลองใหม่เองอัตโนมัติสูงสุด 3 ครั้งแบบ exponential backoff โดยรักษาไฟล์ .part ไว้ resume ต่อได้ และแจ้ง error เมื่อครบจำนวนครั้งแล้วยังไม่สำเร็จ
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] retry อัตโนมัติสูงสุด 3 ครั้งแบบ exponential backoff
+- [ ] ไฟล์ .part คงอยู่ระหว่าง retry และ resume ต่อได้
+- [ ] ครบ 3 ครั้งแล้วยังไม่สำเร็จ → error ที่ผู้ใช้เห็น

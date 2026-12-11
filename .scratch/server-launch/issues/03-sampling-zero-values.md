@@ -1,18 +1,13 @@
-# 03: H-11 — ค่า 0 ใน sampling ถูก omit
+# 03: ค่า 0 ใน sampling ถูก omit
 
-**What to build:** ตั้ง `temperature = 0` (greedy) ไม่มีผล เพราะโค้ด omit ค่า 0 → server ใช้ default
+**What to build:** การตั้งค่า sampling เป็น 0 (เช่น temperature 0 เพื่อ greedy) ส่งไปถึง server จริง แทนที่จะถูก omit จน server ใช้ค่า default
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
 - [ ] ตั้ง temp 0 → request ใช้ greedy จริง
-
-
-## แนวทางแก้
-
-1. ใช้ `Option<f32>` สำหรับค่าที่ "ไม่ตั้ง" vs "ตั้งเป็น 0"
-2. หรือส่งค่าที่ผู้ใช้ตั้งเสมอเมื่อ field ถูก enable
+- [ ] sampling = 0 → argument ยังถูกส่ง
 
 ## Manual verification checklist
 
@@ -21,7 +16,3 @@
 | Scenario | Windows | Linux | macOS |
 |---|---|---|---|
 | Default Effort = `Off` → args มี `--reasoning off` | ☐ | ☐ | ☐ |
-
-## โควตาเทสที่เกี่ยว (migrated from TESTING.md)
-
-- sampling = 0 → argument ยังถูกส่ง (H-11)

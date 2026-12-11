@@ -1,15 +1,9 @@
-# 03: M-01 — Relative mod time formatting
+# 03: Relative mod time formatting
 
-**What to build:** แสดง `20000d ago` แทน `2d ago`
-
-ใช้ `SystemTime::now().duration_since(mtime)` แล้ว format relative
+**What to build:** เวลาแก้ไขโมเดลแสดงแบบสัมพัทธ์ที่อ่านง่าย (เช่น 2d ago) แทนจำนวนวันดิบ
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
-
-## โควตาเทสที่เกี่ยว (migrated from TESTING.md)
-
-- format_mod_time: mtime = now - 2 days → "2d ago" (M-01)
+- [ ] mtime 2 วันก่อนแสดงเป็น "2d ago" (format_mod_time)

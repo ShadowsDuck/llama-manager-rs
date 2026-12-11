@@ -1,14 +1,13 @@
-# 09: FP-UnifiedModels — Unified Models view: remaining verification checklist
+# 09: Unified Models view: remaining verification checklist
 
-**What to build:** Unified Models view: remaining verification checklist
-
-- **Unified Models view** (catalog + Model settings panel + Discover)
+**What to build:** หน้า Models แบบรวมใช้งานได้จริงครบทุกจุด ทั้ง catalog ของโมเดลที่ติดตั้ง panel ตั้งค่าโมเดลรายตัว และ Discover ตามเช็คลิสต์ GUI ที่เหลือของฟีเจอร์นี้
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-human
 
-- [ ] ฟีเจอร์ข้างต้นใช้งานได้จริงครบทุกแถว
+- [ ] เช็คลิสต์ Manual verification ใน ticket นี้ผ่านครบทุกแถวบน Windows
+- [ ] ฟีเจอร์ Unified Models ใช้งานได้จริงทุกจุดที่เช็คลิสต์ครอบคลุม
 
 ## Manual verification checklist
 

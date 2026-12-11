@@ -1,11 +1,11 @@
-# 09: FP-Profiles — Named per-model profiles
+# 09: Named per-model profiles
 
-**What to build:** Named per-model profiles
-
-- **Profiles** (named per-model configurations)
+**What to build:** ผู้ใช้บันทึกชุดตั้งค่าโมเดลเป็น named profile หลายชุดต่อโมเดลและสลับใช้งานได้ โดย profile เริ่มต้นเดิมยังคงทำงานเหมือนเดิม
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ฟีเจอร์ข้างต้นใช้งานได้จริงครบทุกแถว
+- [ ] บันทึก named profile ใหม่ได้
+- [ ] สลับ profile แล้วค่าตั้งเปลี่ยนตาม
+- [ ] profile เดิมยังใช้งานได้

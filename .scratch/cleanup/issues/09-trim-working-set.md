@@ -1,12 +1,9 @@
-# 09: FP-TrimWS — trimProcessWorkingSet
+# 09: trimProcessWorkingSet
 
-**What to build:** trimProcessWorkingSet
-
-- `trimProcessWorkingSet`
-- `trimProcessWorkingSet`
+**What to build:** แอปคืน working set ส่วนเกินให้ Windows ผ่าน trimProcessWorkingSet ได้ เพื่อลดการใช้หน่วยความจำขณะ idle
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ฟีเจอร์ข้างต้นใช้งานได้จริงครบทุกแถว
+- [ ] trimProcessWorkingSet ถูกเรียกและลด working set ได้จริงบน Windows

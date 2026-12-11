@@ -1,11 +1,10 @@
-# 01: L-01 — Atomic file writes
+# 01: Atomic file writes
 
-**What to build:** เขียนไฟล์ non-atomic
-
-เขียน `.tmp` แล้ว rename
+**What to build:** การเขียนไฟล์สำคัญของแอปไม่ทำให้ไฟล์เดิมเสียหายครึ่งใบเมื่อเขียนสะดุด เพราะเขียนไฟล์ชั่วคราวให้ครบก่อนแล้วจึงเปลี่ยนเป็นไฟล์จริงด้วยการ rename
 
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
 
-- [ ] ทำตามแนวทางข้างต้นเสร็จ และตรวจด้วยวิธีตาม workflow ของ repo (agent checks + ผู้ใช้ตรวจ GUI เมื่อเกี่ยวกับ UI)
+- [ ] เขียนไฟล์ผ่าน temp file แล้ว rename เป็นไฟล์จริง
+- [ ] ถ้าเขียนสะดุดกลางทาง ไฟล์เดิมยังฉบับสมบูรณ์อยู่
