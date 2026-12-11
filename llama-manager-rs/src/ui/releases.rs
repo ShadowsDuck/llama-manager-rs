@@ -137,8 +137,8 @@ impl LlamaManagerApp {
                                         .danger()
                                         .label("Uninstall All")
                                         .icon(LucideIcon::Trash)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.uninstall_all_backends(cx);
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.uninstall_all_backends(window, cx);
                                         })),
                                 )
                                 .into_any_element(),
@@ -221,13 +221,13 @@ impl LlamaManagerApp {
                                                     .small()
                                                     .danger()
                                                     .icon(LucideIcon::Trash)
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
                                                         if let Some(id) = this
                                                             .installed_versions
                                                             .get(idx)
                                                             .map(|v| v.id.clone())
                                                         {
-                                                            this.uninstall_backend_version(&id, cx);
+                                                            this.uninstall_backend_version(&id, window, cx);
                                                         }
                                                     })),
                                             ),
@@ -335,8 +335,8 @@ impl LlamaManagerApp {
                                                             .small()
                                                             .danger()
                                                             .icon(LucideIcon::Trash)
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                this.uninstall_backend_version(&vid, cx);
+                                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                                this.uninstall_backend_version(&vid, window, cx);
                                                             }))
                                                     })
                                                     .into_any_element()
@@ -352,9 +352,9 @@ impl LlamaManagerApp {
                                                     .primary()
                                                     .label("Install")
                                                     .icon(LucideIcon::Download)
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
                                                         if let Some(rel) = raw_rel.clone() {
-                                                            this.install_release_async(rel, var.clone(), cx);
+                                                            this.install_release_async(rel, var.clone(), window, cx);
                                                         }
                                                     }))
                                                     .into_any_element()

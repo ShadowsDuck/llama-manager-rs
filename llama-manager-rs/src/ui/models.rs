@@ -159,7 +159,7 @@ impl LlamaManagerApp {
                     .small()
                     .label("Copy")
                     .icon(LucideIcon::Copy)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                             copy_text.clone(),
                         ));
@@ -167,6 +167,7 @@ impl LlamaManagerApp {
                             ToastKind::Info,
                             "Command Copied",
                             "Launch command copied to the clipboard.",
+                            window,
                             cx,
                         );
                     })),
@@ -2237,7 +2238,7 @@ impl LlamaManagerApp {
                                         .small()
                                         .label("Reload model")
                                         .icon(LucideIcon::RefreshCw)
-                                        .on_click(cx.listener(|this, _, _, cx| {
+                                        .on_click(cx.listener(|this, _, window, cx| {
                                             let running_id = this
                                                 .selected_model_path
                                                 .as_deref()
@@ -2250,8 +2251,8 @@ impl LlamaManagerApp {
                                                         .map(|instance| instance.id)
                                                 });
                                             if let Some(id) = running_id {
-                                                this.stop_instance(id, cx);
-                                                this.start_instance(cx);
+                                                this.stop_instance(id, window, cx);
+                                                this.start_instance(window, cx);
                                             }
                                         })),
                                 )
@@ -2288,8 +2289,8 @@ impl LlamaManagerApp {
                                     .label("Save")
                                     .icon(LucideIcon::CircleCheck)
                                     .disabled(!dirty || scan_disabled)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.save_current_model_config(cx);
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.save_current_model_config(window, cx);
                                     })),
                             ),
                     ),

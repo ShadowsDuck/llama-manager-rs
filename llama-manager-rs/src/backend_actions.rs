@@ -439,7 +439,7 @@ impl LlamaManagerApp {
         cx.notify();
     }
 
-    pub fn start_instance(&mut self, cx: &mut Context<Self>) {
+    pub fn start_instance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.models_loading {
             self.push_log("[warn] Model scan in progress; server start waits until it finishes.");
             return;
@@ -450,7 +450,13 @@ impl LlamaManagerApp {
             let msg = "Selected file is a vision projector (mmproj), not a main model. Choose a .gguf model and put the projector in Models → Vision Projector (--mmproj).";
             self.status_message = msg.into();
             self.push_log(format!("[error] {msg}"));
-            self.push_toast(ToastKind::Error, "Invalid Model", msg.to_string(), cx);
+            self.push_toast(
+                ToastKind::Error,
+                "Invalid Model",
+                msg.to_string(),
+                window,
+                cx,
+            );
             cx.notify();
             return;
         }
@@ -459,6 +465,7 @@ impl LlamaManagerApp {
                 ToastKind::Warning,
                 "No Model Selected",
                 "Choose a model before starting a server.",
+                window,
                 cx,
             );
             cx.notify();
@@ -472,7 +479,7 @@ impl LlamaManagerApp {
                 cfg.host
             );
             self.push_log(format!("[warn] {msg}"));
-            self.push_toast(ToastKind::Warning, "LAN Binding", msg, cx);
+            self.push_toast(ToastKind::Warning, "LAN Binding", msg, window, cx);
             cx.notify();
             return;
         }
@@ -498,6 +505,7 @@ impl LlamaManagerApp {
                     log_parse::format_bytes(total),
                     log_parse::format_bytes(free)
                 ),
+                window,
                 cx,
             );
         }
@@ -541,19 +549,20 @@ impl LlamaManagerApp {
                     ToastKind::Success,
                     "Server Starting",
                     format!("Loading model on port {}.", cfg.port),
+                    window,
                     cx,
                 );
             }
             Err(e) => {
                 self.status_message = e.clone().into();
                 self.push_log(format!("[error] {e}"));
-                self.push_toast(ToastKind::Error, "Start Server Failed", e, cx);
+                self.push_toast(ToastKind::Error, "Start Server Failed", e, window, cx);
             }
         }
         cx.notify();
     }
 
-    pub fn stop_instance(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub fn stop_instance(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pos) = self.instances.iter().position(|i| i.id == id) else {
             return;
         };
@@ -575,12 +584,13 @@ impl LlamaManagerApp {
             ToastKind::Info,
             "Server Stopped",
             format!("{} stopped.", server.short_name),
+            window,
             cx,
         );
         cx.notify();
     }
 
-    pub fn stop_all_instances(&mut self, cx: &mut Context<Self>) {
+    pub fn stop_all_instances(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.instances.len();
         for server in self.instances.drain(..) {
             server.runtime.stop();
@@ -594,13 +604,14 @@ impl LlamaManagerApp {
                 ToastKind::Info,
                 "All Servers Stopped",
                 format!("Stopped {count} server(s)."),
+                window,
                 cx,
             );
         }
         cx.notify();
     }
 
-    pub fn send_test_request(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub fn send_test_request(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(server) = self.instance(id) else {
             return;
         };
@@ -613,12 +624,12 @@ impl LlamaManagerApp {
                 .append_log("[llama-manager] Sending test request".into());
         }
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { runtime_metrics::test_request(&host, port) })
                 .await;
-            let _ = this.update(cx, |app, cx| {
+            let _ = this.update_in(cx, |app, window, cx| {
                 if let Some(server) = app.instance_mut(id) {
                     server.test_pending = false;
                     match &result {
@@ -635,10 +646,11 @@ impl LlamaManagerApp {
                         ToastKind::Success,
                         "Test Request OK",
                         format!("Model replied: {text}"),
+                        window,
                         cx,
                     ),
                     Err(error) => {
-                        app.push_toast(ToastKind::Error, "Test Request Failed", error, cx)
+                        app.push_toast(ToastKind::Error, "Test Request Failed", error, window, cx)
                     }
                 }
                 cx.notify();
@@ -1271,6 +1283,7 @@ impl LlamaManagerApp {
                 ToastKind::Warning,
                 "Unsaved Changes",
                 "Save or Reset the current model settings before switching models.",
+                window,
                 cx,
             );
             cx.notify();
@@ -1342,6 +1355,7 @@ impl LlamaManagerApp {
                 ToastKind::Warning,
                 "Server Running",
                 "Stop the running server for this model before deleting it.",
+                window,
                 cx,
             );
             cx.notify();
@@ -1360,6 +1374,7 @@ impl LlamaManagerApp {
                     ToastKind::Success,
                     "Model Removed",
                     format!("Removed {}", model.filename),
+                    window,
                     cx,
                 );
                 self.push_log(format!("[models] Removed {}", model.path));
@@ -1380,7 +1395,7 @@ impl LlamaManagerApp {
             }
             Err(e) => {
                 self.push_log(format!("[error] Delete model {} failed: {e}", model.path));
-                self.push_toast(ToastKind::Error, "Delete Failed", e, cx);
+                self.push_toast(ToastKind::Error, "Delete Failed", e, window, cx);
             }
         }
         cx.notify();
@@ -1402,6 +1417,7 @@ impl LlamaManagerApp {
                 ToastKind::Warning,
                 "Server Running",
                 "Stop the running server for this model before deleting it.",
+                window,
                 cx,
             );
             cx.notify();
@@ -1441,7 +1457,7 @@ impl LlamaManagerApp {
         });
     }
 
-    pub fn save_current_model_config(&mut self, cx: &mut Context<Self>) {
+    pub fn save_current_model_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cfg = self.collect_server_config(cx);
         if cfg.model_path.is_empty() {
             self.push_log("[warn] No model selected; configuration not written to disk.");
@@ -1462,13 +1478,14 @@ impl LlamaManagerApp {
                     ToastKind::Success,
                     "Settings Saved",
                     format!("Saved settings for {name}."),
+                    window,
                     cx,
                 );
             }
             Err(e) => {
                 self.status_message = format!("Save failed: {e}").into();
                 self.push_log(format!("[error] Save config failed: {e}"));
-                self.push_toast(ToastKind::Error, "Save Failed", e, cx);
+                self.push_toast(ToastKind::Error, "Save Failed", e, window, cx);
             }
         }
         cx.notify();
@@ -1538,13 +1555,18 @@ impl LlamaManagerApp {
 
     /// Uninstalls one backend, stopping the server first when it is running
     /// from that directory, and reports the real result to the user.
-    pub fn uninstall_backend_version(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+    pub fn uninstall_backend_version(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let target_dir = self.app_data_dir.join("backends").join(id);
         if self.is_backend_in_use(&target_dir) {
             self.push_log(format!(
                 "[release] Stopping server before uninstalling {id}"
             ));
-            self.stop_all_instances(cx);
+            self.stop_all_instances(window, cx);
         }
 
         match release_mgr::uninstall_version(&self.app_data_dir, id) {
@@ -1557,6 +1579,7 @@ impl LlamaManagerApp {
                     ToastKind::Success,
                     "Backend Removed",
                     format!("Removed backend {id}."),
+                    window,
                     cx,
                 );
                 cx.notify();
@@ -1572,6 +1595,7 @@ impl LlamaManagerApp {
                         "{e} — could not remove {}. Stop the server or close any process using it, then retry.",
                         target_dir.display()
                     ),
+                    window,
                     cx,
                 );
                 cx.notify();
@@ -1582,9 +1606,9 @@ impl LlamaManagerApp {
 
     /// Stops the server (if running), then removes every installed backend and
     /// reports which ones could not be deleted.
-    pub fn uninstall_all_backends(&mut self, cx: &mut Context<Self>) {
+    pub fn uninstall_all_backends(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.instances.is_empty() {
-            self.stop_all_instances(cx);
+            self.stop_all_instances(window, cx);
         }
         let ids: Vec<String> = self
             .installed_versions
@@ -1609,6 +1633,7 @@ impl LlamaManagerApp {
                 ToastKind::Success,
                 "All Backends Removed",
                 format!("Removed {} backend(s).", ids.len()),
+                window,
                 cx,
             );
         } else {
@@ -1618,6 +1643,7 @@ impl LlamaManagerApp {
                 ToastKind::Error,
                 "Uninstall Failed",
                 format!("Could not remove {} backend(s): {detail}", failed.len()),
+                window,
                 cx,
             );
         }
@@ -1690,13 +1716,14 @@ impl LlamaManagerApp {
                             ToastKind::Success,
                             "GGUF Auto-Detected",
                             params.summary,
+                            window,
                             cx,
                         );
                     }
                     Err(e) => {
                         app.status_message = format!("GGUF inspect failed: {e}").into();
                         app.push_log(format!("[error] GGUF inspect: {e}"));
-                        app.push_toast(ToastKind::Error, "GGUF Inspect Failed", e, cx);
+                        app.push_toast(ToastKind::Error, "GGUF Inspect Failed", e, window, cx);
                     }
                 }
                 cx.notify();
@@ -1754,6 +1781,7 @@ impl LlamaManagerApp {
                 ToastKind::Warning,
                 "Models Still Scanning",
                 "Wait for the model scan to finish, then drop the file again.",
+                window,
                 cx,
             );
             cx.notify();
@@ -1772,7 +1800,7 @@ impl LlamaManagerApp {
         if imported == 0 {
             let detail = first_detail.unwrap_or_else(|| "No files were dropped.".to_string());
             self.status_message = format!("Import failed: {detail}").into();
-            self.push_toast(ToastKind::Error, "Import Failed", detail, cx);
+            self.push_toast(ToastKind::Error, "Import Failed", detail, window, cx);
         } else {
             self.status_message = format!("Imported {imported} model(s)").into();
             if let Some(first_detail) = first_detail {
@@ -1781,6 +1809,7 @@ impl LlamaManagerApp {
                     ToastKind::Warning,
                     "Some Files Skipped",
                     format!("{skipped} file(s) could not be imported. First: {first_detail}"),
+                    window,
                     cx,
                 );
             }
@@ -1865,6 +1894,7 @@ impl LlamaManagerApp {
                         ToastKind::Warning,
                         "App Data Dir Changed",
                         "Saved. Existing backends and configs stay in the old directory.",
+                        window,
                         cx,
                     );
                     app.refresh_models_from_disk_async(
@@ -2036,7 +2066,7 @@ impl LlamaManagerApp {
                     Err(e) => {
                         app.status_message = e.clone().into();
                         app.push_log(format!("[releases] {e}"));
-                        app.push_toast(ToastKind::Error, "Check Releases Failed", e, cx);
+                        app.push_toast(ToastKind::Error, "Check Releases Failed", e, window, cx);
                     }
                 }
                 cx.notify();
@@ -2049,6 +2079,7 @@ impl LlamaManagerApp {
         &mut self,
         release: release_mgr::ReleaseInfo,
         variant: String,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.active_download.is_some() {
@@ -2056,6 +2087,7 @@ impl LlamaManagerApp {
                 ToastKind::Warning,
                 "Download in Progress",
                 "Please wait or cancel the active download first.",
+                window,
                 cx,
             );
             cx.notify();
@@ -2079,7 +2111,7 @@ impl LlamaManagerApp {
         cx.notify();
 
         let shared_bg = shared.clone();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let v_clone = variant.clone();
             let res = cx
                 .background_executor()
@@ -2102,7 +2134,7 @@ impl LlamaManagerApp {
             if let Ok(mut g) = shared.lock() {
                 *g = None;
             }
-            let _ = this.update(cx, |app, cx| {
+            let _ = this.update_in(cx, |app, window, cx| {
                 app.active_download = None;
                 match res {
                     Ok(info) => {
@@ -2122,6 +2154,7 @@ impl LlamaManagerApp {
                             ToastKind::Success,
                             "Runtime Installed",
                             format!("{} is installed and active.", info.id),
+                            window,
                             cx,
                         );
                     }
@@ -2133,10 +2166,11 @@ impl LlamaManagerApp {
                                 ToastKind::Info,
                                 "Cancelling",
                                 "Stopping active download...",
+                                window,
                                 cx,
                             );
                         } else {
-                            app.push_toast(ToastKind::Error, "Install Failed", e, cx);
+                            app.push_toast(ToastKind::Error, "Install Failed", e, window, cx);
                         }
                     }
                 }
@@ -2146,12 +2180,13 @@ impl LlamaManagerApp {
         .detach();
     }
 
-    pub fn open_webui(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub fn open_webui(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(server) = self.instance(id) else {
             self.push_toast(
                 ToastKind::Warning,
                 "Server Not Running",
                 "Start llama-server before opening the WebUI.",
+                window,
                 cx,
             );
             return;
@@ -2163,11 +2198,11 @@ impl LlamaManagerApp {
         match open_url_in_browser(&url) {
             Ok(()) => {
                 self.push_log(format!("[ui] Opening llama.cpp WebUI at {url}"));
-                self.push_toast(ToastKind::Info, "Opening WebUI", url, cx);
+                self.push_toast(ToastKind::Info, "Opening WebUI", url, window, cx);
             }
             Err(e) => {
                 self.push_log(format!("[error] Failed to open WebUI: {e}"));
-                self.push_toast(ToastKind::Error, "Open WebUI Failed", e, cx);
+                self.push_toast(ToastKind::Error, "Open WebUI Failed", e, window, cx);
             }
         }
     }

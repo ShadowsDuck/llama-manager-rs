@@ -428,6 +428,7 @@ pub fn download_progress_toast(
     };
 
     v_flex()
+        .occlude()
         .w_full()
         .p(px(14.))
         .gap(px(8.))
@@ -500,68 +501,6 @@ pub fn download_progress_toast(
                 .text_color(theme.muted_foreground)
                 .child(speed_str)
                 .child(total_str),
-        )
-}
-
-pub fn status_toast(
-    toast: &crate::models::ToastItem,
-    on_close: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> Div {
-    let theme = cx.theme();
-    let (icon, color): (LucideIcon, gpui_kit::Hsla) = match toast.kind {
-        crate::models::ToastKind::Success => (LucideIcon::CircleCheck, rgb(0x22C55E).into()),
-        crate::models::ToastKind::Info => (LucideIcon::Info, rgb(0x60A5FA).into()),
-        crate::models::ToastKind::Warning => (LucideIcon::TriangleAlert, rgb(0xF59E0B).into()),
-        crate::models::ToastKind::Error => (LucideIcon::CircleAlert, rgb(0xEF4444).into()),
-    };
-
-    h_flex()
-        .w_full()
-        .p(px(12.))
-        .gap(px(10.))
-        .items_start()
-        .rounded(px(10.))
-        .bg(theme::bg_card())
-        .border_1()
-        .border_color(theme::border_subtle())
-        .shadow(vec![BoxShadow {
-            color: gpui_kit::Hsla::black().opacity(0.45),
-            offset: point(px(0.), px(6.)),
-            blur_radius: px(16.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
-        .child(
-            div()
-                .pt(px(1.))
-                .child(Icon::new(icon).small().text_color(color)),
-        )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(color)
-                        .child(toast.title.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(toast.message.clone()),
-                ),
-        )
-        .child(
-            btn(("close-toast", toast.id as usize))
-                .xsmall()
-                .ghost()
-                .icon(LucideIcon::X)
-                .on_click(on_close),
         )
 }
 

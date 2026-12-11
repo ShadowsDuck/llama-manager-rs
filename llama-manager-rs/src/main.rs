@@ -11,10 +11,11 @@ use std::sync::{Arc, Mutex, atomic::AtomicBool};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Disableable as _, Icon, IndexPath, Sizable as _,
+    ActiveTheme, Disableable as _, Icon, IndexPath, Sizable as _, WindowExt as _,
     button::ButtonVariants as _,
     h_flex,
     input::{InputEvent, InputState, TextareaState},
+    notification::{Notification, NotificationType},
     scroll::ScrollableElement as _,
     select::{SearchableVec, SelectEvent, SelectState},
     slider::{SliderEvent, SliderState},
@@ -29,12 +30,14 @@ use gpui_kit::{
 };
 
 use models::{
-    BackendOption, ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastItem, ToastKind,
+    BackendOption, ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind,
     default_backends, default_installed_versions, default_local_models, default_releases,
 };
 use ui::models::{CTX_STEPS, ModelsTableDelegate, ProfilesTableDelegate};
 use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle};
 use ui::{btn, status_pill};
+
+struct ToastNotification;
 
 pub struct LlamaManagerApp {
     /// Stable location of `settings.json` (C-05). Never the user-chosen data dir.
@@ -44,7 +47,6 @@ pub struct LlamaManagerApp {
     pub app_settings: backend::settings::AppSettings,
     pub download_cancel: Arc<AtomicBool>,
     pub active_download: Option<backend::models_mgr::DownloadProgress>,
-    pub toasts: Vec<ToastItem>,
     pub next_toast_id: u64,
     pub troubleshoot_report: Vec<SharedString>,
     pub status_message: SharedString,
@@ -252,7 +254,6 @@ impl LlamaManagerApp {
             app_settings: app_settings.clone(),
             download_cancel: Arc::new(AtomicBool::new(false)),
             active_download: None,
-            toasts: Vec::new(),
             next_toast_id: 1,
             troubleshoot_report: Vec::new(),
             status_message: "Ready".into(),
@@ -619,12 +620,21 @@ impl LlamaManagerApp {
         if data_dir_fallback {
             let saved_dir = app.app_settings.app_data_dir.clone();
             let fallback_dir = app.app_data_dir.to_string_lossy().to_string();
-            app.push_toast(
-                ToastKind::Warning,
-                "Data Dir Not Found",
-                format!("{saved_dir} is unavailable. Using {fallback_dir} for now; the saved path is kept."),
-                cx,
+            let message = format!(
+                "{saved_dir} is unavailable. Using {fallback_dir} for now; the saved path is kept."
             );
+            cx.spawn_in(window, async move |this, cx| {
+                let _ = this.update_in(cx, |app, window, cx| {
+                    app.push_toast(
+                        ToastKind::Warning,
+                        "Data Dir Not Found",
+                        message,
+                        window,
+                        cx,
+                    );
+                });
+            })
+            .detach();
         }
 
         app.refresh_models_from_disk_async(
@@ -645,26 +655,32 @@ impl LlamaManagerApp {
         kind: ToastKind,
         title: impl Into<SharedString>,
         message: impl Into<SharedString>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let id = self.next_toast_id;
-        self.next_toast_id += 1;
-        self.toasts.push(ToastItem {
-            id,
-            kind,
-            title: title.into(),
-            message: message.into(),
-        });
-        if self.toasts.len() > 4 {
-            self.toasts.remove(0);
-        }
-        cx.spawn(async move |this, cx| {
+        let notification_type = match kind {
+            ToastKind::Success => NotificationType::Success,
+            ToastKind::Info => NotificationType::Info,
+            ToastKind::Warning => NotificationType::Warning,
+            ToastKind::Error => NotificationType::Error,
+        };
+        let notification_id = self.next_toast_id;
+        self.next_toast_id = self.next_toast_id.wrapping_add(1);
+        window.push_notification(
+            Notification::new()
+                .with_type(notification_type)
+                .title(title)
+                .message(message)
+                .autohide(false)
+                .id1::<ToastNotification>(notification_id),
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
-                .timer(std::time::Duration::from_secs(4))
+                .timer(std::time::Duration::from_secs(3))
                 .await;
-            let _ = this.update(cx, |app, cx| {
-                app.toasts.retain(|t| t.id != id);
-                cx.notify();
+            let _ = this.update_in(cx, |_app, window, cx| {
+                window.remove_notification1::<ToastNotification>(notification_id, cx);
             });
         })
         .detach();
@@ -770,7 +786,6 @@ impl Render for LlamaManagerApp {
         let models_instance_id = models_instance.map(|(id, _)| id);
         let models_loading = models_instance.is_some_and(|(_, ready)| !ready);
         let active_dl = self.active_download.clone();
-        let active_toasts = self.toasts.clone();
 
         div()
             .relative()
@@ -949,9 +964,11 @@ impl Render for LlamaManagerApp {
                                                         .icon(LucideIcon::Square)
                                                         .label("Stop all")
                                                         .disabled(!pill_active)
-                                                        .on_click(cx.listener(|this, _, _, cx| {
-                                                            this.stop_all_instances(cx);
-                                                        })),
+                                                        .on_click(cx.listener(
+                                                            |this, _, window, cx| {
+                                                                this.stop_all_instances(window, cx);
+                                                            },
+                                                        )),
                                                 )
                                             })
                                             .when(is_models_tab, |row| {
@@ -989,9 +1006,13 @@ impl Render for LlamaManagerApp {
                                                     running && !models_loading,
                                                 ))
                                                 .child(start_btn.on_click(cx.listener(
-                                                    move |this, _, _, cx| match models_instance_id {
-                                                        Some(id) => this.stop_instance(id, cx),
-                                                        None => this.start_instance(cx),
+                                                    move |this, _, window, cx| {
+                                                        match models_instance_id {
+                                                            Some(id) => {
+                                                                this.stop_instance(id, window, cx)
+                                                            }
+                                                            None => this.start_instance(window, cx),
+                                                        }
                                                     },
                                                 )))
                                             }),
@@ -1032,21 +1053,11 @@ impl Render for LlamaManagerApp {
                     .right(px(20.))
                     .w(px(360.))
                     .gap(px(8.))
-                    .children(active_toasts.into_iter().map(|t| {
-                        let tid = t.id;
-                        ui::status_toast(
-                            &t,
-                            cx.listener(move |this, _, _, cx| {
-                                this.toasts.retain(|x| x.id != tid);
-                                cx.notify();
-                            }),
-                            cx,
-                        )
-                    }))
                     .children(active_dl.map(|prog| {
                         ui::download_progress_toast(
                             &prog,
                             cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
                                 this.download_cancel
                                     .store(true, std::sync::atomic::Ordering::SeqCst);
                                 this.status_message = "Stopping active download...".into();

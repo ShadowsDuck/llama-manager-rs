@@ -1,5 +1,5 @@
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, Hsla, rgb};
+use gpui_kit::{Anchor, App, Hsla, px, rgb};
 
 pub fn bg_app() -> Hsla {
     rgb(0x181818).into()
@@ -118,6 +118,11 @@ pub fn apply_llama_dark_theme(cx: &mut App) {
         theme.tokens.button_primary = solid.into();
         theme.tokens.button_primary_hover = solid_hover.into();
         theme.tokens.button_primary_active = solid_active.into();
+        theme.notification.placement = Anchor::BottomRight;
+        theme.notification.margins.right = px(20.);
+        theme.notification.margins.bottom = px(20.);
+        theme.notification.max_items = 4;
+        theme.notification.width = px(360.);
         theme.tokens.button_primary_foreground = dark_fg.into();
         theme.tokens.sidebar_primary = solid.into();
         theme.tokens.sidebar_primary_foreground = dark_fg.into();

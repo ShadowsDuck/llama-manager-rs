@@ -208,8 +208,8 @@ impl LlamaManagerApp {
                             .label("Start server")
                             .icon(LucideIcon::Play)
                             .disabled(self.models_loading)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_instance(cx);
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.start_instance(window, cx);
                             })),
                     ),
             )
@@ -321,8 +321,8 @@ impl LlamaManagerApp {
                                         "Send test request"
                                     })
                                     .disabled(!ready || test_pending)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.send_test_request(id, cx);
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.send_test_request(id, window, cx);
                                     })),
                             )
                             .child(
@@ -331,8 +331,8 @@ impl LlamaManagerApp {
                                     .danger()
                                     .label("Stop")
                                     .icon(LucideIcon::Square)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.stop_instance(id, cx);
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.stop_instance(id, window, cx);
                                     })),
                             ),
                     ),
@@ -389,7 +389,7 @@ impl LlamaManagerApp {
                                     .xsmall()
                                     .label("Copy")
                                     .icon(LucideIcon::Copy)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                                             endpoint_for_copy.clone(),
                                         ));
@@ -397,6 +397,7 @@ impl LlamaManagerApp {
                                             crate::models::ToastKind::Info,
                                             "Endpoint Copied",
                                             endpoint_for_copy.clone(),
+                                            window,
                                             cx,
                                         );
                                     })),
@@ -405,8 +406,8 @@ impl LlamaManagerApp {
                                 crate::ui::btn(("open-webui", id as usize))
                                     .xsmall()
                                     .label("Open WebUI")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.open_webui(id, cx);
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_webui(id, window, cx);
                                     })),
                             ),
                     ),

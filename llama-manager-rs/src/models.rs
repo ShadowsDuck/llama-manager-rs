@@ -8,14 +8,6 @@ pub enum ToastKind {
     Error,
 }
 
-#[derive(Clone, Debug)]
-pub struct ToastItem {
-    pub id: u64,
-    pub kind: ToastKind,
-    pub title: SharedString,
-    pub message: SharedString,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     Overview,
