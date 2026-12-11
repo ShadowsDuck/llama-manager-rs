@@ -87,8 +87,8 @@ When you need a decision, approval, or clarification (missing crate, unverifiabl
 2. **Task:** Follow the user's explicit request (review, audit, explanation, and investigation count). Pick the top ready ticket (blockers done, lowest number first) from `.scratch/<feature>/issues/` only when asked to continue development with no task given.
 3. **Baseline** (only for tasks that edit files; skip for read-only): run check, test, clippy, fmt. Keep results (including existing Clippy warnings) for the final report; don't write them to a file. If the baseline fails, stop and report before changing anything.
 4. **Implement & verify:** Small, focused changes. Re-run all baseline checks, compare, then `cargo build --offline`. Hand off GUI-only checks to the user; don't claim unobserved behavior works.
-5. **Docs:** Update the `.scratch` ticket (`Status:` resolved and acceptance checked) only for verified work. Items awaiting GUI checks stay "pending user verify".
-6. **Commit:** Only on an explicit instruction from the user in that turn (e.g. "commit", "commit ได้เลย"). Otherwise leave changes unstaged and report "No commit — awaiting your commit instruction." Exception: Matt's `/implement` on a `.scratch` ticket commits that ticket's work when done and verified, per its own flow (see `docs/agents/issue-tracker.md`). The rules below apply either way.
+5. **Docs:** Update the `.scratch` ticket only for verified work: acceptance checked, and `Status: resolved` once every item is verified. Code-complete work waiting on a GUI check is `Status: ready-for-human`, and its GUI items stay "pending user verify".
+6. **Commit:** Only on an explicit instruction from the user in that turn (e.g. "commit", "commit ได้เลย"). Otherwise leave changes unstaged and report "No commit — awaiting your commit instruction." Exception: Matt's `/implement` skill and the `bug-handling` skill own the commit for their ticket or bug fix and commit when the work is done, overriding this rule; note pending GUI verification in the body. The rules below apply either way.
    - One conventional commit per task or ticket (`fix:`, `feat:`, `chore:`), in English, via the `git-commit` skill. Note pending GUI verification in the body. A commit is not "DONE".
    - Stage only your changes — never `git add .` or `-A`. For files with mixed user/agent changes, build a patch of your hunks and `git apply --cached <patch>`. Inspect `git diff --cached` before committing.
    - If changes can't be isolated or anything is in doubt (scope, message, overlap, failing checks), ask before staging.
@@ -117,6 +117,8 @@ Report in Thai, short and plain, content only. Keep technical terms in English.
 - User-observed results are "reported by user". Read-only tasks: findings as short bullets, then "No commit"; no แก้.
 
 ## Agent skills
+
+Paths in this section are relative to the repo root, except `.scratch/`, which lives under `llama-manager-rs/`.
 
 ### Issue tracker
 
