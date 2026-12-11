@@ -1743,27 +1743,43 @@ impl LlamaManagerApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if paths.is_empty() || self.models_loading {
+        if paths.is_empty() {
+            return;
+        }
+        if self.models_loading {
+            self.status_message =
+                "Models are still scanning. Try the drop again in a moment.".into();
+            self.push_toast(
+                ToastKind::Warning,
+                "Models Still Scanning",
+                "Wait for the model scan to finish, then drop the file again.",
+                cx,
+            );
+            cx.notify();
             return;
         }
         let outcome = models_mgr::import_model_paths(&self.app_data_dir, &paths);
+        let first_detail = outcome.failed.first().map(|failure| {
+            let file_name = failure
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| failure.path.display().to_string());
+            format!("{file_name}: {}", failure.reason)
+        });
         let imported = outcome.imported.len();
         if imported == 0 {
-            let detail = outcome
-                .failed
-                .first()
-                .map(|(_, e)| e.clone())
-                .unwrap_or_else(|| "No files were dropped.".to_string());
+            let detail = first_detail.unwrap_or_else(|| "No files were dropped.".to_string());
             self.status_message = format!("Import failed: {detail}").into();
             self.push_toast(ToastKind::Error, "Import Failed", detail, cx);
         } else {
             self.status_message = format!("Imported {imported} model(s)").into();
-            if let Some((_, first)) = outcome.failed.first() {
+            if let Some(first_detail) = first_detail {
                 let skipped = outcome.failed.len();
                 self.push_toast(
                     ToastKind::Warning,
                     "Some Files Skipped",
-                    format!("{skipped} file(s) could not be imported. First: {first}"),
+                    format!("{skipped} file(s) could not be imported. First: {first_detail}"),
                     cx,
                 );
             }

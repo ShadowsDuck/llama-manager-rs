@@ -131,7 +131,7 @@ fn walk_models_dir(
     root: &Path,
     dir: &Path,
     depth: usize,
-    seen: &mut HashSet<String>,
+    seen: &mut HashSet<FileIdentity>,
     out: &mut Vec<ModelInfo>,
 ) {
     if depth > 3 {
@@ -182,7 +182,22 @@ fn walk_models_dir(
     }
 }
 
-fn file_identity(path: &Path) -> String {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum FileIdentity {
+    #[cfg(windows)]
+    Windows {
+        volume: u32,
+        index: u64,
+    },
+    #[cfg(unix)]
+    Unix {
+        dev: u64,
+        ino: u64,
+    },
+    Path(PathBuf),
+}
+
+fn file_identity(path: &Path) -> FileIdentity {
     #[cfg(windows)]
     {
         use std::os::windows::io::AsRawHandle;
@@ -196,7 +211,12 @@ fn file_identity(path: &Path) -> String {
                 unsafe { GetFileInformationByHandle(file.as_raw_handle() as HANDLE, &mut info) };
             if ok != 0 {
                 let index = ((info.nFileIndexHigh as u64) << 32) | u64::from(info.nFileIndexLow);
-                return format!("windows:{}:{}", info.dwVolumeSerialNumber, index);
+                if index != 0 {
+                    return FileIdentity::Windows {
+                        volume: info.dwVolumeSerialNumber,
+                        index,
+                    };
+                }
             }
         }
     }
@@ -204,11 +224,14 @@ fn file_identity(path: &Path) -> String {
     {
         use std::os::unix::fs::MetadataExt;
         if let Ok(meta) = fs::metadata(path) {
-            return format!("unix:{}:{}", meta.dev(), meta.ino());
+            return FileIdentity::Unix {
+                dev: meta.dev(),
+                ino: meta.ino(),
+            };
         }
     }
     let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    format!("path:{}", resolved.display())
+    FileIdentity::Path(resolved)
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -225,12 +248,15 @@ pub fn register_external_model(
     if meta.len() < 1024 * 1024 {
         return Err("Selected file is smaller than 1 MB or invalid GGUF".into());
     }
-    let path_str = source_path.to_string_lossy().to_string();
+    let mut path_str = source_path.to_string_lossy().to_string();
     let mut paths = load_registered_paths(app_data_dir);
-    if !paths
+    if let Some(existing) = paths
         .iter()
-        .any(|p| p == &path_str || same_file(Path::new(p), source_path))
+        .find(|p| *p == &path_str || same_file(Path::new(p), source_path))
+        .cloned()
     {
+        path_str = existing;
+    } else {
         paths.push(path_str.clone());
         save_registered_paths(app_data_dir, &paths);
     }
@@ -250,9 +276,22 @@ pub fn register_external_model(
 }
 
 #[derive(Debug, Clone)]
+pub struct ImportFailure {
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct ImportOutcome {
     pub imported: Vec<ModelInfo>,
-    pub failed: Vec<(PathBuf, String)>,
+    pub failed: Vec<ImportFailure>,
+}
+
+fn record_failure(outcome: &mut ImportOutcome, path: &Path, reason: &str) {
+    outcome.failed.push(ImportFailure {
+        path: path.to_path_buf(),
+        reason: reason.to_string(),
+    });
 }
 
 pub fn import_model_paths(app_data_dir: &Path, paths: &[PathBuf]) -> ImportOutcome {
@@ -260,12 +299,10 @@ pub fn import_model_paths(app_data_dir: &Path, paths: &[PathBuf]) -> ImportOutco
         imported: Vec::new(),
         failed: Vec::new(),
     };
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<FileIdentity> = HashSet::new();
     for path in paths {
         if !path.is_file() {
-            outcome
-                .failed
-                .push((path.clone(), "Not a file".to_string()));
+            record_failure(&mut outcome, path, "Not a file");
             continue;
         }
         let file_name = path
@@ -273,16 +310,15 @@ pub fn import_model_paths(app_data_dir: &Path, paths: &[PathBuf]) -> ImportOutco
             .map(|name| name.to_string_lossy().to_lowercase())
             .unwrap_or_default();
         if !file_name.ends_with(".gguf") {
-            outcome
-                .failed
-                .push((path.clone(), "Not a GGUF file".to_string()));
+            record_failure(&mut outcome, path, "Not a GGUF file");
             continue;
         }
         if is_projector_file(path) {
-            outcome.failed.push((
-                path.clone(),
-                "Vision projector files cannot be imported as models".to_string(),
-            ));
+            record_failure(
+                &mut outcome,
+                path,
+                "Vision projector files cannot be imported as models",
+            );
             continue;
         }
         if !seen.insert(file_identity(path)) {
@@ -290,7 +326,7 @@ pub fn import_model_paths(app_data_dir: &Path, paths: &[PathBuf]) -> ImportOutco
         }
         match register_external_model(app_data_dir, path) {
             Ok(info) => outcome.imported.push(info),
-            Err(e) => outcome.failed.push((path.clone(), e)),
+            Err(e) => record_failure(&mut outcome, path, &e),
         }
     }
     outcome
@@ -430,6 +466,7 @@ mod tests {
             1,
             "same file via hardlink must list once: {listed:?}"
         );
+        assert_eq!(info.path, original.to_string_lossy().to_string());
         assert!(super::super::gguf_parser::validate_gguf_magic(Path::new(&info.path)).is_ok());
         assert!(listed[0].size_bytes >= 1024 * 1024);
 
@@ -526,7 +563,7 @@ mod tests {
         assert_eq!(outcome.imported.len(), 1, "{outcome:?}");
         assert_eq!(outcome.imported[0].name, "good-model.gguf");
         assert_eq!(outcome.failed.len(), 4, "{outcome:?}");
-        let reasons: Vec<String> = outcome.failed.iter().map(|(_, e)| e.clone()).collect();
+        let reasons: Vec<String> = outcome.failed.iter().map(|f| f.reason.clone()).collect();
         assert!(reasons.iter().any(|e| e.contains("GGUF")), "{reasons:?}");
         assert!(
             reasons.iter().any(|e| e.contains("projector")),
