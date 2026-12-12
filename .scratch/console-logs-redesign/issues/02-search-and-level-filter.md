@@ -4,11 +4,11 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Typing in search filters to lines whose displayed category or message contains the text, case-insensitively and literally; clearing it restores the segment view
-- [ ] Matches are highlighted in the displayed category/message without obscuring the text
-- [ ] Level filter offers All levels, Warnings and errors, and Errors only; filtering is by parsed level only, so debug appears solely under All levels and info-level server lines are hidden under Warnings and errors
-- [ ] Segment, level, and search combine conjunctively; segment counts remain retained store totals and the footer shows the filtered shown count against total retained lines
-- [ ] Store seam tests cover literal search, the three level floors, and combined filtering
+- [x] Typing in search filters to lines whose displayed category or message contains the text, case-insensitively and literally; clearing it restores the segment view
+- [x] Matches are highlighted in the displayed category/message without obscuring the text
+- [x] Level filter offers All levels, Warnings and errors, and Errors only; filtering is by parsed level only, so debug appears solely under All levels and info-level server lines are hidden under Warnings and errors
+- [x] Segment, level, and search combine conjunctively; segment counts remain retained store totals and the footer shows the filtered shown count against total retained lines
+- [x] Store seam tests cover literal search, the three level floors, and combined filtering
 - [ ] User verified in the app: search finds and highlights a known term, level filter isolates warnings and errors, combined filters behave as expected

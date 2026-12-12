@@ -1,18 +1,19 @@
 use serde::{Deserialize, Serialize};
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::{
     Arc, Condvar, Mutex,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
 
 use super::cmd_exec::{hidden_command, listener_pid, port_available, process_name};
 #[cfg(windows)]
 use super::job_object::JobHandle;
+use super::log_store::{InstanceSnapshot, LogSource, LogStore};
 use super::release_mgr::server_exe_name;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -786,20 +787,20 @@ impl RunningChild {
 pub struct ServerRuntime {
     child: Mutex<Option<RunningChild>>,
     pub running: Arc<AtomicBool>,
-    pub logs: Arc<Mutex<VecDeque<String>>>,
-    log_seq: Arc<AtomicU64>,
+    log_store: Arc<Mutex<LogStore>>,
+    log_source: LogSource,
     pub polling: AtomicBool,
     poller_wake: (Mutex<()>, Condvar),
     pub started_at: Mutex<Option<Instant>>,
 }
 
 impl ServerRuntime {
-    pub fn new() -> Self {
+    pub fn new(log_store: Arc<Mutex<LogStore>>, snapshot: InstanceSnapshot) -> Self {
         Self {
             child: Mutex::new(None),
             running: Arc::new(AtomicBool::new(false)),
-            logs: Arc::new(Mutex::new(VecDeque::with_capacity(600))),
-            log_seq: Arc::new(AtomicU64::new(0)),
+            log_source: LogSource::Server(snapshot),
+            log_store,
             polling: AtomicBool::new(false),
             poller_wake: (Mutex::new(()), Condvar::new()),
             started_at: Mutex::new(None),
@@ -807,24 +808,9 @@ impl ServerRuntime {
     }
 
     pub fn append_log(&self, line: String) {
-        if let Ok(mut logs) = self.logs.lock() {
-            if logs.len() >= 600 {
-                logs.pop_front();
-            }
-            logs.push_back(line);
+        if let Ok(mut store) = self.log_store.lock() {
+            store.append(self.log_source.clone(), line);
         }
-        self.log_seq.fetch_add(1, Ordering::SeqCst);
-    }
-
-    pub fn clear_logs(&self) {
-        if let Ok(mut logs) = self.logs.lock() {
-            logs.clear();
-        }
-        self.log_seq.fetch_add(1, Ordering::SeqCst);
-    }
-
-    pub fn log_seq(&self) -> u64 {
-        self.log_seq.load(Ordering::SeqCst)
     }
 
     pub fn wait_for_tick(&self, timeout: Duration) {
@@ -835,7 +821,6 @@ impl ServerRuntime {
 
     pub fn start(&self, bin_dir: &Path, cfg: &ServerConfig) -> Result<(), String> {
         self.stop();
-        self.clear_logs();
 
         let exe = bin_dir.join(server_exe_name());
         if !exe.exists() {
@@ -907,35 +892,27 @@ impl ServerRuntime {
             .map_err(|e| format!("Failed to start llama-server: {e}"))?;
 
         if let Some(stdout) = child.stdout.take() {
-            let logs = self.logs.clone();
-            let log_seq = self.log_seq.clone();
+            let log_store = self.log_store.clone();
+            let log_source = self.log_source.clone();
             std::thread::spawn(move || {
                 let reader = BufReader::new(stdout);
                 for line in reader.lines().map_while(Result::ok) {
-                    if let Ok(mut buf) = logs.lock() {
-                        if buf.len() >= 600 {
-                            buf.pop_front();
-                        }
-                        buf.push_back(line);
+                    if let Ok(mut store) = log_store.lock() {
+                        store.append(log_source.clone(), line);
                     }
-                    log_seq.fetch_add(1, Ordering::SeqCst);
                 }
             });
         }
 
         if let Some(stderr) = child.stderr.take() {
-            let logs = self.logs.clone();
-            let log_seq = self.log_seq.clone();
+            let log_store = self.log_store.clone();
+            let log_source = self.log_source.clone();
             std::thread::spawn(move || {
                 let reader = BufReader::new(stderr);
                 for line in reader.lines().map_while(Result::ok) {
-                    if let Ok(mut buf) = logs.lock() {
-                        if buf.len() >= 600 {
-                            buf.pop_front();
-                        }
-                        buf.push_back(line);
+                    if let Ok(mut store) = log_store.lock() {
+                        store.append(log_source.clone(), line);
                     }
-                    log_seq.fetch_add(1, Ordering::SeqCst);
                 }
             });
         }
@@ -1514,16 +1491,29 @@ mod tests {
 
     #[test]
     fn log_sequence_tracks_appends_and_clears() {
-        let runtime = ServerRuntime::new();
-        assert_eq!(runtime.log_seq(), 0);
+        let store = Arc::new(Mutex::new(LogStore::new()));
+        let runtime = ServerRuntime::new(
+            store.clone(),
+            InstanceSnapshot {
+                id: 1,
+                name: "ModelA".to_string(),
+                port: 8080,
+            },
+        );
 
         runtime.append_log("first".into());
-        let after_append = runtime.log_seq();
-        assert!(after_append > 0);
-        assert_eq!(runtime.logs.lock().unwrap().len(), 1);
+        {
+            let locked = store.lock().unwrap();
+            assert_eq!(locked.raw_lines(1), ["first"]);
+            assert!(locked.instance_version(1) > 0);
+        }
 
-        runtime.clear_logs();
-        assert!(runtime.logs.lock().unwrap().is_empty());
-        assert!(runtime.log_seq() > after_append);
+        let after_append = store.lock().unwrap().version();
+        store
+            .lock()
+            .unwrap()
+            .clear(crate::backend::log_store::LogSegment::Server);
+        assert!(store.lock().unwrap().raw_lines(1).is_empty());
+        assert!(store.lock().unwrap().version() > after_append);
     }
 }

@@ -12,7 +12,8 @@ use gpui_kit::{
 
 use crate::LlamaManagerApp;
 use crate::backend::{
-    download, gguf_parser, hardware, instance, log_parse, models_mgr, release_mgr, runtime_metrics,
+    download, gguf_parser, hardware, instance, log_parse, log_store, models_mgr, release_mgr,
+    runtime_metrics,
     server_mgr::{self, ServerConfig},
     settings,
 };
@@ -286,17 +287,12 @@ impl LlamaManagerApp {
                 inst.gpu_pid = pid;
                 pids.push(pid);
             }
-            let log_seq = inst.runtime.log_seq();
-            if log_seq != inst.log_seq_seen {
-                inst.log_seq_seen = log_seq;
-                changed = true;
-                let lines: Option<Vec<String>> = inst
-                    .runtime
-                    .logs
-                    .lock()
-                    .ok()
-                    .map(|logs| logs.iter().cloned().collect());
-                if let Some(lines) = lines {
+            if let Ok(store) = self.log_store.lock() {
+                let version = store.instance_version(inst.id);
+                if version != inst.log_seq_seen {
+                    inst.log_seq_seen = version;
+                    changed = true;
+                    let lines = store.raw_lines(inst.id);
                     inst.log_memory = log_parse::parse_logs(&lines);
                     inst.refresh_memory();
                 }
@@ -363,8 +359,13 @@ impl LlamaManagerApp {
                     .await;
                 let _ = this.update(cx, |app, cx| {
                     let changed = app.sync_instances();
-                    let logs_changed = app.console_logs.len() != app.console_logs_seen;
-                    app.console_logs_seen = app.console_logs.len();
+                    let store_version = app
+                        .log_store
+                        .lock()
+                        .map(|store| store.version())
+                        .unwrap_or(app.log_store_seen);
+                    let logs_changed = store_version != app.log_store_seen;
+                    app.log_store_seen = store_version;
                     // Row status is part of the table snapshot, so refresh it
                     // when a server starts, loads or stops.
                     app.sync_models_table(cx);
@@ -539,11 +540,18 @@ impl LlamaManagerApp {
             &self.app_settings.active_version,
             &self.app_settings.active_backend,
         );
-        let runtime = Arc::new(server_mgr::ServerRuntime::new());
+        let id = self.next_instance_id;
+        self.next_instance_id += 1;
+        let runtime = Arc::new(server_mgr::ServerRuntime::new(
+            self.log_store.clone(),
+            log_store::InstanceSnapshot {
+                id,
+                name: instance::short_model_name(&cfg.model_path),
+                port: cfg.port,
+            },
+        ));
         match runtime.start(&bin_dir, &cfg) {
             Ok(()) => {
-                let id = self.next_instance_id;
-                self.next_instance_id += 1;
                 let pid = runtime.pid().unwrap_or(0);
                 let live = Arc::new(Mutex::new(instance::InstanceLive::default()));
                 let server = instance::ServerInstance::new(instance::InstanceLaunch {

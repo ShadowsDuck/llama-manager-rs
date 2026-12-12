@@ -4,15 +4,15 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] App lines and lines from every server instance appear in one stream ordered by receive time, each row showing HH:MM:SS time, source label, optional WARN/ERROR chip, muted category, and fully wrapped message
-- [ ] Server source label reads Server when one distinct instance has retained lines in the store, otherwise port plus short model name from the snapshot
-- [ ] Stopping a server instance does not delete its log lines; its lines remain identifiable from the snapshot
-- [ ] Tag parsing happens once at append: level-first tag with optional second category tag, category-first tag at level info, no tag at level info with no category, debug below info; level is never inferred from message wording
-- [ ] Caps hold per buffer (600 per server instance, 1,000 app lines) evicting only that buffer's oldest line
-- [ ] Segment counts show retained store totals ignoring active filters; footer shows shown versus total retained lines
-- [ ] Server segment with zero server lines shows the no-server message with a call to action to Overview; a filter matching nothing shows a no-lines-match message; the app segment with no lines shows its no-messages message
-- [ ] VRAM LogMemory derived from the store raw lines filtered by instance id matches the pre-change results for the same raw input (regression coverage at the existing seams)
-- [ ] Store seam tests cover the parse matrix, merged ordering across app and two instances, and per-buffer cap eviction
+- [x] App lines and lines from every server instance appear in one stream ordered by receive time, each row showing HH:MM:SS time, source label, optional WARN/ERROR chip, muted category, and fully wrapped message
+- [x] Server source label reads Server when one distinct instance has retained lines in the store, otherwise port plus short model name from the snapshot
+- [x] Stopping a server instance does not delete its log lines; its lines remain identifiable from the snapshot
+- [x] Tag parsing happens once at append: level-first tag with optional second category tag, category-first tag at level info, no tag at level info with no category, debug below info; level is never inferred from message wording
+- [x] Caps hold per buffer (600 per server instance, 1,000 app lines) evicting only that buffer's oldest line
+- [x] Segment counts show retained store totals ignoring active filters; footer shows shown versus total retained lines
+- [x] Server segment with zero server lines shows the no-server message with a call to action to Overview; a filter matching nothing shows a no-lines-match message; the app segment with no lines shows its no-messages message
+- [x] VRAM LogMemory derived from the store raw lines filtered by instance id matches the pre-change results for the same raw input (regression coverage at the existing seams)
+- [x] Store seam tests cover the parse matrix, merged ordering across app and two instances, and per-buffer cap eviction
 - [ ] User verified in the app: start and stop an instance, read the merged stream and labels, long lines wrap readably, stopped instance lines remain

@@ -1206,8 +1206,10 @@ impl LlamaManagerApp {
             .unwrap_or_default();
         let lines: Vec<SharedString> = selected
             .and_then(|server| {
-                server.runtime.logs.lock().ok().map(|logs| {
-                    logs.iter()
+                self.log_store.lock().ok().map(|store| {
+                    store
+                        .raw_lines(server.id)
+                        .iter()
                         .rev()
                         .take(6)
                         .rev()

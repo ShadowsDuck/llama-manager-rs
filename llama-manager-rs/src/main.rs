@@ -24,11 +24,12 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render, SharedString,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, Window,
     WindowBounds, WindowOptions, canvas, div, px, size,
 };
 
+use backend::log_store::{LevelFilter, LogSegment, LogSource, LogStore};
 use models::{
     BackendOption, ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind,
     default_backends, default_installed_versions, default_local_models, default_releases,
@@ -97,8 +98,14 @@ pub struct LlamaManagerApp {
     pub releases: Vec<ReleaseEntry>,
     pub release_subscriptions: Vec<Subscription>,
     pub backends: Vec<BackendOption>,
-    pub console_logs: Vec<SharedString>,
-    pub console_logs_seen: usize,
+    pub log_store: Arc<Mutex<LogStore>>,
+    pub log_store_seen: u64,
+    pub log_segment: LogSegment,
+    pub log_level_filter: LevelFilter,
+    pub log_search: Entity<InputState>,
+    pub log_level_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub logs_pinned: bool,
+    pub logs_scroll: ScrollHandle,
 
     // Sliders
     pub ngl_slider: Entity<SliderState>,
@@ -250,6 +257,35 @@ impl LlamaManagerApp {
             cx.notify();
         });
 
+        let log_store = Arc::new(Mutex::new(LogStore::new()));
+        if let Ok(mut store) = log_store.lock() {
+            store.append(
+                LogSource::App,
+                format!("[init] App data: {}", app_data_dir.display()),
+            );
+            store.append(
+                LogSource::App,
+                format!(
+                    "[hw] {} · {} ({})",
+                    hw_info.platform_display, hw_info.gpu_name, hw_info.vram
+                ),
+            );
+            store.append(
+                LogSource::App,
+                format!("[hw] Recommended backend: {}", hw_info.recommended_backend),
+            );
+            if data_dir_fallback {
+                store.append(
+                    LogSource::App,
+                    format!(
+                        "[settings] Saved data dir not found: {} — using {} until it is available",
+                        app_settings.app_data_dir,
+                        app_data_dir.display()
+                    ),
+                );
+            }
+        }
+
         let mut app = Self {
             bootstrap_dir,
             app_data_dir: app_data_dir.clone(),
@@ -302,29 +338,26 @@ impl LlamaManagerApp {
             releases: default_releases(),
             release_subscriptions: Vec::new(),
             backends: default_backends(),
-            console_logs_seen: 0,
-            console_logs: {
-                let mut logs: Vec<SharedString> = vec![
-                    format!("[init] App data: {}", app_data_dir.display()).into(),
-                    format!(
-                        "[hw] {} · {} ({})",
-                        hw_info.platform_display, hw_info.gpu_name, hw_info.vram
-                    )
-                    .into(),
-                    format!("[hw] Recommended backend: {}", hw_info.recommended_backend).into(),
-                ];
-                if data_dir_fallback {
-                    logs.push(
-                        format!(
-                            "[settings] Saved data dir not found: {} — using {} until it is available",
-                            app_settings.app_data_dir,
-                            app_data_dir.display()
-                        )
-                        .into(),
-                    );
-                }
-                logs
-            },
+            log_store,
+            log_store_seen: 0,
+            log_segment: LogSegment::All,
+            log_level_filter: LevelFilter::All,
+            log_search: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Search category or message")),
+            log_level_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(vec![
+                        "All levels".into(),
+                        "Warnings and errors".into(),
+                        "Errors only".into(),
+                    ]),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+            logs_pinned: true,
+            logs_scroll: ScrollHandle::new(),
 
             ngl_slider,
             threads_slider,
@@ -589,6 +622,29 @@ impl LlamaManagerApp {
             },
         ));
         app._subscriptions.push(cx.subscribe_in(
+            &app.log_search,
+            window,
+            |_, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        ));
+        app._subscriptions.push(cx.subscribe_in(
+            &app.log_level_select,
+            window,
+            |this, sel, event: &SelectEvent<SearchableVec<SharedString>>, _, cx| {
+                if matches!(event, SelectEvent::Confirm(_)) {
+                    this.log_level_filter = match sel.read(cx).selected_value() {
+                        Some(v) if v.starts_with("Warnings") => LevelFilter::WarningsAndErrors,
+                        Some(v) if v.starts_with("Errors") => LevelFilter::ErrorsOnly,
+                        _ => LevelFilter::All,
+                    };
+                    cx.notify();
+                }
+            },
+        ));
+        app._subscriptions.push(cx.subscribe_in(
             &app.cache_k_select,
             window,
             |this, sel, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
@@ -694,7 +750,9 @@ impl LlamaManagerApp {
     }
 
     pub fn push_log(&mut self, msg: impl Into<SharedString>) {
-        self.console_logs.push(msg.into());
+        if let Ok(mut store) = self.log_store.lock() {
+            store.append(LogSource::App, msg.into().to_string());
+        }
     }
 
     fn nav_button(
