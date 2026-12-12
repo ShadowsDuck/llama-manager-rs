@@ -635,21 +635,31 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
 }
 
 /// Builds an actionable message when the configured port is already taken.
+fn port_conflict_message(port: u16) -> String {
+    match listener_pid(port) {
+        Some(pid) => {
+            let name = process_name(pid).unwrap_or_else(|| "another process".to_string());
+            format!(
+                "Port {port} is already in use by {name} (PID {pid}). If this is a leftover \
+                 llama-server from an earlier session, close it manually or pick a different port."
+            )
+        }
+        None => format!(
+            "Port {port} is already in use by another process. Close it or pick a different port."
+        ),
+    }
+}
+
 fn flag_token_name(token: &str) -> &str {
     token.split('=').next().unwrap_or(token)
 }
 
 fn is_flag_token(token: &str) -> bool {
-    if let Some(long) = token.strip_prefix("--") {
-        return long.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
-    }
-    if let Some(short) = token.strip_prefix('-') {
-        return short
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic());
-    }
-    false
+    let Some(rest) = token.strip_prefix('-') else {
+        return false;
+    };
+    let rest = rest.strip_prefix('-').unwrap_or(rest);
+    rest.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
 }
 
 fn supported_flags_from_help(help: &str) -> HashSet<String> {
@@ -665,7 +675,7 @@ fn supported_flags_from_help(help: &str) -> HashSet<String> {
     supported
 }
 
-pub fn filter_args_by_help(args: &[String], help: &str) -> (Vec<String>, Vec<String>) {
+fn filter_args_by_help(args: &[String], help: &str) -> (Vec<String>, Vec<String>) {
     const ESSENTIAL: &[&str] = &["-m", "--model", "--models-path", "--host", "--port"];
     const BOOLEAN: &[&str] = &[
         "--mlock",
@@ -712,21 +722,6 @@ fn fetch_server_help(exe: &Path) -> String {
             help
         }
         Err(_) => String::new(),
-    }
-}
-
-fn port_conflict_message(port: u16) -> String {
-    match listener_pid(port) {
-        Some(pid) => {
-            let name = process_name(pid).unwrap_or_else(|| "another process".to_string());
-            format!(
-                "Port {port} is already in use by {name} (PID {pid}). If this is a leftover \
-                 llama-server from an earlier session, close it manually or pick a different port."
-            )
-        }
-        None => format!(
-            "Port {port} is already in use by another process. Close it or pick a different port."
-        ),
     }
 }
 
