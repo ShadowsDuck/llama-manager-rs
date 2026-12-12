@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -635,6 +635,86 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
 }
 
 /// Builds an actionable message when the configured port is already taken.
+fn flag_token_name(token: &str) -> &str {
+    token.split('=').next().unwrap_or(token)
+}
+
+fn is_flag_token(token: &str) -> bool {
+    if let Some(long) = token.strip_prefix("--") {
+        return long.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
+    }
+    if let Some(short) = token.strip_prefix('-') {
+        return short
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic());
+    }
+    false
+}
+
+fn supported_flags_from_help(help: &str) -> HashSet<String> {
+    let mut supported = HashSet::new();
+    for raw in help.split_whitespace() {
+        let token =
+            raw.trim_matches(|c: char| matches!(c, '(' | ')' | ',' | ';' | ':' | '[' | ']'));
+        let name = flag_token_name(token);
+        if is_flag_token(name) {
+            supported.insert(name.to_string());
+        }
+    }
+    supported
+}
+
+pub fn filter_args_by_help(args: &[String], help: &str) -> (Vec<String>, Vec<String>) {
+    const ESSENTIAL: &[&str] = &["-m", "--model", "--models-path", "--host", "--port"];
+    const BOOLEAN: &[&str] = &[
+        "--mlock",
+        "--no-mmap",
+        "-cb",
+        "--embedding",
+        "--metrics",
+        "--jinja",
+    ];
+
+    let supported = supported_flags_from_help(help);
+    let mut kept: Vec<String> = Vec::new();
+    let mut skipped: Vec<String> = Vec::new();
+    let mut iter = args.iter().peekable();
+    while let Some(arg) = iter.next() {
+        if !is_flag_token(arg) {
+            kept.push(arg.clone());
+            continue;
+        }
+        let name = flag_token_name(arg);
+        if supported.is_empty() || ESSENTIAL.contains(&name) || supported.contains(name) {
+            kept.push(arg.clone());
+            continue;
+        }
+        skipped.push(name.to_string());
+        if arg.contains('=') || BOOLEAN.contains(&name) {
+            continue;
+        }
+        if matches!(iter.peek(), Some(next) if !is_flag_token(next)) {
+            let _ = iter.next();
+        }
+    }
+    (kept, skipped)
+}
+
+fn fetch_server_help(exe: &Path) -> String {
+    match hidden_command(&exe.to_string_lossy())
+        .arg("--help")
+        .output()
+    {
+        Ok(out) => {
+            let mut help = String::from_utf8_lossy(&out.stdout).into_owned();
+            help.push_str(&String::from_utf8_lossy(&out.stderr));
+            help
+        }
+        Err(_) => String::new(),
+    }
+}
+
 fn port_conflict_message(port: u16) -> String {
     match listener_pid(port) {
         Some(pid) => {
@@ -766,7 +846,19 @@ impl ServerRuntime {
             return Err(port_conflict_message(cfg.port));
         }
 
-        let args = build_server_args(cfg);
+        let help = fetch_server_help(&exe);
+        let (args, skipped) = filter_args_by_help(&build_server_args(cfg), &help);
+        if help.trim().is_empty() {
+            self.append_log(
+                "[warn] Could not read llama-server --help; launching with all configured flags."
+                    .into(),
+            );
+        }
+        for flag in &skipped {
+            self.append_log(format!(
+                "[warn] Skipping unsupported flag {flag} for this llama-server build."
+            ));
+        }
         self.append_log(format!(
             "[llama-manager] Launching {} {}",
             exe.display(),
@@ -1330,6 +1422,61 @@ mod tests {
 
         assert_eq!(set.profiles[0].config.context_size, 1111);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn filter_args_skips_unsupported_flags_and_values() {
+        let help = "-c, --ctx-size N\n--port PORT\n-m, --model FNAME\n--mlock\n";
+        let args: Vec<String> = [
+            "-m",
+            "model.gguf",
+            "-c",
+            "8192",
+            "--cache-type-k",
+            "q8_0",
+            "--mlock",
+            "--port",
+            "18080",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
+        let (kept, skipped) = filter_args_by_help(&args, help);
+        assert_eq!(
+            kept,
+            vec![
+                "-m",
+                "model.gguf",
+                "-c",
+                "8192",
+                "--mlock",
+                "--port",
+                "18080"
+            ]
+        );
+        assert_eq!(skipped, vec!["--cache-type-k"]);
+
+        let (kept, skipped) = filter_args_by_help(&args, "-c, --ctx-size N\n");
+        assert!(kept.windows(2).any(|w| w == ["--port", "18080"]));
+        assert!(kept.windows(2).any(|w| w == ["-m", "model.gguf"]));
+        assert!(skipped.contains(&"--cache-type-k".to_string()));
+    }
+
+    #[test]
+    fn filter_args_handles_empty_help_and_boolean_flags() {
+        let args: Vec<String> = ["--jinja", "--port", "18080", "-n", "-1"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+
+        let (kept, skipped) = filter_args_by_help(&args, "");
+        assert_eq!(kept, args);
+        assert!(skipped.is_empty());
+
+        let (kept, skipped) = filter_args_by_help(&args, "--port PORT\n");
+        assert_eq!(kept, vec!["--port", "18080"]);
+        assert_eq!(skipped, vec!["--jinja", "-n"]);
     }
 
     #[test]
