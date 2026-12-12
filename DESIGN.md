@@ -287,7 +287,7 @@ wrapper; do not rebuild an approximation per screen.
 | Toast | `status_toast` | Icon + colored `xs` semibold title + muted message, close X, floating shadow. Kinds: Success `#22C55E`, Info `#60A5FA`, Warning `#F59E0B`, Error `#EF4444` — icon **and** color, never color alone |
 | Download toast | `download_progress_toast` | Title + % chip (mono) + cancel X, filename truncated, `Progress` bar, mono speed and byte totals |
 | Diagnostics card | `troubleshoot_report_card` | Card + inset `#1F1F1F` mono log block + `Dismiss` |
-| Log viewer | `ui/logs.rs` | Full-height surface: header (`xs` semibold title, `Copy`/`Clear` xsmall buttons) + mono `xs` body. Line color by tag: `[error]`/`[warn]` → warning, `[info]` → foreground, else muted |
+| Log viewer | `ui/logs.rs` | Target design (ADR 0002, implementation pending): full-height unified stream of app + all server instances in receive-time order. Toolbar: All/App/Server segment with store counts, search, level filter. Mono `xs` rows: receive time, source label (`App`/`Server`, or `:port` + short model name when several instances have lines), `WARN`/`ERROR` chip, muted category, message. Copy/Save/Clear act on the filtered view (raw text), follow-at-bottom with Jump to latest, footer shows shown/total lines |
 | GPU memory bar | overview | `accentGreen` fill on `raised` track, 3px radius; green reserved here and in charts |
 | Instance tabs / stats | overview | Instance switcher rows + expandable Statistics panel (Esc closes, focus handled in main render) |
 
