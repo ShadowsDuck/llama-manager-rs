@@ -2075,6 +2075,7 @@ impl LlamaManagerApp {
                         app.context_input.update(cx, |inp, cx| {
                             inp.set_value(params.recommended_context.to_string(), window, cx)
                         });
+                        app.sync_ctx_slider(window, cx);
                         if let Some(t) = params.temperature {
                             app.temp_input
                                 .update(cx, |inp, cx| inp.set_value(format!("{t:.2}"), window, cx));
