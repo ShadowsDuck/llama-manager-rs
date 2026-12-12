@@ -164,6 +164,7 @@ impl LlamaManagerApp {
                     .p(px(14.))
                     .gap(px(4.))
                     .overflow_y_scrollbar()
+                    .id(format!("{id}-scroll"))
                     .font_family("Consolas")
                     .text_xs()
                     .children(body_lines.into_iter().map(|line| {
