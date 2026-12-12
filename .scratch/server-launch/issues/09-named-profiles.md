@@ -6,7 +6,7 @@
 
 **Status:** resolved
 
-รวม ticket 04 ที่ถูกแทนที่ด้วยการตัดสินใจผูก profile ด้วยชื่อไฟล์ (ดู docs/adr/0001-named-per-model-profiles-by-filename.md)
+ตัดสินใจผูก profile ด้วยชื่อไฟล์ (ดู docs/adr/0001-named-per-model-profiles-by-filename.md)
 
 - [x] Default profile มีเสมอ ลบและเปลี่ยนชื่อไม่ได้ และ config เดิมไฟล์เดียวถูก seed เป็น Default โดยไฟล์ basename เดิมชนะไฟล์ข้างโมเดล .llama.json ตามลำดับ load เดิม
 - [x] Save as new profile สร้างจากค่าฟอร์มปัจจุบันรวมค่าที่ยังไม่ Save ตั้งชื่อผ่าน dialog แล้วชุดใหม่ active ทันที
