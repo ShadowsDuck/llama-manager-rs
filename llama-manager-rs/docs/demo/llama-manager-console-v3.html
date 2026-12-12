@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Llama Manager – Console Logs v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#181818;--side:#272727;--card:#272727;--raised:#323232;--step:#3f3f3f;--line:rgba(252,252,252,.08);--t1:#fcfcfc;--t2:#b8b8b8;--t3:#949494;--accent:#17b88b;--on-accent:#04130d;--warn:#e0a84e;--neg:#e5484d;
+--sans:"Geist","Inter","Segoe UI",system-ui,sans-serif;--mono:"Geist Mono","JetBrains Mono",ui-monospace,Consolas,monospace;color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--t1);font:400 13px/1.45 var(--sans);overflow:hidden}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{display:grid;grid-template-columns:240px 1fr;height:100%}
+.side{background:var(--side);padding:16px 12px;display:flex;flex-direction:column;gap:4px;border-right:1px solid var(--line)}
+.brand{padding:4px 12px 16px}.brand b{display:block;font-size:14px;font-weight:600}.brand span{font-size:12px;color:var(--t3)}
+.nav{display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;border-radius:8px;color:var(--t2);background:none;border:0;text-align:left;width:100%}
+.nav:hover{background:var(--raised);color:var(--t1)}.nav.on{background:var(--step);color:var(--t1)}
+.sys{margin-top:auto;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;padding:12px;font-size:12px;border-top:1px solid var(--line)}
+.sys span{color:var(--t3)}.sys b{font:500 12px var(--mono);text-align:right}
+.main{display:grid;grid-template-rows:56px 1fr;min-width:0;min-height:0}
+.top{display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid var(--line)}
+.top h1{font-size:15px;font-weight:600;margin:0;flex:1}
+.badge{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 10px;border-radius:12px;background:var(--raised);color:var(--t2);font-size:12px}
+.badge i{width:6px;height:6px;border-radius:3px;background:var(--t3)}.badge.live i{background:var(--accent)}
+.btn{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--raised);display:inline-flex;align-items:center;gap:8px;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--step)}.btn:active{transform:translateY(1px)}.btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.btn.dng{background:var(--neg);color:#fff;border-color:transparent}
+.page{padding:16px;min-height:0;display:flex}
+.card{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--card);border-radius:12px;overflow:hidden}
+.tb{display:flex;align-items:center;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+.seg{display:flex;background:var(--raised);border-radius:8px;padding:2px}
+.seg button{height:28px;padding:0 12px;border:0;border-radius:6px;background:none;color:var(--t2);display:flex;align-items:center;gap:8px}
+.seg button:hover{color:var(--t1)}.seg button[aria-pressed=true]{background:var(--step);color:var(--t1)}
+.seg em{font:400 11px var(--mono);color:var(--t3);font-style:normal}
+.fld{height:32px;border-radius:8px;border:1px solid transparent;background:var(--raised);padding:0 10px;min-width:0}
+.fld:hover{background:var(--step)}.fld::placeholder{color:var(--t3)}
+select.fld{appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23949494' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center}
+.srch{position:relative;flex:1}.srch svg{position:absolute;left:10px;top:8px;color:var(--t3)}.srch input{width:100%;padding-left:32px}
+.log{flex:1;overflow:auto;padding:8px 4px;font:400 12px/20px var(--mono)}
+.ln{display:grid;grid-template-columns:76px 56px 52px 84px 1fr;gap:12px;padding:2px 12px;align-items:start}
+.t{color:var(--t3);font-variant-numeric:tabular-nums}
+.s{color:var(--t2)}
+.lv b{display:inline-block;font:500 10px/16px var(--mono);padding:0 6px;border-radius:4px;background:var(--raised);margin-top:2px}
+.lv .warn{color:var(--warn)}.lv .error{color:var(--neg)}
+.c{color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m{color:var(--t2);white-space:pre-wrap;word-break:break-word;min-width:0}
+.m .cm{margin-left:8px;border:0;background:none;color:var(--t3);padding:0;font:inherit;text-decoration:underline;text-underline-offset:3px}.m .cm:hover{color:var(--t1)}
+.m .full{display:block;color:var(--t3);margin-top:2px}
+mark{background:var(--step);color:var(--t1);border-radius:2px}
+.foot{display:flex;align-items:center;padding:8px 16px;border-top:1px solid var(--line);color:var(--t3);font-size:12px}
+.jump{position:absolute;right:16px;bottom:48px}
+#dlg{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.55);display:grid;place-items:center}
+.dbox{width:380px;background:var(--card);border:1px solid rgba(252,252,252,.16);border-radius:12px;padding:20px}
+.dbox strong{font-size:15px}.dbox p{color:var(--t2);margin:8px 0 20px}.dbox .da{display:flex;justify-content:flex-end;gap:8px}
+@media(max-width:900px){.app{grid-template-columns:1fr}.side{display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+ <div class="brand"><b>Llama Manager</b><span>llama.cpp runtime</span></div>
+ <button class="nav" data-i="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z">Overview</button>
+ <button class="nav" data-i="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7zM2.5 4.5L8 7.5l5.5-3M8 7.5v7">Models</button>
+ <button class="nav on" data-i="M3 4l3 3-3 3M8 11h5">Console Logs</button>
+ <button class="nav" data-i="M8 2v8M4.5 6.5L8 10l3.5-3.5M3 13h10">Releases</button>
+ <button class="nav" data-i="M2 5h12M2 11h12M6 3.5v3M10 9.5v3">Settings</button>
+ <div class="sys"><span>Platform</span><b>Windows (x64)</b><span>GPU</span><b>RX 6600 XT</b><span>Backend</span><b>VULKAN</b><span>VRAM</span><b>8.0 GB</b></div>
+</aside>
+<section class="main">
+ <header class="top"><h1>Console Logs</h1><span class="badge" id="badge"><i></i><span></span></span><button class="btn" id="stopall">Stop all</button></header>
+ <div class="page"><div class="card">
+  <div class="tb">
+   <div class="seg" id="src"></div>
+   <div class="srch"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input class="fld" id="q" placeholder="Search category or message" aria-label="Search logs"></div>
+   <select class="fld" id="lv" aria-label="Level"><option value="0">All levels</option><option value="1">Warnings and errors</option><option value="2">Errors only</option></select>
+   <button class="btn" id="copy">Copy</button><button class="btn" id="save">Save</button><button class="btn" id="clear">Clear</button>
+  </div>
+  <div class="log" id="log" tabindex="0" aria-label="Log output"></div>
+  <button class="btn jump" id="jump" hidden>Jump to latest</button>
+  <div class="foot" id="foot"></div>
+ </div></div>
+</section>
+</div>
+<div id="dlg" hidden><div class="dbox" role="dialog" aria-modal="true"><strong id="dt"></strong><p id="dm"></p><div class="da"><button class="btn" id="dc">Cancel</button><button class="btn dng" id="dk">Clear</button></div></div></div>
+<script>
+const $=i=>document.getElementById(i),pad=n=>String(n).padStart(2,'0'),clock=d=>`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const LV=['error','warn','warning','info','debug'],MAP={I:'info',W:'warn',E:'error',D:'info',V:'info'};
+function parse(src,raw){
+ if(src==='srv'){const m=raw.match(/^(\d+\.\d\d\.\d\d\d\.\d\d\d) ([IWEDV]) (\w+)\s+(.*)$/);return m?{lv:MAP[m[2]],cat:m[3],m:m[4]}:{lv:'info',cat:'',m:raw}}
+ let lv='info',cat='',rest=raw,a=rest.match(/^\[(\w+)\]\s*(.*)$/);
+ if(a){if(LV.includes(a[1].toLowerCase())){lv=a[1].toLowerCase()==='warning'?'warn':a[1].toLowerCase();rest=a[2];a=rest.match(/^\[(\w+)\]\s*(.*)$/);if(a){cat=a[1];rest=a[2]}}else{cat=a[1];rest=a[2]}}
+ return{lv,cat,m:rest}}
+const INST={port:8080,model:'gemma-4-E4B-it-qat'};
+const CMD='C:\\Users\\ShadowsDuck\\AppData\\Roaming\\llama-manager\\backends\\b13171-vulkan\\llama-server.exe --host 127.0.0.1 --port 8080 -c 16384 -b 512 -ngl 42 -m C:\\Users\\ShadowsDuck\\Downloads\\gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf -t 12 -fa auto --temp 1.00 --top-p 0.95 --top-k 64 --min-p 0.05 --repeat-penalty 1.10 --repeat-last-n 64 -n -1 -ub 512 -cb --metrics --jinja --reasoning-effort max';
+const L=[],push=(t,src,raw,inst)=>L.push({t,src,raw,inst,open:false,...parse(src,raw)});
+const A=(t,raw)=>push(t,'app',raw),S=(t,raw)=>push(t,'srv',raw,INST);
+[['[init] App data: C:\\Users\\ShadowsDuck\\AppData\\Roaming\\llama-manager'],['[hw] Windows (x64) · Detecting GPU... (Scanning...)'],['[gpu] Detected 1 device(s) · AMD Radeon RX 6600 XT'],['[hw] Recommended backend: vulkan'],['[error] [releases] Failed to refresh the release list: request timed out (using cached list)'],['[config] Loaded profile Default for gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf']].forEach((x,i)=>A('01:34:'+pad(44+i),x[0]));
+const cyc=(t,pid,out)=>{A(t,`[runtime] Launching ${CMD} (pid ${pid})`);A(t,`[runtime] Started gemma-4-E4B-it-qat-UD on 127.0.0.1:8080`);if(out)out.forEach(x=>S(t,x))};
+const stop=(t,pid)=>{A(t,`[runtime] Stopping llama-server (pid ${pid})`);A(t,'[runtime] Stopped gemma-4-E4B-it-qat-UD (port 8080)')};
+cyc('02:01:52',13120,['0.00.082.838 I srv  llama_server: initializing ...','0.00.082.847 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)','0.00.083.504 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)',"0.00.095.469 I srv    load_model: loading model 'C:\\Users\\ShadowsDuck\\Downloads\\gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf'"]);
+stop('02:01:53',13120);cyc('02:01:53',10504);stop('02:01:53',10504);cyc('02:01:53',5304);stop('02:01:53',5304);
+cyc('02:01:53',13064,['0.00.081.220 I srv  llama_server: initializing ...','0.00.094.318 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)',"0.00.101.904 I srv    load_model: loading model 'C:\\Users\\ShadowsDuck\\Downloads\\gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf'",'0.01.402.771 I ctx  llama_context: n_ctx = 16384, flash_attn = auto','0.02.118.060 I mdl  load_tensors: offloaded 43/43 layers to GPU','0.03.944.512 I kv   llama_kv_cache: size = 448.00 MiB, K (f16), V (f16)','0.04.310.005 I srv  main: server is listening on http://127.0.0.1:8080']);
+let src='all',follow=true,run=true,dfn=null;
+const q=()=>$('q').value.trim().toLowerCase(),rk={info:0,warn:1,error:2};
+const label=x=>`:${x.inst.port} ${x.inst.model}`;
+function view(){const s=q(),lv=+$('lv').value;return L.filter(x=>(src==='all'||x.src===src)&&rk[x.lv]>=lv&&(!s||(x.cat+' '+x.m).toLowerCase().includes(s)))}
+function render(){
+ const v=view(),s=q(),cA=L.filter(x=>x.src==='app').length,cS=L.length-cA;
+ const labs=new Set(L.filter(x=>x.src==='srv').map(label)),multi=labs.size>1;
+ $('src').innerHTML=[['all','All',L.length],['app','App',cA],['srv','Server',cS]].map(([k,l,c])=>`<button data-s="${k}" aria-pressed="${src===k}">${l}<em>${c}</em></button>`).join('');
+ const hl=t=>{t=esc(t);if(!s)return t;const e=esc(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return t.replace(new RegExp(e,'gi'),m=>`<mark>${m}</mark>`)};
+ $('log').innerHTML=v.map(x=>{const i=L.indexOf(x),launch=x.m.startsWith('Launching ');let body;
+  if(launch){const k=x.m.indexOf(' (pid '),pid=x.m.slice(k);body=hl('Launching llama-server'+pid)+`<button class="cm" data-o="${i}">${x.open?'Hide command':'Show command'}</button>`+(x.open?`<span class="full">${esc(x.m.slice(10,k))}</span>`:'')}else body=hl(x.m);
+  return`<div class="ln"><span class="t">${x.t}</span><span class="s" title="${x.src==='srv'?label(x):''}">${x.src==='app'?'App':multi?esc(label(x)):'Server'}</span><span class="lv">${x.lv!=='info'?`<b class="${x.lv}">${x.lv==='warn'?'WARN':'ERROR'}</b>`:''}</span><span class="c">${hl(x.cat)}</span><span class="m">${body}</span></div>`}).join('');
+ $('foot').textContent=`Showing ${v.length} of ${L.length} lines`;
+ $('badge').className='badge'+(run?' live':'');$('badge').lastChild.textContent=run?'Running · 8080':'No server running';$('stopall').disabled=!run;
+ if(follow)$('log').scrollTop=1e9}
+$('src').onclick=e=>{const b=e.target.closest('[data-s]');if(b){src=b.dataset.s;render()}};
+$('q').oninput=render;$('lv').onchange=render;
+$('log').onclick=e=>{const b=e.target.closest('[data-o]');if(b){const f=follow;follow=false;L[+b.dataset.o].open^=1;render();follow=f}};
+$('jump').onclick=()=>{follow=true;$('jump').hidden=true;render()};
+$('log').onscroll=()=>{const l=$('log');follow=l.scrollHeight-l.scrollTop-l.clientHeight<24;$('jump').hidden=follow};
+function ask(t,m,f){$('dt').textContent=t;$('dm').textContent=m;dfn=f;$('dlg').hidden=false;$('dc').focus()}
+const close=()=>{$('dlg').hidden=true;dfn=null};$('dc').onclick=close;$('dk').onclick=()=>{const f=dfn;close();f&&f()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+$('clear').onclick=()=>{const go=()=>{for(let i=L.length-1;i>=0;i--)if(src==='all'||L[i].src===src)L.splice(i,1);render()};
+ src==='app'?go():ask('Clear server logs?','This clears the logs of every instance, including ones that already stopped.',go)};
+const raw=()=>view().map(x=>x.raw).join('\n');
+$('copy').onclick=()=>{try{navigator.clipboard.writeText(raw())}catch(_){}};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([raw()],{type:'text/plain'}));a.download='llama-manager.log';a.click()};
+$('stopall').onclick=()=>{const t=clock(new Date());stop(t,13064);run=false;render()};
+document.querySelectorAll('.nav').forEach(b=>b.insertAdjacentHTML('afterbegin',`<svg viewBox="0 0 16 16"><path d="${b.dataset.i}"/></svg>`));
+render();
+</script>
+</body>
+</html>
