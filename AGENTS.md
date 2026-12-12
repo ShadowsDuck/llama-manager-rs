@@ -6,6 +6,7 @@ Llama Manager — desktop app for managing `llama.cpp` backends and `.gguf` mode
 
 - Active: `llama-manager-rs/` (Rust 2024 + GPUI Kit). Primary target: Windows x64 (Linux/macOS incomplete).
 - Legacy: Go/MyGo files at repo root (`*.go`, `index.html`, `src/*.ts`) — reference only.
+- Read only what the task needs. For architecture/behavior, trust the code and the relevant `.scratch/<feature>/issues/` tickets over docs. Report doc drift to the user.
 
 ## Commands
 
@@ -28,27 +29,11 @@ cargo build --offline            # add --release only when needed
 - Windows locks the running `.exe`. Before `cargo build`, find the app with `Get-Process llama-manager-rs -ErrorAction SilentlyContinue` and stop it per Safety (exact, verified PID). If ownership can't be proven, ask first.
 - After a successful build, start `target/debug/llama-manager-rs.exe` without waiting for a request, record the new PID, and leave it open. Report the PID.
 
-## Documentation
-
-Read only what the task needs. Paths are relative to `llama-manager-rs/`.
-
-| Task | Doc |
-|---|---|
-| Manual verification checklists | `.scratch/<feature>/issues/` (per-feature checklist tickets) |
-| Issue tickets | `.scratch/<feature>/issues/` |
-| Agent workflow conventions | `../docs/agents/` |
-
-- Active work lives in `.scratch/<feature>/issues/` (see `## Agent skills`).
-- For architecture/behavior, trust the code and the relevant `.scratch/<feature>/issues/` tickets. Report doc drift to the user.
-
 ## Hard Constraints
 
-- Do not recreate the Playground page or in-app chat (removed in CR-03). Chat is served by llama.cpp WebUI via the `Open WebUI` button.
-- Do not port chat-only Go features (chat tree/branching, sessions, edit/regenerate, image attachment, stop stream, chat model selector, vision badge). If they show up as incomplete backlog items or tickets, tell the user instead of implementing.
+- Chat was removed; WebUI serves it. Do not recreate or port chat features (Playground, sessions, branching, edit/regenerate, attachments, model selector). If backlog or tickets list them, tell the user instead.
 - Never guess llama.cpp CLI flags or values. Locate the installed backend via app settings (`app_data_dir`) and verify with `llama-server --help`. If you can't, ask.
-- Search code by symbol/function name, not line number.
 - Keep legacy Go code while its `.scratch` ticket is unfinished. Move/delete only after that ticket's preconditions are met and the user approves.
-- Don't combine large refactors with bug fixes. Use separate commits.
 
 ## Code Comments (source code only, not docs)
 
@@ -69,9 +54,9 @@ The app spawns `llama-server`; other instances may belong to LM Studio, Ollama, 
 The app is GUI-only (no headless mode); the agent can't see or click it.
 
 - **Agent:** inspect processes, ports, files via PowerShell (`Get-Process`, `Get-NetTCPConnection`, `Get-CimInstance Win32_Process`); update the `.scratch` ticket's `Status:` and acceptance checklist.
-- **User:** GUI actions (Start/Stop/Restart), in-app logs, closing the window, judging UI appearance.
+- **User:** GUI actions (Start/Stop/Restart), in-app logs, judging UI appearance.
 
-For GUI/process/filesystem changes: give exact steps and what will be checked → user performs them → verify processes/ports/files yourself → record user observations as "reported by user". Never claim GUI verification from compilation, tests, or instructions alone, and never mark a manual test DONE without actual verification.
+For GUI/process/filesystem changes: give exact steps and what will be checked → user performs them → verify processes/ports/files yourself.
 
 ## Asking the user
 
