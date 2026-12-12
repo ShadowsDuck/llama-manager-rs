@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] nvidia-smi ล้ม → VRAM แสดง Unknown หรือค่าจริงจากแหล่งสำรอง
-- [ ] ไม่มี hardcode VRAM ผิดค้างอยู่
+- [ ] nvidia-smi ล้ม → VRAM แสดง Unknown หรือค่าจริงจากแหล่งสำรอง — pending user verify
+- [x] ไม่มี hardcode VRAM ผิดค้างอยู่ใน Rust (legacy hardware.go อ้างอิงเท่านั้น)

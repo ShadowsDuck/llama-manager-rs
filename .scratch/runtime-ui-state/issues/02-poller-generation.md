@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] restart 5 ครั้ง → มี poller active 1 ตัว
-- [ ] ไม่มี notify เมื่อ log ไม่เปลี่ยน
+- [ ] restart 5 ครั้ง → มี poller active 1 ตัว — pending user verify
+- [ ] ไม่มี notify เมื่อ log ไม่เปลี่ยน — pending user verify

@@ -4,6 +4,6 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] ไม่มี dead state status_message เหลืออยู่ หรือข้อความถูก render จริง
+- [ ] ไม่มี dead state status_message เหลืออยู่ หรือข้อความถูก render จริง — pending user verify

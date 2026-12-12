@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] ตั้ง threads สูงสุดตามเครื่องผ่าน slider ได้ (เช่น 32 threads)
-- [ ] ค่าที่บันทึกตรงกับตำแหน่ง slider ที่เลือก
+- [ ] ตั้ง threads สูงสุดตามเครื่องผ่าน slider ได้ (เช่น 32 threads) — pending user verify
+- [ ] ค่าที่บันทึกตรงกับตำแหน่ง slider ที่เลือก — pending user verify

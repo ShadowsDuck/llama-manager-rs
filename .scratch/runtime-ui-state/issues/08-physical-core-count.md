@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] physical cores ถูกต้องทั้งบน CPU แบบมีและไม่มี SMT
-- [ ] threads เริ่มต้นอิง physical cores จริง
+- [x] physical cores ถูกต้องทั้งบน CPU แบบมีและไม่มี SMT (ใช้ physical_core_count ของ OS ผ่าน sysinfo แทน threads/2)
+- [ ] threads เริ่มต้นอิง physical cores จริง — pending user verify
