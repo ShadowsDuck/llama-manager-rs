@@ -49,7 +49,6 @@ pub struct LlamaManagerApp {
     pub active_download: Option<backend::models_mgr::DownloadProgress>,
     pub next_toast_id: u64,
     pub troubleshoot_report: Vec<SharedString>,
-    pub status_message: SharedString,
     pub releases_loading: bool,
 
     pub focus_handle: FocusHandle,
@@ -260,7 +259,6 @@ impl LlamaManagerApp {
             active_download: None,
             next_toast_id: 1,
             troubleshoot_report: Vec::new(),
-            status_message: "Ready".into(),
             releases_loading: false,
 
             focus_handle: cx.focus_handle(),
@@ -760,7 +758,6 @@ impl Render for LlamaManagerApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let active_title = self.active_tab.title();
-        let status_line = self.status_message.clone();
         let full_height_tab = matches!(self.active_tab, Tab::Logs | Tab::Models);
 
         let content: gpui_kit::AnyElement = match self.active_tab {
@@ -951,25 +948,11 @@ impl Render for LlamaManagerApp {
                                     .border_b_1()
                                     .border_color(border_subtle())
                                     .child(
-                                        h_flex()
-                                            .min_w_0()
-                                            .items_center()
-                                            .gap(px(12.))
-                                            .child(
-                                                div()
-                                                    .text_base()
-                                                    .font_semibold()
-                                                    .truncate()
-                                                    .child(active_title),
-                                            )
-                                            .child(
-                                                div()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .text_xs()
-                                                    .text_color(theme.muted_foreground)
-                                                    .child(status_line),
-                                            ),
+                                        div()
+                                            .text_base()
+                                            .font_semibold()
+                                            .truncate()
+                                            .child(active_title),
                                     )
                                     .child(
                                         h_flex()
@@ -1084,7 +1067,6 @@ impl Render for LlamaManagerApp {
                                 cx.stop_propagation();
                                 this.download_cancel
                                     .store(true, std::sync::atomic::Ordering::SeqCst);
-                                this.status_message = "Stopping active download...".into();
                                 cx.notify();
                             }),
                             cx,

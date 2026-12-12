@@ -472,7 +472,6 @@ impl LlamaManagerApp {
         let mut cfg = self.collect_server_config(cx);
         if models_mgr::is_projector_file(Path::new(&cfg.model_path)) {
             let msg = "Selected file is a vision projector (mmproj), not a main model. Choose a .gguf model and put the projector in Models → Vision Projector (--mmproj).";
-            self.status_message = msg.into();
             self.push_log(format!("[error] {msg}"));
             self.push_toast(
                 ToastKind::Error,
@@ -566,8 +565,6 @@ impl LlamaManagerApp {
                 self.instances.push(server);
                 self.selected_instance = Some(id);
                 self.show_launcher = false;
-                self.status_message =
-                    format!("{} running on port {}", cfg.model_path, cfg.port).into();
                 self.spawn_instance_poller(cfg.host.clone(), cfg.port, runtime, live);
                 self.sync_instance_pids();
                 self.push_toast(
@@ -579,7 +576,6 @@ impl LlamaManagerApp {
                 );
             }
             Err(e) => {
-                self.status_message = e.clone().into();
                 self.push_log(format!("[error] {e}"));
                 self.push_toast(ToastKind::Error, "Start Server Failed", e, window, cx);
             }
@@ -1876,7 +1872,6 @@ impl LlamaManagerApp {
                     .and_then(|n| n.to_str())
                     .unwrap_or("model")
                     .to_string();
-                self.status_message = format!("Saved configuration for {name}").into();
                 self.push_log(format!("[config] Saved {}", cfg.model_path));
                 self.push_toast(
                     ToastKind::Success,
@@ -1887,7 +1882,6 @@ impl LlamaManagerApp {
                 );
             }
             Err(e) => {
-                self.status_message = format!("Save failed: {e}").into();
                 self.push_log(format!("[error] Save config failed: {e}"));
                 self.push_toast(ToastKind::Error, "Save Failed", e, window, cx);
             }
@@ -2056,13 +2050,9 @@ impl LlamaManagerApp {
 
     pub fn auto_detect_active_gguf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(model_path) = self.active_model_path(cx) else {
-            self.status_message = "No local model selected to inspect".into();
             cx.notify();
             return;
         };
-        let previous_status = self.status_message.clone();
-        let loading_status: SharedString = "Reading GGUF metadata...".into();
-        self.status_message = loading_status.clone();
         cx.notify();
         let bg_path = model_path.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -2072,9 +2062,6 @@ impl LlamaManagerApp {
                 .await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 if app.active_model_path(cx).as_deref() != Some(model_path.as_str()) {
-                    if app.status_message == loading_status {
-                        app.status_message = previous_status;
-                    }
                     return;
                 }
                 match res {
@@ -2114,7 +2101,6 @@ impl LlamaManagerApp {
                                 inp.set_value(params.mmproj_path.clone(), window, cx)
                             });
                         }
-                        app.status_message = params.summary.clone().into();
                         app.push_log(format!("[gguf] {}", params.summary));
                         app.push_toast(
                             ToastKind::Success,
@@ -2125,7 +2111,6 @@ impl LlamaManagerApp {
                         );
                     }
                     Err(e) => {
-                        app.status_message = format!("GGUF inspect failed: {e}").into();
                         app.push_log(format!("[error] GGUF inspect: {e}"));
                         app.push_toast(ToastKind::Error, "GGUF Inspect Failed", e, window, cx);
                     }
@@ -2151,16 +2136,12 @@ impl LlamaManagerApp {
             if let Some(path) = picked {
                 let res = models_mgr::register_external_model(&app_data_dir, &path);
                 let _ = this.update_in(cx, |app, window, cx| {
-                    match res {
-                        Ok(info) => {
-                            app.status_message = format!("Imported {}", info.name).into();
-                            app.refresh_models_from_disk_async(
-                                window,
-                                cx,
-                                ModelsScanCompletion::KeepSelection,
-                            );
-                        }
-                        Err(e) => app.status_message = e.into(),
+                    if res.is_ok() {
+                        app.refresh_models_from_disk_async(
+                            window,
+                            cx,
+                            ModelsScanCompletion::KeepSelection,
+                        );
                     }
                     cx.notify();
                 });
@@ -2179,8 +2160,6 @@ impl LlamaManagerApp {
             return;
         }
         if self.models_loading {
-            self.status_message =
-                "Models are still scanning. Try the drop again in a moment.".into();
             self.push_toast(
                 ToastKind::Warning,
                 "Models Still Scanning",
@@ -2203,10 +2182,8 @@ impl LlamaManagerApp {
         let imported = outcome.imported.len();
         if imported == 0 {
             let detail = first_detail.unwrap_or_else(|| "No files were dropped.".to_string());
-            self.status_message = format!("Import failed: {detail}").into();
             self.push_toast(ToastKind::Error, "Import Failed", detail, window, cx);
         } else {
-            self.status_message = format!("Imported {imported} model(s)").into();
             if let Some(first_detail) = first_detail {
                 let skipped = outcome.failed.len();
                 self.push_toast(
@@ -2335,7 +2312,6 @@ impl LlamaManagerApp {
         for l in &lines {
             self.push_log(l.clone());
         }
-        self.status_message = "Diagnostics finished (see report / Console Logs)".into();
         cx.notify();
     }
 
@@ -2374,7 +2350,6 @@ impl LlamaManagerApp {
 
     pub fn fetch_releases_async(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.releases_loading = true;
-        self.status_message = "Fetching GitHub llama.cpp releases...".into();
         let active_tag = self
             .installed_versions
             .iter()
@@ -2393,7 +2368,6 @@ impl LlamaManagerApp {
                 app.releases_loading = false;
                 match res {
                     Ok(list) => {
-                        app.status_message = format!("Loaded {} releases", list.len()).into();
                         let preferred = app.app_settings.active_backend.clone();
                         let mut new_entries = Vec::with_capacity(list.len());
                         let mut new_subs = Vec::with_capacity(list.len());
@@ -2473,7 +2447,6 @@ impl LlamaManagerApp {
                         app.releases = new_entries;
                     }
                     Err(e) => {
-                        app.status_message = e.clone().into();
                         app.push_log(format!("[releases] {e}"));
                         app.push_toast(ToastKind::Error, "Check Releases Failed", e, window, cx);
                     }
@@ -2514,7 +2487,6 @@ impl LlamaManagerApp {
             status: format!("Starting install {} ({variant})...", release.tag),
         })));
         self.active_download = shared.lock().ok().and_then(|g| g.clone());
-        self.status_message = format!("Installing {} ({variant})...", release.tag).into();
         let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.spawn_download_poller(shared.clone(), finished.clone(), cx);
         cx.notify();
@@ -2557,7 +2529,6 @@ impl LlamaManagerApp {
                                 .iter()
                                 .any(|iv| iv.version == r.tag && iv.variant == r.selected_variant);
                         }
-                        app.status_message = format!("Installed & activated {}", info.id).into();
                         app.push_log(format!("[releases] Installed {}", info.id));
                         app.push_toast(
                             ToastKind::Success,
@@ -2568,7 +2539,6 @@ impl LlamaManagerApp {
                         );
                     }
                     Err(e) => {
-                        app.status_message = format!("Install failed: {e}").into();
                         app.push_log(format!("[error] Release install: {e}"));
                         if e == download::DOWNLOAD_CANCELLED {
                             app.push_toast(
