@@ -1,0 +1,14 @@
+# 03: Follow, export, and safe clear on the stream
+
+**What to build:** Acting on the filtered stream: the view follows new lines only while pinned to the bottom and offers Jump to latest when scrolled away; Copy and Save export exactly the currently filtered lines as verbatim raw text (Save through a native save dialog); Clear acts on the current segment scope, and while the server scope covers all instances (instance filter is phase 2) it requires a confirmation first.
+
+**Blocked by:** 02
+
+**Status:** ready-for-agent
+
+- [ ] While pinned to the bottom, new lines auto-scroll into view; scrolling up unpins without the viewport being moved by incoming lines, Jump to latest appears, and using it re-pins to the bottom
+- [ ] Copy places exactly the filtered lines on the clipboard as raw text with no timestamp or source prefix; Save writes the same content to a chosen .log file via the native save dialog
+- [ ] Clear on All clears app and server lines, on App clears only app lines, and on Server clears server lines for every instance in phase 1 only after a confirmation dialog
+- [ ] Clearing server lines removes them as VRAM parsing input, so measured VRAM can fall back to estimates until new server lines arrive
+- [ ] Seam tests cover copy/save content equality with the filtered raw lines and each clear scope
+- [ ] User verified in the app: follow pinning and Jump to latest while a server logs heavily, copy and save of a filtered view, clear confirmation on the Server segment

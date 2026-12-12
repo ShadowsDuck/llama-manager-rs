@@ -1,0 +1,18 @@
+# 01: Unified stream on the central log store
+
+**What to build:** One full-height Console Logs stream merging app messages and lines from every server instance in receive-time order, backed by a central log store: each log line carries its receive timestamp, source (app, or a server instance snapshot with id, model/profile name, and port), level and category parsed once at append, and its raw text verbatim. App producers keep their existing call shape; server reader threads forward lines with their instance identity. Rows show time, source label, WARN/ERROR chips, muted category, and wrapped message. Segments (All/App/Server) show retained-line counts, the footer shows shown versus total, and empty states explain themselves, including a path to Overview when no server has produced output. VRAM parsing reads raw lines from the store per instance with unchanged results.
+
+**Blocked by:** None (can start immediately)
+
+**Status:** ready-for-agent
+
+- [ ] App lines and lines from every server instance appear in one stream ordered by receive time, each row showing HH:MM:SS time, source label, optional WARN/ERROR chip, muted category, and fully wrapped message
+- [ ] Server source label reads Server when one distinct instance has retained lines in the store, otherwise port plus short model name from the snapshot
+- [ ] Stopping a server instance does not delete its log lines; its lines remain identifiable from the snapshot
+- [ ] Tag parsing happens once at append: level-first tag with optional second category tag, category-first tag at level info, no tag at level info with no category, debug below info; level is never inferred from message wording
+- [ ] Caps hold per buffer (600 per server instance, 1,000 app lines) evicting only that buffer's oldest line
+- [ ] Segment counts show retained store totals ignoring active filters; footer shows shown versus total retained lines
+- [ ] Server segment with zero server lines shows the no-server message with a call to action to Overview; a filter matching nothing shows a no-lines-match message; the app segment with no lines shows its no-messages message
+- [ ] VRAM LogMemory derived from the store raw lines filtered by instance id matches the pre-change results for the same raw input (regression coverage at the existing seams)
+- [ ] Store seam tests cover the parse matrix, merged ordering across app and two instances, and per-buffer cap eviction
+- [ ] User verified in the app: start and stop an instance, read the merged stream and labels, long lines wrap readably, stopped instance lines remain
