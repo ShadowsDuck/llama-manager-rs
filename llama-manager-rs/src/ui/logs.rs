@@ -4,8 +4,7 @@ use gpui_kit::component::{
     ActiveTheme, Icon, Sizable as _, h_flex, scroll::ScrollableElement as _, v_flex,
 };
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Window, div, px,
+    Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 
 use crate::LlamaManagerApp;
@@ -157,7 +156,6 @@ impl LlamaManagerApp {
             )
             .child(
                 v_flex()
-                    .id(format!("{id}-body"))
                     .flex_1()
                     .min_h_0()
                     .w_full()
