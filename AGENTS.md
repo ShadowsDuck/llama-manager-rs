@@ -103,7 +103,7 @@ Report in Thai, short and plain, content only. Keep technical terms in English.
 
 ## Agent skills
 
-Paths in this section are relative to the repo root, except `.scratch/`, which lives under `llama-manager-rs/`.
+Paths in this section are relative to the repo root.
 
 ### Issue tracker
 
