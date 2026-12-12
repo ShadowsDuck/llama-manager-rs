@@ -3,16 +3,19 @@ use gpui_kit::base::{InteractiveElementExt as _, StyledExt as _};
 use gpui_kit::component::button::{ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
 use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
-    Window, div, px,
+    UnderlineStyle, Window, div, px,
 };
 
 use crate::LlamaManagerApp;
-use crate::backend::log_store::{LogLine, LogQuery, LogSegment, find_ranges, source_label};
+use crate::backend::log_store::{
+    InstanceSnapshot, LogLine, LogQuery, LogSegment, find_ranges, source_label,
+};
 use crate::models::{Tab, ToastKind};
 use crate::ui::theme;
 
@@ -48,7 +51,7 @@ impl LlamaManagerApp {
                 Some(trimmed.to_string())
             }
         };
-        let (lines, total, app_count, server_count, multi_instance) = match self.log_store.lock() {
+        let (lines, total, app_count, server_count) = match self.log_store.lock() {
             Ok(store) => {
                 let query = LogQuery {
                     segment: self.log_segment,
@@ -57,15 +60,9 @@ impl LlamaManagerApp {
                 };
                 let counts = store.counts();
                 let (total, app_count, server_count) = (counts.total, counts.app, counts.server);
-                (
-                    store.query(&query),
-                    total,
-                    app_count,
-                    server_count,
-                    store.distinct_server_instances() > 1,
-                )
+                (store.query(&query), total, app_count, server_count)
             }
-            Err(_) => (Vec::new(), 0, 0, 0, false),
+            Err(_) => (Vec::new(), 0, 0, 0),
         };
         let shown = lines.len();
         let segment = self.log_segment;
@@ -75,17 +72,39 @@ impl LlamaManagerApp {
             LogSegment::Server => server_count == 0,
         };
 
-        let segment_button = |id: &'static str, label: String, active: bool, target: LogSegment| {
-            let button = crate::ui::btn(id).xsmall().label(label);
-            let button = if active {
-                button.primary()
-            } else {
-                button.ghost()
-            };
-            button.on_click(cx.listener(move |this, _, _, cx| {
-                this.log_segment = target;
-                cx.notify();
-            }))
+        let segment_button = |id: &'static str,
+                              label: &'static str,
+                              count: usize,
+                              active: bool,
+                              target: LogSegment| {
+            div()
+                .id(id)
+                .h(px(28.))
+                .px(px(12.))
+                .rounded(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .when(active, |this| {
+                    this.bg(theme::raised()).text_color(theme::text_primary())
+                })
+                .when(!active, |this| {
+                    this.text_color(theme::text_secondary())
+                        .hover(|style| style.text_color(theme::text_primary()))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.log_segment = target;
+                    cx.notify();
+                }))
+                .child(div().text_xs().font_medium().child(label))
+                .child(
+                    div()
+                        .font_family("Consolas")
+                        .text_size(px(11.))
+                        .text_color(theme::text_muted())
+                        .child(count.to_string()),
+                )
         };
 
         let toolbar = h_flex()
@@ -95,22 +114,29 @@ impl LlamaManagerApp {
             .gap(px(8.))
             .child(
                 h_flex()
-                    .gap(px(6.))
+                    .bg(theme::bg_segment())
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded(px(8.))
+                    .p(px(2.))
                     .child(segment_button(
                         "logs-seg-all",
-                        format!("All ({total})"),
+                        "All",
+                        total,
                         segment == LogSegment::All,
                         LogSegment::All,
                     ))
                     .child(segment_button(
                         "logs-seg-app",
-                        format!("App ({app_count})"),
+                        "App",
+                        app_count,
                         segment == LogSegment::App,
                         LogSegment::App,
                     ))
                     .child(segment_button(
                         "logs-seg-server",
-                        format!("Server ({server_count})"),
+                        "Server",
+                        server_count,
                         segment == LogSegment::Server,
                         LogSegment::Server,
                     )),
@@ -295,8 +321,63 @@ impl LlamaManagerApp {
             let rows: Vec<AnyElement> = lines
                 .iter()
                 .map(|line| {
-                    log_row(line, multi_instance, needle.as_deref(), highlight_bg)
-                        .into_any_element()
+                    let message: AnyElement = match launching_display(&line.message) {
+                        Some((collapsed, full)) => {
+                            let seq = line.seq;
+                            let expanded = self.log_expanded.contains(&seq);
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(px(2.))
+                                .child(
+                                    h_flex()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(div().text_color(theme::text_primary()).child(
+                                            styled_text(
+                                                &collapsed,
+                                                needle.as_deref(),
+                                                highlight_bg,
+                                            ),
+                                        ))
+                                        .child(
+                                            div()
+                                                .id(format!("logs-cmd-{seq}"))
+                                                .cursor_pointer()
+                                                .text_xs()
+                                                .text_color(theme.muted_foreground)
+                                                .hover(|style| style.text_color(theme.foreground))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if this.log_expanded.contains(&seq) {
+                                                        this.log_expanded.remove(&seq);
+                                                    } else {
+                                                        this.log_expanded.insert(seq);
+                                                    }
+                                                    cx.notify();
+                                                }))
+                                                .child(underlined_text(if expanded {
+                                                    "Hide command"
+                                                } else {
+                                                    "Show command"
+                                                })),
+                                        ),
+                                )
+                                .when(expanded, |this| {
+                                    this.child(
+                                        div().text_color(theme::text_muted()).child(full.clone()),
+                                    )
+                                })
+                                .into_any_element()
+                        }
+                        None => div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(theme::text_primary())
+                            .child(styled_text(&line.message, needle.as_deref(), highlight_bg))
+                            .into_any_element(),
+                    };
+                    log_row(line, needle.as_deref(), highlight_bg, message).into_any_element()
                 })
                 .collect();
             div()
@@ -334,32 +415,29 @@ impl LlamaManagerApp {
         v_flex()
             .w_full()
             .h_full()
-            .gap(px(12.))
+            .min_h_0()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme::bg_card())
+            .overflow_hidden()
             .child(
                 div()
                     .w_full()
-                    .rounded(px(10.))
-                    .border_1()
+                    .px(px(14.))
+                    .py(px(10.))
+                    .border_b_1()
                     .border_color(theme.border)
-                    .bg(theme.secondary.opacity(0.5))
-                    .overflow_hidden()
-                    .child(div().px(px(14.)).py(px(10.)).child(toolbar)),
+                    .child(toolbar),
             )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .w_full()
-                    .min_h_0()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.background)
-                    .overflow_hidden()
-                    .child(body),
-            )
+            .child(body)
             .child(
                 div()
                     .w_full()
+                    .px(px(14.))
+                    .py(px(8.))
+                    .border_t_1()
+                    .border_color(theme.border)
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(format!("Showing {shown} of {total} lines")),
@@ -367,71 +445,124 @@ impl LlamaManagerApp {
     }
 }
 
+fn source_tooltip_text(snapshot: &InstanceSnapshot) -> String {
+    let name = snapshot.name.trim();
+    if name.is_empty() {
+        format!(":{} (instance {})", snapshot.port, snapshot.id)
+    } else {
+        format!(":{} {} (instance {})", snapshot.port, name, snapshot.id)
+    }
+}
+
 fn log_row(
     line: &LogLine,
-    multi_instance: bool,
     needle: Option<&str>,
     highlight_bg: gpui_kit::Hsla,
+    message: AnyElement,
 ) -> gpui_kit::Div {
     let chip = match line.level {
         crate::backend::log_store::LogLevel::Warn => Some(("WARN", theme::warning())),
         crate::backend::log_store::LogLevel::Error => Some(("ERROR", theme::negative())),
         _ => None,
     };
+    let source_tooltip = match &line.source {
+        crate::backend::log_store::LogSource::Server(snapshot) => {
+            Some(source_tooltip_text(snapshot))
+        }
+        crate::backend::log_store::LogSource::App => None,
+    };
+    let source_div = div()
+        .id(format!("logs-src-{}", line.seq))
+        .flex_none()
+        .w(px(100.))
+        .truncate()
+        .text_color(theme::text_secondary())
+        .child(source_label(line));
+    let source_div = match source_tooltip {
+        Some(text) => source_div.tooltip(move |window, cx| {
+            let text = SharedString::from(text.clone());
+            Tooltip::element(move |_, _| div().child(text.clone())).build(window, cx)
+        }),
+        None => source_div,
+    };
     h_flex()
         .w_full()
         .min_w_0()
-        .gap(px(10.))
+        .gap(px(12.))
         .items_start()
         .child(
             div()
                 .flex_none()
-                .w(px(58.))
+                .w(px(64.))
                 .text_color(theme::text_muted())
                 .child(line.time_label.clone()),
+        )
+        .child(source_div)
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .w(px(52.))
+                .when_some(chip, |this, (label, color)| {
+                    this.child(
+                        div()
+                            .flex_none()
+                            .mt(px(2.))
+                            .rounded(px(4.))
+                            .bg(theme::raised())
+                            .px(px(6.))
+                            .py(px(0.))
+                            .text_size(px(10.))
+                            .line_height(px(16.))
+                            .font_medium()
+                            .text_center()
+                            .text_color(color)
+                            .child(label),
+                    )
+                }),
         )
         .child(
             div()
                 .flex_none()
-                .w(px(176.))
+                .w(px(92.))
                 .truncate()
-                .text_color(theme::text_secondary())
-                .child(source_label(line, multi_instance)),
+                .text_color(theme::text_muted())
+                .child(styled_text(
+                    line.category.as_deref().unwrap_or(""),
+                    needle,
+                    highlight_bg,
+                )),
         )
-        .when_some(chip, |this, (label, color)| {
-            this.child(
-                div()
-                    .flex_none()
-                    .w(px(44.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(color.opacity(0.4))
-                    .bg(color.opacity(0.15))
-                    .px(px(4.))
-                    .py(px(1.))
-                    .text_center()
-                    .font_semibold()
-                    .text_color(color)
-                    .child(label),
-            )
-        })
-        .when_some(line.category.as_ref(), |this, category| {
-            this.child(
-                div()
-                    .flex_none()
-                    .max_w(px(220.))
-                    .truncate()
-                    .text_color(theme::text_muted())
-                    .child(styled_text(category, needle, highlight_bg)),
-            )
-        })
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_color(theme::text_primary())
-                .child(styled_text(&line.message, needle, highlight_bg)),
-        )
+        .child(message)
+}
+
+fn launching_display(message: &str) -> Option<(String, String)> {
+    let rest = message.strip_prefix("Launching ")?;
+    let (command, pid_suffix) = rest.split_once(" (pid ")?;
+    let pid = pid_suffix.strip_suffix(')')?;
+    if pid.is_empty() || !pid.chars().all(|ch| ch.is_ascii_digit()) {
+        return None;
+    }
+    Some((
+        format!("Launching llama-server (pid {pid})"),
+        command.to_string(),
+    ))
+}
+
+fn underlined_text(text: &str) -> AnyElement {
+    StyledText::new(SharedString::from(text.to_string()))
+        .with_highlights([(
+            0..text.len(),
+            HighlightStyle {
+                underline: Some(UnderlineStyle {
+                    thickness: px(1.),
+                    color: None,
+                    wavy: false,
+                }),
+                ..HighlightStyle::default()
+            },
+        )])
+        .into_any_element()
 }
 
 fn styled_text(text: &str, needle: Option<&str>, highlight_bg: gpui_kit::Hsla) -> AnyElement {
@@ -452,5 +583,49 @@ fn styled_text(text: &str, needle: Option<&str>, highlight_bg: gpui_kit::Hsla) -
                 )
             }))
             .into_any_element()
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::{launching_display, source_tooltip_text};
+    use crate::backend::log_store::InstanceSnapshot;
+
+    #[test]
+    fn launching_line_collapses_to_pid_summary() {
+        let shown = launching_display(
+            "Launching C:\\app\\llama-server.exe --host 127.0.0.1 --port 8080 (pid 13120)",
+        );
+        assert_eq!(
+            shown,
+            Some((
+                "Launching llama-server (pid 13120)".to_string(),
+                "C:\\app\\llama-server.exe --host 127.0.0.1 --port 8080".to_string(),
+            ))
+        );
+    }
+
+    #[test]
+    fn non_launching_lines_stay_plain() {
+        assert_eq!(launching_display("llama-server pid 13120"), None);
+        assert_eq!(launching_display("Launching llama-server (pid abc)"), None);
+    }
+
+    #[test]
+    fn source_tooltip_shows_port_full_name_and_instance() {
+        let snapshot = InstanceSnapshot {
+            id: 7,
+            name: "gemma-4-E4B-it-qat-UD".to_string(),
+            port: 8080,
+        };
+        assert_eq!(
+            source_tooltip_text(&snapshot),
+            ":8080 gemma-4-E4B-it-qat-UD (instance 7)"
+        );
+        let unnamed = InstanceSnapshot {
+            id: 8,
+            name: String::new(),
+            port: 8081,
+        };
+        assert_eq!(source_tooltip_text(&unnamed), ":8081 (instance 8)");
     }
 }

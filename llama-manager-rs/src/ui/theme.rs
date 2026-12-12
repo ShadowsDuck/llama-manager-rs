@@ -17,6 +17,10 @@ pub fn bg_input() -> Hsla {
     rgb(0x1F1F1F).into()
 }
 
+pub fn bg_segment() -> Hsla {
+    rgb(0x292929).into()
+}
+
 /// Kept for source compatibility with older call sites. It now returns the
 /// green accent from the Overview v10 design. Use it sparingly: charts and
 /// GPU memory bars only.

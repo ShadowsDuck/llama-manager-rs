@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::time::SystemTime;
 
@@ -149,7 +149,7 @@ impl LogStore {
         received_at: SystemTime,
     ) {
         let raw = raw.into();
-        let (level, category, message) = parse_line(&raw);
+        let (level, category, message) = parse_line(&raw, matches!(source, LogSource::Server(_)));
         let line = LogLine {
             seq: self.next_seq,
             received_at,
@@ -244,14 +244,6 @@ impl LogStore {
         self.lines.is_empty()
     }
 
-    pub fn distinct_server_instances(&self) -> usize {
-        self.lines
-            .iter()
-            .filter_map(LogLine::instance_id)
-            .collect::<HashSet<_>>()
-            .len()
-    }
-
     pub fn raw_lines(&self, instance_id: u64) -> Vec<String> {
         self.lines
             .iter()
@@ -293,17 +285,19 @@ impl LogStore {
     }
 }
 
-pub fn source_label(line: &LogLine, multi_instance: bool) -> String {
+pub fn source_label(line: &LogLine) -> String {
     match &line.source {
         LogSource::App => "App".to_string(),
-        LogSource::Server(snapshot) => {
-            if multi_instance {
-                format!(":{} {}", snapshot.port, snapshot.name)
-            } else {
-                "Server".to_string()
-            }
-        }
+        LogSource::Server(snapshot) => short_source_name(&snapshot.name, snapshot.port),
     }
+}
+
+fn short_source_name(name: &str, port: u16) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        return format!(":{port}");
+    }
+    name.split('-').take(3).collect::<Vec<_>>().join("-")
 }
 
 pub fn find_ranges(haystack: &str, needle: &str) -> Vec<Range<usize>> {
@@ -328,8 +322,11 @@ pub fn find_ranges(haystack: &str, needle: &str) -> Vec<Range<usize>> {
     ranges
 }
 
-fn parse_line(raw: &str) -> (LogLevel, Option<String>, String) {
+fn parse_line(raw: &str, is_server: bool) -> (LogLevel, Option<String>, String) {
     let text = strip_ansi(raw);
+    if is_server && let Some((level, tag, message)) = parse_server_line(&text) {
+        return (level, Some(tag), message);
+    }
     let tags = leading_tags(&text);
     let mut level = LogLevel::Info;
     let mut category = None;
@@ -352,6 +349,43 @@ fn parse_line(raw: &str) -> (LogLevel, Option<String>, String) {
     }
     let message = text[consumed..].trim_start().to_string();
     (level, category, message)
+}
+
+fn parse_server_line(text: &str) -> Option<(LogLevel, String, String)> {
+    let (uptime, rest) = text.trim_start().split_once(' ')?;
+    if !valid_uptime(uptime) {
+        return None;
+    }
+    let (letter, rest) = rest.trim_start().split_once(' ')?;
+    let level = match letter {
+        "W" => LogLevel::Warn,
+        "E" => LogLevel::Error,
+        "I" | "D" | "V" => LogLevel::Info,
+        _ => return None,
+    };
+    let rest = rest.trim_start();
+    let (tag, message) = match rest.split_once(' ') {
+        Some((tag, message)) => (tag, message.trim_start()),
+        None => (rest, ""),
+    };
+    Some((
+        level,
+        tag.trim_end_matches(':').to_string(),
+        message.to_string(),
+    ))
+}
+
+fn valid_uptime(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('.').collect();
+    parts.len() == 4
+        && !parts[0].is_empty()
+        && parts[0].chars().all(|ch| ch.is_ascii_digit())
+        && parts[1].len() == 2
+        && parts[2].len() == 3
+        && parts[3].len() == 3
+        && parts[1..]
+            .iter()
+            .all(|part| part.chars().all(|ch| ch.is_ascii_digit()))
 }
 
 fn leading_tags(text: &str) -> Vec<(String, usize)> {
@@ -488,6 +522,84 @@ mod tests {
         assert_eq!(lines[1].level, LogLevel::Warn);
         assert_eq!(lines[2].level, LogLevel::Info);
         assert!(LogLevel::Debug < LogLevel::Info);
+    }
+
+    #[test]
+    fn parses_server_uptime_level_prefix() {
+        let mut store = LogStore::new();
+        store.append(
+            server(1, "ModelA", 8080),
+            "0.00.083.504 W srv  server_setup: security: no API key is set",
+        );
+        store.append(
+            server(1, "ModelA", 8080),
+            "0.00.082.838 I srv  llama_server: initializing ...",
+        );
+        store.append(server(1, "ModelA", 8080), "0.00.090.000 E srv  fatal thing");
+        store.append(
+            server(1, "ModelA", 8080),
+            "0.00.091.000 D cmn  debug detail",
+        );
+        store.append(
+            server(1, "ModelA", 8080),
+            "0.00.092.000 V cmn  verbose detail",
+        );
+        store.append(
+            server(1, "ModelA", 8080),
+            "0.00.099.870 W load: special_eos_id is not in special_eog_ids",
+        );
+        let lines = store.query(&LogQuery::default());
+        assert_eq!(lines[0].level, LogLevel::Warn);
+        assert_eq!(lines[0].category.as_deref(), Some("srv"));
+        assert_eq!(
+            lines[0].message,
+            "server_setup: security: no API key is set"
+        );
+        assert_eq!(
+            lines[0].raw,
+            "0.00.083.504 W srv  server_setup: security: no API key is set"
+        );
+        assert_eq!(lines[1].level, LogLevel::Info);
+        assert_eq!(lines[1].category.as_deref(), Some("srv"));
+        assert_eq!(lines[1].message, "llama_server: initializing ...");
+        assert_eq!(lines[2].level, LogLevel::Error);
+        assert_eq!(lines[3].level, LogLevel::Info);
+        assert_eq!(lines[4].level, LogLevel::Info);
+        assert_eq!(lines[5].level, LogLevel::Warn);
+        assert_eq!(lines[5].category.as_deref(), Some("load"));
+        assert_eq!(lines[5].message, "special_eos_id is not in special_eog_ids");
+    }
+
+    #[test]
+    fn server_lines_without_prefix_stay_info() {
+        let mut store = LogStore::new();
+        store.append(
+            server(1, "ModelA", 8080),
+            "load_tensors: offloaded 43/43 layers to GPU",
+        );
+        store.append(
+            server(1, "ModelA", 8080),
+            "0.00.083.504 X srv  unknown letter",
+        );
+        store.append(server(1, "ModelA", 8080), "12.34 wrong shape entirely");
+        let lines = store.query(&LogQuery::default());
+        assert!(lines.iter().all(|line| line.level == LogLevel::Info));
+        assert!(lines.iter().all(|line| line.category.is_none()));
+        assert_eq!(lines[1].message, "0.00.083.504 X srv  unknown letter");
+    }
+
+    #[test]
+    fn source_label_always_shows_short_model_name() {
+        let mut store = LogStore::new();
+        store.append_at(server(1, "gemma-4-E4B-it-qat-UD", 8080), "one", at(1));
+        store.append_at(server(2, "Hy-MT3-1.8B", 8080), "two", at(2));
+        store.append_at(app(), "app line", at(3));
+        store.append_at(server(3, "", 8081), "empty name", at(4));
+        let lines = store.query(&LogQuery::default());
+        assert_eq!(source_label(&lines[0]), "gemma-4-E4B");
+        assert_eq!(source_label(&lines[1]), "Hy-MT3-1.8B");
+        assert_eq!(source_label(&lines[2]), "App");
+        assert_eq!(source_label(&lines[3]), ":8081");
     }
 
     #[test]
@@ -637,24 +749,6 @@ mod tests {
     }
 
     #[test]
-    fn source_labels_switch_with_distinct_instance_count() {
-        let mut store = LogStore::new();
-        store.append_at(server(1, "ModelA", 8081), "one", at(1));
-        let lines = store.query(&LogQuery::default());
-        assert_eq!(
-            source_label(&lines[0], store.distinct_server_instances() > 1),
-            "Server"
-        );
-        store.append_at(server(2, "ModelB", 8082), "two", at(2));
-        store.append_at(app(), "app line", at(3));
-        let lines = store.query(&LogQuery::default());
-        let multi = store.distinct_server_instances() > 1;
-        assert_eq!(source_label(&lines[0], multi), ":8081 ModelA");
-        assert_eq!(source_label(&lines[1], multi), ":8082 ModelB");
-        assert_eq!(source_label(&lines[2], multi), "App");
-    }
-
-    #[test]
     fn clear_scopes_retain_the_other_buffers() {
         let mut store = LogStore::new();
         store.append(app(), "app one");
@@ -697,7 +791,7 @@ mod tests {
         store.append(server(2, "B", 8081), "two");
         store.clear_instance(1);
         assert_eq!(raws(&store.query(&LogQuery::default())), ["app one", "two"]);
-        assert_eq!(store.distinct_server_instances(), 1);
+        assert_eq!(store.raw_lines(2), ["two"]);
     }
 
     #[test]
@@ -718,11 +812,11 @@ mod tests {
     #[test]
     fn vram_parsing_from_store_matches_direct_raw_input() {
         let raw_lines: Vec<String> = [
-            "load_tensors:      Vulkan0 model buffer size = 1024.00 MiB",
-            "llama_kv_cache:    Vulkan0 KV buffer size = 512.00 MiB",
-            "llama_context:     Vulkan0 compute buffer size = 256.00 MiB",
-            "llama_context:     Vulkan0  output buffer size = 64.00 MiB",
-            "load_tensors: offloaded 20/33 layers to GPU",
+            "0.00.001.000 I mdl  load_tensors:      Vulkan0 model buffer size = 1024.00 MiB",
+            "0.00.002.000 I kv   llama_kv_cache:    Vulkan0 KV buffer size = 512.00 MiB",
+            "0.00.003.000 I ctx  llama_context:     Vulkan0 compute buffer size = 256.00 MiB",
+            "0.00.004.000 I ctx  llama_context:     Vulkan0  output buffer size = 64.00 MiB",
+            "0.00.005.000 I mdl  load_tensors: offloaded 20/33 layers to GPU",
         ]
         .iter()
         .map(|line| line.to_string())

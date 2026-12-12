@@ -824,7 +824,7 @@ impl ServerRuntime {
 
     pub fn append_log(&self, line: String) {
         if let Ok(mut store) = self.log_store.lock() {
-            store.append(self.log_source.clone(), line);
+            store.append(LogSource::App, line);
         }
     }
 
@@ -876,12 +876,6 @@ impl ServerRuntime {
                 "[warn] Skipping unsupported flag {flag} for this llama-server build."
             ));
         }
-        self.append_log(format!(
-            "[llama-manager] Launching {} {}",
-            exe.display(),
-            args.join(" ")
-        ));
-
         let mut cmd = hidden_command(&exe.to_string_lossy());
         #[cfg(unix)]
         {
@@ -915,7 +909,12 @@ impl ServerRuntime {
         }
 
         let pid = child.id();
-        self.append_log(format!("[llama-manager] llama-server pid {pid}"));
+        self.append_log(format!(
+            "[runtime] Launching {} {} (pid {pid})",
+            exe.display(),
+            args.join(" ")
+        ));
+        self.append_log(format!("[runtime] llama-server pid {pid}"));
 
         #[cfg(windows)]
         let job = match JobHandle::create() {
@@ -958,7 +957,7 @@ impl ServerRuntime {
         self.poller_wake.1.notify_all();
         if let Some(mut running) = running {
             self.append_log(format!(
-                "[llama-manager] Stopping llama-server (pid {})",
+                "[runtime] Stopping llama-server (pid {})",
                 running.pid
             ));
             running.graceful_stop(Duration::from_millis(1500));
@@ -974,7 +973,7 @@ impl ServerRuntime {
             match running.child.try_wait() {
                 Ok(None) => alive = true,
                 Ok(Some(status)) => {
-                    self.append_log(format!("[llama-manager] llama-server exited with {status}"));
+                    self.append_log(format!("[runtime] llama-server exited with {status}"));
                     *guard = None;
                 }
                 Err(_) => {
@@ -1501,8 +1500,11 @@ mod tests {
         runtime.append_log("first".into());
         {
             let locked = store.lock().unwrap();
-            assert_eq!(locked.raw_lines(1), ["first"]);
-            assert!(locked.instance_version(1) > 0);
+            let lines = locked.query(&crate::backend::log_store::LogQuery::default());
+            assert_eq!(lines.len(), 1);
+            assert!(lines[0].is_app());
+            assert_eq!(lines[0].raw, "first");
+            assert!(locked.raw_lines(1).is_empty());
         }
 
         let after_append = store.lock().unwrap().version();
@@ -1510,7 +1512,12 @@ mod tests {
             .lock()
             .unwrap()
             .clear(crate::backend::log_store::LogSegment::Server);
-        assert!(store.lock().unwrap().raw_lines(1).is_empty());
+        assert_eq!(store.lock().unwrap().len(), 1);
+        store
+            .lock()
+            .unwrap()
+            .clear(crate::backend::log_store::LogSegment::All);
+        assert!(store.lock().unwrap().is_empty());
         assert!(store.lock().unwrap().version() > after_append);
     }
 }

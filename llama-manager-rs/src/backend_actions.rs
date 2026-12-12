@@ -328,7 +328,7 @@ impl LlamaManagerApp {
                     inst.ready_logged = true;
                     changed = true;
                     inst.runtime.append_log(format!(
-                        "[llama-manager] {} is ready on port {}",
+                        "[runtime] {} is ready on port {}",
                         inst.short_name, inst.port
                     ));
                 }
@@ -653,7 +653,7 @@ impl LlamaManagerApp {
             server.test_pending = true;
             server
                 .runtime
-                .append_log("[llama-manager] Sending test request".into());
+                .append_log("[runtime] Sending test request".into());
         }
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -667,7 +667,7 @@ impl LlamaManagerApp {
                     match &result {
                         Ok(text) => server
                             .runtime
-                            .append_log(format!("[llama-manager] Test response: {text}")),
+                            .append_log(format!("[runtime] Test response: {text}")),
                         Err(error) => server
                             .runtime
                             .append_log(format!("[error] Test request failed: {error}")),

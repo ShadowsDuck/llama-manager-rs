@@ -105,6 +105,7 @@ pub struct LlamaManagerApp {
     pub log_search: Entity<InputState>,
     pub log_level_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub logs_pinned: bool,
+    pub log_expanded: std::collections::HashSet<u64>,
     pub logs_scroll: ScrollHandle,
 
     // Sliders
@@ -357,6 +358,7 @@ impl LlamaManagerApp {
                 )
             }),
             logs_pinned: true,
+            log_expanded: std::collections::HashSet::new(),
             logs_scroll: ScrollHandle::new(),
 
             ngl_slider,
