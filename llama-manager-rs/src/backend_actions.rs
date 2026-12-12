@@ -1293,8 +1293,7 @@ impl LlamaManagerApp {
         let Some(idx) = self.local_models.iter().position(|m| m.path == path) else {
             return;
         };
-        let switching = self.selected_model_path.as_deref() != Some(path);
-        if switching && self.is_config_dirty(cx) {
+        if self.is_config_dirty(cx) {
             self.push_toast(
                 ToastKind::Warning,
                 "Unsaved Changes",
