@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::{
-    Arc, Mutex,
+    Arc, Condvar, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant};
@@ -789,6 +789,7 @@ pub struct ServerRuntime {
     pub logs: Arc<Mutex<VecDeque<String>>>,
     log_seq: Arc<AtomicU64>,
     pub polling: AtomicBool,
+    poller_wake: (Mutex<()>, Condvar),
     pub started_at: Mutex<Option<Instant>>,
 }
 
@@ -800,6 +801,7 @@ impl ServerRuntime {
             logs: Arc::new(Mutex::new(VecDeque::with_capacity(600))),
             log_seq: Arc::new(AtomicU64::new(0)),
             polling: AtomicBool::new(false),
+            poller_wake: (Mutex::new(()), Condvar::new()),
             started_at: Mutex::new(None),
         }
     }
@@ -823,6 +825,12 @@ impl ServerRuntime {
 
     pub fn log_seq(&self) -> u64 {
         self.log_seq.load(Ordering::SeqCst)
+    }
+
+    pub fn wait_for_tick(&self, timeout: Duration) {
+        if let Ok(guard) = self.poller_wake.0.lock() {
+            let _ = self.poller_wake.1.wait_timeout(guard, timeout);
+        }
     }
 
     pub fn start(&self, bin_dir: &Path, cfg: &ServerConfig) -> Result<(), String> {
@@ -973,6 +981,7 @@ impl ServerRuntime {
         let running = self.child.lock().ok().and_then(|mut guard| guard.take());
         // Flip the flag first so the log poller stops while we wait for exit.
         self.running.store(false, Ordering::SeqCst);
+        self.poller_wake.1.notify_all();
         if let Some(mut running) = running {
             self.append_log(format!(
                 "[llama-manager] Stopping llama-server (pid {})",

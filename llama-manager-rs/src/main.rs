@@ -99,6 +99,7 @@ pub struct LlamaManagerApp {
     pub release_subscriptions: Vec<Subscription>,
     pub backends: Vec<BackendOption>,
     pub console_logs: Vec<SharedString>,
+    pub console_logs_seen: usize,
 
     // Sliders
     pub ngl_slider: Entity<SliderState>,
@@ -303,6 +304,7 @@ impl LlamaManagerApp {
             releases: default_releases(),
             release_subscriptions: Vec::new(),
             backends: default_backends(),
+            console_logs_seen: 0,
             console_logs: {
                 let mut logs: Vec<SharedString> = vec![
                     format!("[init] App data: {}", app_data_dir.display()).into(),

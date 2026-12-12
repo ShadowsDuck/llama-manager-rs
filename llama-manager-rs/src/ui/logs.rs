@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::LlamaManagerApp;
 
 #[derive(Clone, Copy)]
-enum LogBuffer {
+enum LogPane {
     App,
     Server,
 }
@@ -54,13 +54,13 @@ impl LlamaManagerApp {
         v_flex()
             .w_full()
             .h_full()
-            .gap(px(12.))
+            .gap(px(14.))
             .child(self.render_console_card(
                 "app-logs",
                 "Llama Manager".into(),
                 self.console_logs.clone(),
                 "No application messages yet.".into(),
-                LogBuffer::App,
+                LogPane::App,
                 cx,
             ))
             .child(self.render_console_card(
@@ -68,7 +68,7 @@ impl LlamaManagerApp {
                 server_title,
                 server_lines,
                 server_empty,
-                LogBuffer::Server,
+                LogPane::Server,
                 cx,
             ))
     }
@@ -79,7 +79,7 @@ impl LlamaManagerApp {
         title: SharedString,
         lines: Vec<SharedString>,
         empty: SharedString,
-        buffer: LogBuffer,
+        buffer: LogPane,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         let theme = cx.theme();
@@ -143,8 +143,8 @@ impl LlamaManagerApp {
                                     .icon(LucideIcon::Trash)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         match buffer {
-                                            LogBuffer::App => this.console_logs.clear(),
-                                            LogBuffer::Server => {
+                                            LogPane::App => this.console_logs.clear(),
+                                            LogPane::Server => {
                                                 if let Some(server) = this.selected_mut() {
                                                     server.runtime.clear_logs();
                                                 }

@@ -363,10 +363,12 @@ impl LlamaManagerApp {
                     .await;
                 let _ = this.update(cx, |app, cx| {
                     let changed = app.sync_instances();
+                    let logs_changed = app.console_logs.len() != app.console_logs_seen;
+                    app.console_logs_seen = app.console_logs.len();
                     // Row status is part of the table snapshot, so refresh it
                     // when a server starts, loads or stops.
                     app.sync_models_table(cx);
-                    if changed && !app.instances.is_empty() {
+                    if logs_changed || (changed && !app.instances.is_empty()) {
                         cx.notify();
                     }
                 });
@@ -388,7 +390,7 @@ impl LlamaManagerApp {
         std::thread::spawn(move || {
             let mut tick = 0u32;
             loop {
-                std::thread::sleep(Duration::from_millis(500));
+                runtime.wait_for_tick(Duration::from_millis(500));
                 if !runtime.poll_alive() {
                     break;
                 }
@@ -1100,7 +1102,13 @@ impl LlamaManagerApp {
             _ => ExecMode::GpuOnly,
         };
         self.gpu_layers = cfg.gpu_layers.clamp(0, 99) as u32;
-        let threads_val = cfg.threads.max(1) as u32;
+        let threads_max = self.hw_info.threads.max(1) as u32;
+        let threads_val = if cfg.threads > 0 {
+            cfg.threads as u32
+        } else {
+            self.hw_info.cores.max(1) as u32
+        }
+        .min(threads_max);
         self.cpu_threads = threads_val;
         self.ngl_slider
             .update(cx, |s, cx| s.set_value(self.gpu_layers as f32, window, cx));
