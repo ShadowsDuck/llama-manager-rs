@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Llama Manager – Console Logs v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#181818;--side:#272727;--card:#272727;--raised:#323232;--step:#3f3f3f;--line:rgba(252,252,252,.08);--t1:#fcfcfc;--t2:#b8b8b8;--t3:#949494;--accent:#17b88b;--on-accent:#04130d;--warn:#e0a84e;--neg:#e5484d;
+--sans:"Geist","Inter","Segoe UI",system-ui,sans-serif;--mono:"Geist Mono","JetBrains Mono",ui-monospace,Consolas,monospace;color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--t1);font:400 13px/1.45 var(--sans);overflow:hidden}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{display:grid;grid-template-columns:240px 1fr;height:100%}
+.side{background:var(--side);padding:16px 12px;display:flex;flex-direction:column;gap:4px;border-right:1px solid var(--line)}
+.brand{padding:4px 12px 16px}.brand b{display:block;font-size:14px;font-weight:600}.brand span{font-size:12px;color:var(--t3)}
+.nav{display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;border-radius:8px;color:var(--t2);background:none;border:0;text-align:left;width:100%}
+.nav:hover{background:var(--raised);color:var(--t1)}.nav.on{background:var(--step);color:var(--t1)}
+.sys{margin-top:auto;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;padding:12px;font-size:12px;border-top:1px solid var(--line)}
+.sys span{color:var(--t3)}.sys b{font:500 12px var(--mono);text-align:right;font-weight:500}
+.main{display:grid;grid-template-rows:56px 1fr;min-width:0;min-height:0}
+.top{display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid var(--line)}
+.top h1{font-size:15px;font-weight:600;margin:0;flex:1}.lbl{color:var(--t3);font-size:12px}
+.badge{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 10px;border-radius:12px;background:var(--raised);color:var(--t2);font-size:12px}
+.badge i{width:6px;height:6px;border-radius:3px;background:var(--t3)}.badge.live i{background:var(--accent)}
+.btn{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--raised);display:inline-flex;align-items:center;gap:8px;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--step)}.btn:active{transform:translateY(1px)}.btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.page{display:flex;flex-direction:column;gap:12px;padding:16px;min-height:0}
+.tb{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tb .sp{flex:1}
+.seg{display:flex;background:var(--raised);border-radius:8px;padding:2px}
+.seg button{height:28px;padding:0 12px;border:0;border-radius:6px;background:none;color:var(--t2);display:flex;align-items:center;gap:8px}
+.seg button:hover{color:var(--t1)}.seg button[aria-pressed=true]{background:var(--step);color:var(--t1)}
+.seg em{font:400 11px var(--mono);color:var(--t3);font-style:normal}
+.fld{height:32px;border-radius:8px;border:1px solid transparent;background:var(--raised);padding:0 10px;min-width:0}
+.fld:hover{background:var(--step)}.fld::placeholder{color:var(--t3)}
+select.fld{appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23949494' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center}
+.srch{position:relative;width:240px}.srch svg{position:absolute;left:10px;top:8px;color:var(--t3)}.srch input{width:100%;padding-left:32px}
+.fol{display:flex;align-items:center;gap:8px;color:var(--t2)}
+.sw{width:32px;height:18px;border-radius:6px;background:var(--step);border:0;position:relative;padding:0}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:4px;background:var(--t2)}
+.sw[aria-checked=true]{background:var(--accent)}.sw[aria-checked=true]::after{left:17px;background:var(--on-accent)}
+.card{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;background:var(--card);border-radius:12px;overflow:hidden}
+.log{flex:1;overflow:auto;padding:8px;font:400 12px/20px var(--mono)}
+.ln{display:grid;grid-template-columns:76px 64px 1fr;gap:12px;padding:1px 8px;border-radius:4px;box-shadow:inset 2px 0 0 transparent}
+.ln .t{color:var(--t3);font-variant-numeric:tabular-nums}
+.ln .s{color:var(--t3)}.ln .s b{font-weight:400;background:var(--raised);color:var(--t2);padding:0 6px;border-radius:4px;font-size:11px}
+.ln .m{color:var(--t2);white-space:pre-wrap;word-break:break-word}.ln .m u{text-decoration:none;color:var(--t3);margin-right:8px}
+.ln.warn{box-shadow:inset 2px 0 0 var(--warn)}.ln.warn .m{color:var(--warn)}
+.ln.error{box-shadow:inset 2px 0 0 var(--neg)}.ln.error .m{color:var(--neg)}
+mark{background:var(--step);color:var(--t1);border-radius:2px}
+.foot{display:flex;align-items:center;gap:12px;padding:8px 16px;border-top:1px solid var(--line);color:var(--t3);font-size:12px}
+.foot .sp{flex:1}
+.empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--t3);font:400 13px var(--sans)}
+.jump{position:absolute;right:16px;bottom:48px}
+@media(max-width:900px){.app{grid-template-columns:1fr}.side{display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+ <div class="brand"><b>Llama Manager</b><span>llama.cpp runtime</span></div>
+ <button class="nav" data-i="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z">Overview</button>
+ <button class="nav" data-i="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7zM2.5 4.5L8 7.5l5.5-3M8 7.5v7">Models</button>
+ <button class="nav on" data-i="M3 4l3 3-3 3M8 11h5">Console Logs</button>
+ <button class="nav" data-i="M8 2v8M4.5 6.5L8 10l3.5-3.5M3 13h10">Releases</button>
+ <button class="nav" data-i="M2 5h12M2 11h12M6 3.5v3M10 9.5v3">Settings</button>
+ <div class="sys"><span>Platform</span><b>Windows (x64)</b><span>GPU</span><b>AMD Radeon RX 6600 XT</b><span>Backend</span><b>VULKAN</b><span>VRAM</span><b>8.0 GB</b></div>
+</aside>
+<section class="main">
+ <header class="top"><h1>Console Logs</h1><span class="badge" id="badge"><i></i><span></span></span><button class="btn" id="stopall">Stop all</button></header>
+ <div class="page">
+  <div class="tb">
+   <div class="seg" id="src"></div>
+   <div class="srch"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input class="fld" id="q" placeholder="Search logs" aria-label="Search logs"></div>
+   <select class="fld" id="lv" aria-label="Level"><option value="0">All levels</option><option value="1">Warnings and errors</option><option value="2">Errors only</option></select>
+   <span class="sp"></span>
+   <button class="btn" id="copy">Copy</button><button class="btn" id="save">Save</button><button class="btn" id="clear">Clear</button>
+  </div>
+  <div class="card">
+   <div class="log" id="log" tabindex="0" aria-label="Log output" aria-live="off"></div>
+   <button class="btn jump" id="jump" hidden>Jump to latest</button>
+   <div class="foot"><span id="cnt"></span><span class="sp"></span><span>Server output starts when a model is running</span></div>
+  </div>
+ </div>
+</section>
+</div>
+<script>
+const $=i=>document.getElementById(i);
+const pad=n=>String(n).padStart(2,'0'),clock=d=>`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+let L=[
+ ['19:23:04','app','info','init','App data: C:\\Users\\ShadowsDuck\\AppData\\Roaming\\llama-manager'],
+ ['19:23:04','app','info','hw','Windows (x64) · detecting GPU'],
+ ['19:23:05','app','info','gpu','Detected 1 device: AMD Radeon RX 6600 XT (8.0 GB)'],
+ ['19:23:05','app','info','hw','Recommended backend: vulkan'],
+ ['19:23:06','app','warn','releases','Release list could not be refreshed, using the cached list (15 releases)'],
+ ['19:23:06','app','info','config','Loaded profile Default for gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf']].map(x=>({t:x[0],src:x[1],lv:x[2],cat:x[3],m:x[4]}));
+L.forEach((x,i)=>x.t=clock(new Date(Date.now()-(L.length-i)*1500)));
+let src='all',follow=true,run=0;
+function add(src,lv,cat,m){L.push({t:clock(new Date()),src,lv,cat,m})}
+const re=()=>{const q=$('q').value.trim();return q?new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'):null};
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function view(){const q=$('q').value.trim().toLowerCase(),lv=+$('lv').value,rk={info:0,warn:1,error:2};
+ return L.filter(x=>(src==='all'||x.src===src)&&rk[x.lv]>=lv&&(!q||(x.cat+' '+x.m).toLowerCase().includes(q)))}
+function render(){
+ const v=view(),r=re(),cA=L.filter(x=>x.src==='app').length,cS=L.filter(x=>x.src==='srv').length;
+ $('src').innerHTML=[['all','All',L.length],['app','App',cA],['srv','Server',cS]].map(([k,l,c])=>`<button data-s="${k}" aria-pressed="${src===k}">${l}<em>${c}</em></button>`).join('');
+ const hl=t=>r?esc(t).replace(new RegExp(r.source.replace(/&/g,'&amp;'),'gi'),m=>`<mark>${m}</mark>`):esc(t);
+ $('log').innerHTML=v.length?v.map(x=>`<div class="ln ${x.lv}"><span class="t">${x.t}</span><span class="s"><b>${x.src==='app'?'App':'Server'}</b></span><span class="m">${x.cat?`<u>${x.cat}</u>`:''}${hl(x.m)}</span></div>`).join(''):`<div class="empty">${src==='srv'&&!run&&!cS?'No server running. Start a model in Models.':'No lines match'}${src==='srv'&&!run&&!cS?'<button class="btn">Open Models</button>':''}</div>`;
+ $('cnt').textContent=`${v.length} of ${L.length} lines`;
+ $('badge').className='badge'+(run?' live':'');$('badge').lastChild.textContent=run?'Running · 8081':'No server running';$('stopall').disabled=!run;
+ if(follow)$('log').scrollTop=1e9}
+$('src').onclick=e=>{const b=e.target.closest('[data-s]');if(b){src=b.dataset.s;render()}};
+$('q').oninput=render;$('lv').onchange=render;
+$('jump').onclick=()=>{follow=true;$('jump').hidden=true;render()};
+$('log').onscroll=()=>{const l=$('log');follow=l.scrollHeight-l.scrollTop-l.clientHeight<24;$('jump').hidden=follow};
+$('clear').onclick=()=>{L=L.filter(x=>src!=='all'&&x.src!==src);render()};
+const txt=()=>view().map(x=>`${x.t} ${x.src==='app'?'App':'Server'} ${x.cat?'['+x.cat+'] ':''}${x.m}`).join('\n');
+$('copy').onclick=()=>{try{navigator.clipboard.writeText(txt())}catch(_){}};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt()],{type:'text/plain'}));a.download='llama-manager.log';a.click()};
+document.querySelectorAll('.nav').forEach(b=>b.insertAdjacentHTML('afterbegin',`<svg viewBox="0 0 16 16"><path d="${b.dataset.i}"/></svg>`));
+render();
+</script>
+</body>
+</html>
