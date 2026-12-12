@@ -784,6 +784,21 @@ impl RunningChild {
     }
 }
 
+fn spawn_log_reader<R: std::io::Read + Send + 'static>(
+    stream: R,
+    log_store: Arc<Mutex<LogStore>>,
+    log_source: LogSource,
+) {
+    std::thread::spawn(move || {
+        let reader = BufReader::new(stream);
+        for line in reader.lines().map_while(Result::ok) {
+            if let Ok(mut store) = log_store.lock() {
+                store.append(log_source.clone(), line);
+            }
+        }
+    });
+}
+
 pub struct ServerRuntime {
     child: Mutex<Option<RunningChild>>,
     pub running: Arc<AtomicBool>,
@@ -892,29 +907,11 @@ impl ServerRuntime {
             .map_err(|e| format!("Failed to start llama-server: {e}"))?;
 
         if let Some(stdout) = child.stdout.take() {
-            let log_store = self.log_store.clone();
-            let log_source = self.log_source.clone();
-            std::thread::spawn(move || {
-                let reader = BufReader::new(stdout);
-                for line in reader.lines().map_while(Result::ok) {
-                    if let Ok(mut store) = log_store.lock() {
-                        store.append(log_source.clone(), line);
-                    }
-                }
-            });
+            spawn_log_reader(stdout, self.log_store.clone(), self.log_source.clone());
         }
 
         if let Some(stderr) = child.stderr.take() {
-            let log_store = self.log_store.clone();
-            let log_source = self.log_source.clone();
-            std::thread::spawn(move || {
-                let reader = BufReader::new(stderr);
-                for line in reader.lines().map_while(Result::ok) {
-                    if let Ok(mut store) = log_store.lock() {
-                        store.append(log_source.clone(), line);
-                    }
-                }
-            });
+            spawn_log_reader(stderr, self.log_store.clone(), self.log_source.clone());
         }
 
         let pid = child.id();

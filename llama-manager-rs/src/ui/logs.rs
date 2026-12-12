@@ -1,6 +1,6 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{ActiveTheme, Sizable as _, WindowExt as _, h_flex, v_flex};
@@ -17,11 +17,23 @@ use crate::models::{Tab, ToastKind};
 use crate::ui::theme;
 
 impl LlamaManagerApp {
+    fn current_log_export(&self, cx: &mut Context<Self>) -> String {
+        let search = self.log_search.read(cx).value().to_string();
+        self.log_store
+            .lock()
+            .map(|store| {
+                store.export_text(&LogQuery {
+                    segment: self.log_segment,
+                    level: self.log_level_filter,
+                    search: Some(search.as_str()),
+                })
+            })
+            .unwrap_or_default()
+    }
+
     pub fn render_logs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let at_bottom = self.logs_scroll.offset().y + self.logs_scroll.max_offset().y >= px(-1.);
-        if at_bottom {
-            self.logs_pinned = true;
-        }
+        let at_bottom = self.logs_scroll.offset().y + self.logs_scroll.max_offset().y <= px(1.);
+        self.logs_pinned = at_bottom;
         if self.logs_pinned {
             self.logs_scroll.scroll_to_bottom();
         }
@@ -43,7 +55,8 @@ impl LlamaManagerApp {
                     level: self.log_level_filter,
                     search: Some(search_text.as_str()),
                 };
-                let (total, app_count, server_count) = store.counts();
+                let counts = store.counts();
+                let (total, app_count, server_count) = (counts.total, counts.app, counts.server);
                 (
                     store.query(&query),
                     total,
@@ -55,11 +68,6 @@ impl LlamaManagerApp {
             Err(_) => (Vec::new(), 0, 0, 0, false),
         };
         let shown = lines.len();
-        let export_text = lines
-            .iter()
-            .map(|line| line.raw.clone())
-            .collect::<Vec<_>>()
-            .join("\n");
         let segment = self.log_segment;
         let clear_disabled = match segment {
             LogSegment::All => total == 0,
@@ -127,30 +135,18 @@ impl LlamaManagerApp {
                             .xsmall()
                             .label("Copy")
                             .icon(LucideIcon::Copy)
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                                    export_text.clone(),
-                                ));
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let text = this.current_log_export(cx);
+                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
                             })),
                     )
                     .child(
                         crate::ui::btn_disableable("logs-save", shown == 0)
                             .xsmall()
-                            .label("Save")
+                            .label("Save…")
                             .icon(LucideIcon::Download)
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                let search = this.log_search.read(cx).value().to_string();
-                                let text = this
-                                    .log_store
-                                    .lock()
-                                    .map(|store| {
-                                        store.export_text(&LogQuery {
-                                            segment: this.log_segment,
-                                            level: this.log_level_filter,
-                                            search: Some(search.as_str()),
-                                        })
-                                    })
-                                    .unwrap_or_default();
+                                let text = this.current_log_export(cx);
                                 cx.spawn_in(window, async move |this, cx| {
                                     let result = cx
                                         .background_executor()
@@ -221,14 +217,11 @@ impl LlamaManagerApp {
                                                     )
                                                     .child(
                                                         DialogAction::new().child(
-                                                            Button::new(
-                                                                "logs-clear-server-confirm",
-                                                            )
-                                                            .label("Clear")
-                                                            .cursor_pointer()
-                                                            .with_variant(
-                                                                ButtonVariant::Danger,
-                                                            ),
+                                                            crate::ui::btn("logs-clear-server-confirm")
+                                                                .label("Clear")
+                                                                .with_variant(
+                                                                    ButtonVariant::Danger,
+                                                                ),
                                                         ),
                                                     ),
                                             )
@@ -418,7 +411,7 @@ fn log_row(
                 div()
                     .flex_none()
                     .w(px(44.))
-                    .rounded(px(5.))
+                    .rounded(px(6.))
                     .border_1()
                     .border_color(color.opacity(0.4))
                     .bg(color.opacity(0.15))

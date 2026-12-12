@@ -635,9 +635,9 @@ impl LlamaManagerApp {
             window,
             |this, sel, event: &SelectEvent<SearchableVec<SharedString>>, _, cx| {
                 if matches!(event, SelectEvent::Confirm(_)) {
-                    this.log_level_filter = match sel.read(cx).selected_value() {
-                        Some(v) if v.starts_with("Warnings") => LevelFilter::WarningsAndErrors,
-                        Some(v) if v.starts_with("Errors") => LevelFilter::ErrorsOnly,
+                    this.log_level_filter = match sel.read(cx).selected_index(cx) {
+                        Some(path) if path.row == 1 => LevelFilter::WarningsAndErrors,
+                        Some(path) if path.row == 2 => LevelFilter::ErrorsOnly,
                         _ => LevelFilter::All,
                     };
                     cx.notify();

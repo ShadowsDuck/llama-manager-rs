@@ -108,6 +108,13 @@ impl Default for LogQuery<'_> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LogCounts {
+    pub total: usize,
+    pub app: usize,
+    pub server: usize,
+}
+
 pub struct LogStore {
     lines: Vec<LogLine>,
     next_seq: u64,
@@ -183,7 +190,10 @@ impl LogStore {
     }
 
     pub fn query(&self, query: &LogQuery) -> Vec<LogLine> {
-        let needle = query.search.map(str::trim).filter(|text| !text.is_empty());
+        let needle = query
+            .search
+            .map(|text| text.trim().to_lowercase())
+            .filter(|text| !text.is_empty());
         let min_level = query.level.min_level();
         let mut out: Vec<LogLine> = self
             .lines
@@ -195,11 +205,11 @@ impl LogStore {
                     LogSegment::Server => !line.is_app(),
                 };
                 let level_ok = min_level.is_none_or(|min| line.level >= min);
-                let search_ok = needle.is_none_or(|text| {
+                let search_ok = needle.as_ref().is_none_or(|text| {
                     line.category
                         .as_deref()
-                        .is_some_and(|category| !find_ranges(category, text).is_empty())
-                        || !find_ranges(&line.message, text).is_empty()
+                        .is_some_and(|category| category.to_lowercase().contains(text))
+                        || line.message.to_lowercase().contains(text)
                 });
                 segment_ok && level_ok && search_ok
             })
@@ -217,9 +227,13 @@ impl LogStore {
             .join("\n")
     }
 
-    pub fn counts(&self) -> (usize, usize, usize) {
+    pub fn counts(&self) -> LogCounts {
         let app = self.lines.iter().filter(|line| line.is_app()).count();
-        (self.lines.len(), app, self.lines.len() - app)
+        LogCounts {
+            total: self.lines.len(),
+            app,
+            server: self.lines.len() - app,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -258,6 +272,13 @@ impl LogStore {
                 *version += 1;
             }
         }
+    }
+
+    pub fn clear_instance(&mut self, instance_id: u64) {
+        self.lines
+            .retain(|line| line.instance_id() != Some(instance_id));
+        self.version += 1;
+        *self.instance_versions.entry(instance_id).or_insert(0) += 1;
     }
 
     pub fn version(&self) -> u64 {
@@ -599,13 +620,20 @@ mod tests {
         store.append(app(), "[error] one");
         store.append(server(1, "A", 8080), "two");
         store.append(server(2, "B", 8081), "three");
-        assert_eq!(store.counts(), (3, 1, 2));
+        assert_eq!(
+            store.counts(),
+            LogCounts {
+                total: 3,
+                app: 1,
+                server: 2,
+            }
+        );
         let filtered = store.query(&LogQuery {
             level: LevelFilter::ErrorsOnly,
             ..LogQuery::default()
         });
         assert_eq!(filtered.len(), 1);
-        assert_eq!(store.counts(), (3, 1, 2));
+        assert_eq!(store.counts().total, 3);
     }
 
     #[test]
@@ -634,17 +662,42 @@ mod tests {
         store.append(server(2, "B", 8081), "server two");
 
         store.clear(LogSegment::App);
-        assert_eq!(store.counts(), (2, 0, 2));
+        assert_eq!(
+            store.counts(),
+            LogCounts {
+                total: 2,
+                app: 0,
+                server: 2,
+            }
+        );
 
         store.append(app(), "app two");
         let version_before = store.instance_version(1);
         store.clear(LogSegment::Server);
-        assert_eq!(store.counts(), (1, 1, 0));
+        assert_eq!(
+            store.counts(),
+            LogCounts {
+                total: 1,
+                app: 1,
+                server: 0,
+            }
+        );
         assert!(store.instance_version(1) > version_before);
         assert!(store.raw_lines(1).is_empty());
 
         store.clear(LogSegment::All);
         assert!(store.is_empty());
+    }
+
+    #[test]
+    fn clear_instance_removes_only_that_instance() {
+        let mut store = LogStore::new();
+        store.append(app(), "app one");
+        store.append(server(1, "A", 8080), "one");
+        store.append(server(2, "B", 8081), "two");
+        store.clear_instance(1);
+        assert_eq!(raws(&store.query(&LogQuery::default())), ["app one", "two"]);
+        assert_eq!(store.distinct_server_instances(), 1);
     }
 
     #[test]

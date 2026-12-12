@@ -289,8 +289,8 @@ impl LlamaManagerApp {
             }
             if let Ok(store) = self.log_store.lock() {
                 let version = store.instance_version(inst.id);
-                if version != inst.log_seq_seen {
-                    inst.log_seq_seen = version;
+                if version != inst.log_version_seen {
+                    inst.log_version_seen = version;
                     changed = true;
                     let lines = store.raw_lines(inst.id);
                     inst.log_memory = log_parse::parse_logs(&lines);
@@ -584,6 +584,9 @@ impl LlamaManagerApp {
                 );
             }
             Err(e) => {
+                if let Ok(mut store) = self.log_store.lock() {
+                    store.clear_instance(id);
+                }
                 self.push_log(format!("[error] {e}"));
                 self.push_toast(ToastKind::Error, "Start Server Failed", e, window, cx);
             }
