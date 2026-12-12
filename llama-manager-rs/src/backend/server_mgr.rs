@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant};
 
@@ -98,7 +98,7 @@ impl Default for ServerConfig {
             port: 8080,
             gpu_layers: 99,
             context_size: 4096,
-            threads: 6,
+            threads: 0,
             batch_size: 512,
             flash_attention: true,
             extra_args: String::new(),
@@ -787,6 +787,8 @@ pub struct ServerRuntime {
     child: Mutex<Option<RunningChild>>,
     pub running: Arc<AtomicBool>,
     pub logs: Arc<Mutex<VecDeque<String>>>,
+    log_seq: Arc<AtomicU64>,
+    pub polling: AtomicBool,
     pub started_at: Mutex<Option<Instant>>,
 }
 
@@ -796,6 +798,8 @@ impl ServerRuntime {
             child: Mutex::new(None),
             running: Arc::new(AtomicBool::new(false)),
             logs: Arc::new(Mutex::new(VecDeque::with_capacity(600))),
+            log_seq: Arc::new(AtomicU64::new(0)),
+            polling: AtomicBool::new(false),
             started_at: Mutex::new(None),
         }
     }
@@ -807,13 +811,23 @@ impl ServerRuntime {
             }
             logs.push_back(line);
         }
+        self.log_seq.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn clear_logs(&self) {
+        if let Ok(mut logs) = self.logs.lock() {
+            logs.clear();
+        }
+        self.log_seq.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn log_seq(&self) -> u64 {
+        self.log_seq.load(Ordering::SeqCst)
     }
 
     pub fn start(&self, bin_dir: &Path, cfg: &ServerConfig) -> Result<(), String> {
         self.stop();
-        if let Ok(mut logs) = self.logs.lock() {
-            logs.clear();
-        }
+        self.clear_logs();
 
         let exe = bin_dir.join(server_exe_name());
         if !exe.exists() {
@@ -886,6 +900,7 @@ impl ServerRuntime {
 
         if let Some(stdout) = child.stdout.take() {
             let logs = self.logs.clone();
+            let log_seq = self.log_seq.clone();
             std::thread::spawn(move || {
                 let reader = BufReader::new(stdout);
                 for line in reader.lines().map_while(Result::ok) {
@@ -895,12 +910,14 @@ impl ServerRuntime {
                         }
                         buf.push_back(line);
                     }
+                    log_seq.fetch_add(1, Ordering::SeqCst);
                 }
             });
         }
 
         if let Some(stderr) = child.stderr.take() {
             let logs = self.logs.clone();
+            let log_seq = self.log_seq.clone();
             std::thread::spawn(move || {
                 let reader = BufReader::new(stderr);
                 for line in reader.lines().map_while(Result::ok) {
@@ -910,6 +927,7 @@ impl ServerRuntime {
                         }
                         buf.push_back(line);
                     }
+                    log_seq.fetch_add(1, Ordering::SeqCst);
                 }
             });
         }
@@ -1483,5 +1501,20 @@ mod tests {
         assert!(!is_lan_bind_host("127.0.0.1"));
         assert!(!is_lan_bind_host("localhost"));
         assert!(!is_lan_bind_host(""));
+    }
+
+    #[test]
+    fn log_sequence_tracks_appends_and_clears() {
+        let runtime = ServerRuntime::new();
+        assert_eq!(runtime.log_seq(), 0);
+
+        runtime.append_log("first".into());
+        let after_append = runtime.log_seq();
+        assert!(after_append > 0);
+        assert_eq!(runtime.logs.lock().unwrap().len(), 1);
+
+        runtime.clear_logs();
+        assert!(runtime.logs.lock().unwrap().is_empty());
+        assert!(runtime.log_seq() > after_append);
     }
 }

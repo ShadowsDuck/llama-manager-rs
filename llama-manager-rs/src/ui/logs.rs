@@ -10,19 +10,24 @@ use gpui_kit::{
 
 use crate::LlamaManagerApp;
 
+#[derive(Clone, Copy)]
+enum LogBuffer {
+    App,
+    Server,
+}
+
 impl LlamaManagerApp {
     pub fn render_logs(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = cx.theme();
         let selected_id = self.selected_instance;
         let selected_name = self
             .selected()
             .map(|server| server.short_name.clone())
             .unwrap_or_default();
-        let lines: Vec<SharedString> = match self.selected() {
+        let server_lines: Vec<SharedString> = match self.selected() {
             Some(server) => server
                 .runtime
                 .logs
@@ -33,23 +38,58 @@ impl LlamaManagerApp {
                         .collect()
                 })
                 .unwrap_or_default(),
-            None => self.console_logs.clone(),
+            None => Vec::new(),
         };
-        let title: SharedString = if selected_name.is_empty() {
+        let server_title: SharedString = if selected_name.is_empty() {
             "llama-server process output".into()
         } else {
             format!("llama-server · {selected_name}").into()
         };
-        let empty: SharedString = if selected_id.is_some() {
+        let server_empty: SharedString = if selected_id.is_some() {
             "Waiting for llama-server output...".into()
         } else {
             "No runtime is loaded. Start a model on the Overview page.".into()
         };
-        let body_lines = if lines.is_empty() { vec![empty] } else { lines };
 
         v_flex()
             .w_full()
             .h_full()
+            .gap(px(12.))
+            .child(self.render_console_card(
+                "app-logs",
+                "Llama Manager".into(),
+                self.console_logs.clone(),
+                "No application messages yet.".into(),
+                LogBuffer::App,
+                cx,
+            ))
+            .child(self.render_console_card(
+                "server-logs",
+                server_title,
+                server_lines,
+                server_empty,
+                LogBuffer::Server,
+                cx,
+            ))
+    }
+
+    fn render_console_card(
+        &self,
+        id: &'static str,
+        title: SharedString,
+        lines: Vec<SharedString>,
+        empty: SharedString,
+        buffer: LogBuffer,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let theme = cx.theme();
+        let copy_text = lines.join("\n");
+        let body_lines = if lines.is_empty() { vec![empty] } else { lines };
+
+        v_flex()
+            .flex_1()
+            .w_full()
+            .min_h_0()
             .rounded(px(10.))
             .border_1()
             .border_color(theme.border)
@@ -69,7 +109,11 @@ impl LlamaManagerApp {
                         h_flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(Icon::new(LucideIcon::Terminal).small().text_color(theme.primary))
+                            .child(
+                                Icon::new(LucideIcon::Terminal)
+                                    .small()
+                                    .text_color(theme.primary),
+                            )
                             .child(
                                 div()
                                     .text_xs()
@@ -82,50 +126,29 @@ impl LlamaManagerApp {
                         h_flex()
                             .gap(px(8.))
                             .child(
-                                crate::ui::btn("copy-logs-btn")
+                                crate::ui::btn(format!("{id}-copy"))
                                     .xsmall()
                                     .label("Copy")
                                     .icon(LucideIcon::Copy)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let text = match this.selected() {
-                                            Some(server) => server
-                                                .runtime
-                                                .logs
-                                                .lock()
-                                                .map(|logs| {
-                                                    logs.iter()
-                                                        .cloned()
-                                                        .collect::<Vec<_>>()
-                                                        .join("\n")
-                                                })
-                                                .unwrap_or_default(),
-                                            None => this.console_logs.join("\n"),
-                                        };
-                                        cx.write_to_clipboard(
-                                            gpui_kit::ClipboardItem::new_string(text),
-                                        );
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                            copy_text.clone(),
+                                        ));
                                     })),
                             )
                             .child(
-                                crate::ui::btn("clear-logs-btn")
+                                crate::ui::btn(format!("{id}-clear"))
                                     .xsmall()
                                     .label("Clear")
                                     .icon(LucideIcon::Trash)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if let Some(server) = this.selected_mut() {
-                                            if let Ok(mut logs) = server.runtime.logs.lock() {
-                                                logs.clear();
-                                                logs.push_back(
-                                                    "[llama-manager] Instance console cleared."
-                                                        .into(),
-                                                );
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        match buffer {
+                                            LogBuffer::App => this.console_logs.clear(),
+                                            LogBuffer::Server => {
+                                                if let Some(server) = this.selected_mut() {
+                                                    server.runtime.clear_logs();
+                                                }
                                             }
-                                        } else {
-                                            this.console_logs.clear();
-                                            this.console_logs.push(
-                                                "Process console cleared. Logs will stream here once the server starts."
-                                                    .into(),
-                                            );
                                         }
                                         cx.notify();
                                     })),
@@ -134,8 +157,9 @@ impl LlamaManagerApp {
             )
             .child(
                 v_flex()
-                    .id("console-log-body")
+                    .id(format!("{id}-body"))
                     .flex_1()
+                    .min_h_0()
                     .w_full()
                     .p(px(14.))
                     .gap(px(4.))

@@ -277,7 +277,8 @@ impl LlamaManagerApp {
 
     /// UI-thread tick: refreshes logs, parsed memory, health phase, metrics and
     /// chart history for every instance.
-    pub fn sync_instances(&mut self) {
+    pub fn sync_instances(&mut self) -> bool {
+        let mut changed = false;
         let mut pids = Vec::new();
         for inst in &mut self.instances {
             let alive = inst.runtime.poll_alive();
@@ -285,15 +286,20 @@ impl LlamaManagerApp {
                 inst.gpu_pid = pid;
                 pids.push(pid);
             }
-            let lines: Option<Vec<String>> = inst
-                .runtime
-                .logs
-                .lock()
-                .ok()
-                .map(|logs| logs.iter().cloned().collect());
-            if let Some(lines) = lines {
-                inst.log_memory = log_parse::parse_logs(&lines);
-                inst.refresh_memory();
+            let log_seq = inst.runtime.log_seq();
+            if log_seq != inst.log_seq_seen {
+                inst.log_seq_seen = log_seq;
+                changed = true;
+                let lines: Option<Vec<String>> = inst
+                    .runtime
+                    .logs
+                    .lock()
+                    .ok()
+                    .map(|logs| logs.iter().cloned().collect());
+                if let Some(lines) = lines {
+                    inst.log_memory = log_parse::parse_logs(&lines);
+                    inst.refresh_memory();
+                }
             }
             if let Ok(live) = inst.live.lock() {
                 if live.seq != inst.sample_seq {
@@ -304,6 +310,7 @@ impl LlamaManagerApp {
                     if inst.history.len() > 60 {
                         inst.history.pop_front();
                     }
+                    changed = true;
                 }
                 let elapsed = inst.uptime().as_secs();
                 let next = match live.health {
@@ -319,9 +326,11 @@ impl LlamaManagerApp {
                 };
                 if next != inst.state {
                     inst.state = next;
+                    changed = true;
                 }
                 if inst.state == crate::models::RuntimePhase::Ready && !inst.ready_logged {
                     inst.ready_logged = true;
+                    changed = true;
                     inst.runtime.append_log(format!(
                         "[llama-manager] {} is ready on port {}",
                         inst.short_name, inst.port
@@ -337,11 +346,13 @@ impl LlamaManagerApp {
                 )
             {
                 inst.state = crate::models::RuntimePhase::Error;
+                changed = true;
             }
         }
         if let Ok(mut slot) = self.llama_pids.lock() {
             *slot = pids;
         }
+        changed
     }
 
     pub fn spawn_ui_poller(&self, cx: &mut Context<Self>) {
@@ -351,11 +362,11 @@ impl LlamaManagerApp {
                     .timer(Duration::from_millis(1000))
                     .await;
                 let _ = this.update(cx, |app, cx| {
-                    app.sync_instances();
+                    let changed = app.sync_instances();
                     // Row status is part of the table snapshot, so refresh it
                     // when a server starts, loads or stops.
                     app.sync_models_table(cx);
-                    if !app.instances.is_empty() {
+                    if changed && !app.instances.is_empty() {
                         cx.notify();
                     }
                 });
@@ -371,6 +382,9 @@ impl LlamaManagerApp {
         runtime: Arc<server_mgr::ServerRuntime>,
         live: Arc<Mutex<instance::InstanceLive>>,
     ) {
+        if runtime.polling.swap(true, Ordering::SeqCst) {
+            return;
+        }
         std::thread::spawn(move || {
             let mut tick = 0u32;
             loop {
@@ -394,6 +408,7 @@ impl LlamaManagerApp {
                     break;
                 }
             }
+            runtime.polling.store(false, Ordering::SeqCst);
         });
     }
 
@@ -2373,8 +2388,9 @@ impl LlamaManagerApp {
                         app.status_message = format!("Loaded {} releases", list.len()).into();
                         let preferred = app.app_settings.active_backend.clone();
                         let mut new_entries = Vec::with_capacity(list.len());
+                        let mut new_subs = Vec::with_capacity(list.len());
 
-                        for (row_idx, r) in list.into_iter().enumerate() {
+                        for r in list.into_iter() {
                             let variants = release_mgr::available_variants_for_release(&r);
                             let default_pos =
                                 variants.iter().position(|v| v == &preferred).unwrap_or(0);
@@ -2395,6 +2411,7 @@ impl LlamaManagerApp {
                                     cx,
                                 )
                             });
+                            let row_tag: SharedString = r.tag.clone().into();
                             let sub = cx.subscribe(
                                 &sel,
                                 move |this,
@@ -2403,7 +2420,9 @@ impl LlamaManagerApp {
                                       cx| {
                                     if let SelectEvent::Confirm(Some(lbl)) = ev {
                                         let v = release_mgr::variant_from_dropdown_label(lbl);
-                                        if let Some(entry) = this.releases.get_mut(row_idx) {
+                                        if let Some(entry) =
+                                            this.releases.iter_mut().find(|e| e.tag == row_tag)
+                                        {
                                             entry.selected_variant = v.to_string();
                                             entry.installed =
                                                 this.installed_versions.iter().any(|iv| {
@@ -2415,7 +2434,7 @@ impl LlamaManagerApp {
                                     }
                                 },
                             );
-                            app._subscriptions.push(sub);
+                            new_subs.push(sub);
 
                             let installed = app.installed_versions.iter().any(|iv| {
                                 iv.version == r.tag.as_str() && iv.variant == selected_variant
@@ -2442,6 +2461,7 @@ impl LlamaManagerApp {
                                 selected_variant,
                             });
                         }
+                        app.release_subscriptions = new_subs;
                         app.releases = new_entries;
                     }
                     Err(e) => {

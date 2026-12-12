@@ -96,6 +96,7 @@ pub struct LlamaManagerApp {
     pub local_models: Vec<LocalModel>,
     pub installed_versions: Vec<InstalledVersion>,
     pub releases: Vec<ReleaseEntry>,
+    pub release_subscriptions: Vec<Subscription>,
     pub backends: Vec<BackendOption>,
     pub console_logs: Vec<SharedString>,
 
@@ -194,7 +195,7 @@ impl LlamaManagerApp {
             "Max".into(),
         ];
 
-        let threads_max = hw_info.threads.max(16) as f32;
+        let threads_max = hw_info.threads.max(1) as f32;
         let default_threads = (hw_info.cores.max(1)).min(hw_info.threads) as f32;
         let ngl_slider = cx.new(|_| {
             SliderState::new()
@@ -243,9 +244,9 @@ impl LlamaManagerApp {
             };
             cx.notify();
         });
-        let sub_threads = cx.subscribe(&threads_slider, |this, _, event: &SliderEvent, cx| {
+        let sub_threads = cx.subscribe(&threads_slider, move |this, _, event: &SliderEvent, cx| {
             let (SliderEvent::Change(val) | SliderEvent::Release(val)) = event;
-            this.cpu_threads = val.start().round().clamp(1.0, 16.0) as u32;
+            this.cpu_threads = val.start().round().clamp(1.0, threads_max) as u32;
             cx.notify();
         });
 
@@ -300,6 +301,7 @@ impl LlamaManagerApp {
             local_models,
             installed_versions: default_installed_versions(),
             releases: default_releases(),
+            release_subscriptions: Vec::new(),
             backends: default_backends(),
             console_logs: {
                 let mut logs: Vec<SharedString> = vec![
@@ -756,6 +758,7 @@ impl Render for LlamaManagerApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let active_title = self.active_tab.title();
+        let status_line = self.status_message.clone();
         let full_height_tab = matches!(self.active_tab, Tab::Logs | Tab::Models);
 
         let content: gpui_kit::AnyElement = match self.active_tab {
@@ -946,11 +949,25 @@ impl Render for LlamaManagerApp {
                                     .border_b_1()
                                     .border_color(border_subtle())
                                     .child(
-                                        div()
-                                            .text_base()
-                                            .font_semibold()
-                                            .truncate()
-                                            .child(active_title),
+                                        h_flex()
+                                            .min_w_0()
+                                            .items_center()
+                                            .gap(px(12.))
+                                            .child(
+                                                div()
+                                                    .text_base()
+                                                    .font_semibold()
+                                                    .truncate()
+                                                    .child(active_title),
+                                            )
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_xs()
+                                                    .text_color(theme.muted_foreground)
+                                                    .child(status_line),
+                                            ),
                                     )
                                     .child(
                                         h_flex()

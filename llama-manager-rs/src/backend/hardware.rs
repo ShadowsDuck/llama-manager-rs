@@ -36,7 +36,7 @@ pub fn fast_hardware_placeholder() -> HardwareInfo {
     let threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4);
-    let cores = (threads / 2).max(1);
+    let cores = physical_cores(threads);
     let arch = match std::env::consts::ARCH {
         "x86_64" => "x64",
         "aarch64" => "arm64",
@@ -69,11 +69,18 @@ pub fn fast_hardware_placeholder() -> HardwareInfo {
     }
 }
 
+fn physical_cores(threads: usize) -> usize {
+    sysinfo::System::new()
+        .physical_core_count()
+        .unwrap_or(threads)
+        .clamp(1, threads.max(1))
+}
+
 fn detect_hardware_uncached() -> HardwareInfo {
     let threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4);
-    let cores = (threads / 2).max(1);
+    let cores = physical_cores(threads);
     let arch = match std::env::consts::ARCH {
         "x86_64" => "x64".to_string(),
         "aarch64" => "arm64".to_string(),
@@ -186,6 +193,7 @@ fn detect_windows(info: &mut HardwareInfo) {
                 info.gpu_name = parts[0].trim().to_string();
                 if let Ok(mb) = parts[1].trim().parse::<u64>() {
                     info.vram = format!("{:.1} GB", mb as f64 / 1024.0);
+                    info.vram_bytes = Some(mb.saturating_mul(1024 * 1024));
                 }
                 info.has_nvidia = true;
                 info.has_vulkan = true;
@@ -260,7 +268,7 @@ fn detect_linux(info: &mut HardwareInfo) {
         }
         if count > 0 {
             info.threads = count;
-            info.cores = (count / 2).max(1);
+            info.cores = physical_cores(count);
         }
     }
 
@@ -279,6 +287,7 @@ fn detect_linux(info: &mut HardwareInfo) {
                     info.gpu_name = parts[0].trim().to_string();
                     if let Ok(mb) = parts[1].trim().parse::<u64>() {
                         info.vram = format!("{} GB", mb / 1024);
+                        info.vram_bytes = Some(mb.saturating_mul(1024 * 1024));
                     }
                     info.has_nvidia = true;
                     info.recommended_backend = "cuda".to_string();
@@ -326,5 +335,18 @@ fn extract_gpu_name_from_json(json_str: &str) -> Option<String> {
             .and_then(|v| v.as_str())
             .map(|s| s.trim().to_string()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::physical_cores;
+
+    #[test]
+    fn physical_cores_stay_within_the_logical_count() {
+        for threads in 1..=16 {
+            let cores = physical_cores(threads);
+            assert!((1..=threads).contains(&cores));
+        }
     }
 }

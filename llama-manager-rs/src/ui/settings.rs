@@ -183,9 +183,7 @@ impl LlamaManagerApp {
                                             .icon(LucideIcon::Folder)
                                             .on_click(cx.listener(|this, _, _, _| {
                                                 let dir = this.app_settings.models_dir.clone();
-                                                let _ = crate::backend::cmd_exec::hidden_command("explorer")
-                                                    .arg(&dir)
-                                                    .spawn();
+                                                let _ = crate::backend::cmd_exec::open_folder(&dir);
                                             })),
                                     ),
                             )
@@ -255,9 +253,7 @@ impl LlamaManagerApp {
                                             .icon(LucideIcon::Folder)
                                             .on_click(cx.listener(|this, _, _, _| {
                                                 let dir = this.app_data_dir.to_string_lossy().to_string();
-                                                let _ = crate::backend::cmd_exec::hidden_command("explorer")
-                                                    .arg(&dir)
-                                                    .spawn();
+                                                let _ = crate::backend::cmd_exec::open_folder(&dir);
                                             })),
                                     ),
                             ),

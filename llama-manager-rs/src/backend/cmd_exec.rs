@@ -14,6 +14,21 @@ pub fn hidden_command(program: &str) -> Command {
     cmd
 }
 
+pub fn open_folder(path: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let program = "xdg-open";
+
+    hidden_command(program)
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 /// Returns true when a TCP listener can bind to `host:port` right now.
 ///
 /// This is a cheap pre-flight check. The listener is dropped immediately, so a
