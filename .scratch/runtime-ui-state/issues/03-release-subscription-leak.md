@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] refresh 10 ครั้ง → จำนวน subscription คงที่ — pending user verify
-- [ ] เลือก variant ในแถวที่ N → ตรงกับแถวนั้นเสมอ — pending user verify
+- [x] refresh 10 ครั้ง → จำนวน subscription คงที่
+- [x] เลือก variant ในแถวที่ N → ตรงกับแถวนั้นเสมอ

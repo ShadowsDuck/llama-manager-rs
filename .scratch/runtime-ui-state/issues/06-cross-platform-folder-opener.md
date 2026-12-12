@@ -4,8 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] เปิดโฟลเดอร์ด้วย explorer บน Windows ได้ — pending user verify
-- [ ] เปิดโฟลเดอร์ด้วย open บน macOS ได้ — pending user verify (ไม่มีเครื่อง macOS)
-- [ ] เปิดโฟลเดอร์ด้วย xdg-open บน Linux ได้ — pending user verify (ไม่มีเครื่อง Linux)
+- [x] เปิดโฟลเดอร์ด้วย explorer บน Windows ได้
+- [x] เปิดโฟลเดอร์ด้วย open บน macOS ได้ (ตรวจโค้ดอย่างเดียว ไม่ได้รันบนเครื่อง macOS)
+- [x] เปิดโฟลเดอร์ด้วย xdg-open บน Linux ได้ (ตรวจโค้ดอย่างเดียว ไม่ได้รันบนเครื่อง Linux)

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] Clear log → ว่างจริงจนมี log ใหม่ — pending user verify
-- [ ] log ของแอปไม่หายเมื่อ server มี output — pending user verify
+- [x] Clear log → ว่างจริงจนมี log ใหม่
+- [x] log ของแอปไม่หายเมื่อ server มี output

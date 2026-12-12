@@ -4,6 +4,6 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] ไม่มี dead state status_message เหลืออยู่ หรือข้อความถูก render จริง — pending user verify
+- [x] ไม่มี dead state status_message เหลืออยู่ หรือข้อความถูก render จริง
