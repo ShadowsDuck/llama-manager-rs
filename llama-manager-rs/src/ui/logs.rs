@@ -328,22 +328,6 @@ impl LlamaManagerApp {
                         ),
                 )
                 .child(Scrollbar::vertical(&self.logs_scroll.clone()))
-                .when(!self.logs_pinned, |this| {
-                    this.child(
-                        div().absolute().right(px(16.)).bottom(px(16.)).child(
-                            crate::ui::btn("logs-jump-latest")
-                                .xsmall()
-                                .primary()
-                                .label("Jump to latest")
-                                .icon(LucideIcon::ArrowDown)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.logs_pinned = true;
-                                    this.logs_scroll.scroll_to_bottom();
-                                    cx.notify();
-                                })),
-                        ),
-                    )
-                })
                 .into_any_element()
         };
 
