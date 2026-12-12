@@ -1,5 +1,5 @@
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::StyledExt as _;
+use gpui_kit::base::{InteractiveElementExt as _, StyledExt as _};
 use gpui_kit::component::button::{ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
 use gpui_kit::component::scroll::Scrollbar;
@@ -304,20 +304,28 @@ impl LlamaManagerApp {
                 .flex_1()
                 .w_full()
                 .min_h_0()
+                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
                 .child(
-                    v_flex()
+                    div()
                         .id("console-logs-scroll")
-                        .flex_1()
-                        .w_full()
-                        .min_h_0()
-                        .p(px(14.))
-                        .gap(px(4.))
-                        .overflow_y_scroll()
+                        .size_full()
+                        .flex()
+                        .flex_col()
                         .track_scroll(&self.logs_scroll.clone())
-                        .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
-                        .font_family("Consolas")
-                        .text_xs()
-                        .children(rows),
+                        .overflow_y_scroll()
+                        .lock_scroll_axis()
+                        .child(
+                            v_flex()
+                                .flex_none()
+                                .h_auto()
+                                .min_h_full()
+                                .w_full()
+                                .p(px(14.))
+                                .gap(px(4.))
+                                .font_family("Consolas")
+                                .text_xs()
+                                .children(rows),
+                        ),
                 )
                 .child(Scrollbar::vertical(&self.logs_scroll.clone()))
                 .when(!self.logs_pinned, |this| {
