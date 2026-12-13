@@ -1025,6 +1025,62 @@ impl Drop for ServerRuntime {
     }
 }
 
+fn bin_has_matching(bin_dir: &Path, needle: &str) -> bool {
+    fs::read_dir(bin_dir).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .contains(needle)
+        })
+    })
+}
+
+fn infer_backend_variant(bin_dir: &Path) -> String {
+    if let Some(name) = bin_dir.file_name().and_then(|n| n.to_str())
+        && let Some((_, suffix)) = name.rsplit_once('-')
+    {
+        let suffix = suffix.to_ascii_lowercase();
+        if ["cuda", "vulkan", "rocm", "metal", "cpu"].contains(&suffix.as_str()) {
+            return suffix;
+        }
+    }
+    if bin_has_matching(bin_dir, "ggml-cuda") || bin_has_matching(bin_dir, "cudart") {
+        return "cuda".into();
+    }
+    if bin_has_matching(bin_dir, "ggml-vulkan") {
+        return "vulkan".into();
+    }
+    if bin_has_matching(bin_dir, "ggml-rocm") {
+        return "rocm".into();
+    }
+    "cpu".into()
+}
+
+fn vulkan_loader_present(bin_dir: &Path) -> bool {
+    if cfg!(target_os = "windows") {
+        if bin_dir.join("vulkan-1.dll").exists() {
+            return true;
+        }
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        return Path::new(&root)
+            .join("System32")
+            .join("vulkan-1.dll")
+            .exists();
+    }
+    if cfg!(target_os = "linux") {
+        return [
+            "/usr/lib64/libvulkan.so.1",
+            "/usr/lib/x86_64-linux-gnu/libvulkan.so.1",
+            "/usr/lib/aarch64-linux-gnu/libvulkan.so.1",
+            "/usr/lib/libvulkan.so.1",
+        ]
+        .iter()
+        .any(|p| Path::new(p).exists());
+    }
+    true
+}
+
 pub fn run_troubleshoot_checks(app_data_dir: &Path, bin_dir: &Path, port: u16) -> Vec<String> {
     let mut report = Vec::new();
     report.push(format!("[diag] App data dir: {}", app_data_dir.display()));
@@ -1038,6 +1094,79 @@ pub fn run_troubleshoot_checks(app_data_dir: &Path, bin_dir: &Path, port: u16) -
             bin_dir.display()
         ));
     }
+    match infer_backend_variant(bin_dir).as_str() {
+        "cuda" => {
+            if bin_has_matching(bin_dir, "ggml-cuda") {
+                report.push("[diag] OK: CUDA backend library (ggml-cuda) present".into());
+            } else {
+                report.push(format!(
+                    "[diag] MISSING: CUDA backend library (ggml-cuda) not found in {}",
+                    bin_dir.display()
+                ));
+            }
+            if cfg!(target_os = "windows") {
+                if bin_has_matching(bin_dir, "cudart") {
+                    report.push("[diag] OK: CUDA runtime (cudart) present".into());
+                } else {
+                    report.push(
+                        "[diag] MISSING: CUDA runtime (cudart) not found; reinstall the CUDA backend"
+                            .into(),
+                    );
+                }
+                if bin_has_matching(bin_dir, "cublas") {
+                    report.push("[diag] OK: CUDA BLAS library (cublas) present".into());
+                } else {
+                    report.push(
+                        "[diag] MISSING: CUDA BLAS library (cublas) not found; reinstall the CUDA backend"
+                            .into(),
+                    );
+                }
+            }
+        }
+        "vulkan" => {
+            if bin_has_matching(bin_dir, "ggml-vulkan") {
+                report.push("[diag] OK: Vulkan backend library (ggml-vulkan) present".into());
+            } else {
+                report.push(format!(
+                    "[diag] MISSING: Vulkan backend library (ggml-vulkan) not found in {}",
+                    bin_dir.display()
+                ));
+            }
+            if cfg!(target_os = "macos") {
+                report.push("[diag] OK: Vulkan on macOS runs through MoltenVK".into());
+            } else if vulkan_loader_present(bin_dir) {
+                report.push("[diag] OK: Vulkan loader present".into());
+            } else {
+                report
+                    .push("[diag] MISSING: Vulkan loader not found; install the GPU driver".into());
+            }
+        }
+        "rocm" => {
+            if bin_has_matching(bin_dir, "rocm") {
+                report.push("[diag] OK: ROCm backend library present".into());
+            } else {
+                report.push(format!(
+                    "[diag] MISSING: ROCm backend library not found in {}",
+                    bin_dir.display()
+                ));
+            }
+            if cfg!(target_os = "linux") {
+                if Path::new("/dev/kfd").exists() || Path::new("/opt/rocm").exists() {
+                    report.push("[diag] OK: ROCm driver present".into());
+                } else {
+                    report.push(
+                        "[diag] MISSING: ROCm driver not found (/dev/kfd or /opt/rocm)".into(),
+                    );
+                }
+            }
+        }
+        "metal" => {
+            report.push("[diag] OK: Metal backend needs no extra GPU runtime libraries".into());
+        }
+        _ => {
+            report.push("[diag] OK: CPU backend needs no GPU runtime libraries".into());
+        }
+    }
     match std::net::TcpListener::bind(("127.0.0.1", port)) {
         Ok(listener) => {
             drop(listener);
@@ -1049,15 +1178,53 @@ pub fn run_troubleshoot_checks(app_data_dir: &Path, bin_dir: &Path, port: u16) -
             ));
         }
     }
-    if cfg!(target_os = "windows") {
-        let cuda_dll = bin_dir.join("ggml-cuda.dll");
-        if cuda_dll.exists() {
-            report.push(format!(
-                "[diag] OK: CUDA backend DLL present ({})",
-                cuda_dll.display()
-            ));
+    let dest = app_data_dir.join("backends");
+    if !dest.is_dir() {
+        report.push(format!(
+            "[diag] MISSING: Install destination {} does not exist",
+            dest.display()
+        ));
+    } else {
+        let probe = dest.join(".diag-write-test");
+        let _ = fs::remove_file(&probe);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
+        {
+            Ok(_) => {
+                let _ = fs::remove_file(&probe);
+                report.push(format!(
+                    "[diag] OK: Install destination {} is writable",
+                    dest.display()
+                ));
+            }
+            Err(e) => {
+                report.push(format!(
+                    "[diag] DENIED: Cannot write to install destination {}: {e}",
+                    dest.display()
+                ));
+            }
         }
     }
+    let check_lines = [
+        "[diag] OK:",
+        "[diag] MISSING:",
+        "[diag] BUSY:",
+        "[diag] DENIED:",
+    ];
+    let total = report
+        .iter()
+        .filter(|l| check_lines.iter().any(|p| l.starts_with(p)))
+        .count();
+    let ok = report
+        .iter()
+        .filter(|l| l.starts_with("[diag] OK:"))
+        .count();
+    report.push(format!(
+        "[diag] Checks: {total} ({ok} ok, {} need attention)",
+        total - ok
+    ));
     report
 }
 
@@ -1519,5 +1686,149 @@ mod tests {
             .clear(crate::backend::log_store::LogSegment::All);
         assert!(store.lock().unwrap().is_empty());
         assert!(store.lock().unwrap().version() > after_append);
+    }
+
+    fn diag_temp_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "llama-manager-diag-{tag}-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn make_backend(root: &Path, id: &str, extra_files: &[&str]) -> PathBuf {
+        let bin = root.join("backends").join(id);
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join(server_exe_name()), b"exe").unwrap();
+        for f in extra_files {
+            fs::write(bin.join(f), b"dll").unwrap();
+        }
+        bin
+    }
+
+    #[test]
+    fn diagnostics_report_missing_cuda_runtime_libs() {
+        let root = diag_temp_dir("cuda-missing");
+        let bin = make_backend(&root, "b1-cuda", &[]);
+        let lines = run_troubleshoot_checks(&root, &bin, 0);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("MISSING") && l.contains("ggml-cuda")),
+            "{lines:?}"
+        );
+        if cfg!(target_os = "windows") {
+            assert!(
+                lines
+                    .iter()
+                    .any(|l| l.contains("MISSING") && l.contains("cudart")),
+                "{lines:?}"
+            );
+            assert!(
+                lines
+                    .iter()
+                    .any(|l| l.contains("MISSING") && l.contains("cublas")),
+                "{lines:?}"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn diagnostics_accept_present_vulkan_libs() {
+        let root = diag_temp_dir("vulkan-ok");
+        let bin = make_backend(&root, "b1-vulkan", &["ggml-vulkan.dll", "vulkan-1.dll"]);
+        let lines = run_troubleshoot_checks(&root, &bin, 0);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("OK") && l.contains("ggml-vulkan")),
+            "{lines:?}"
+        );
+        let bin = make_backend(&root, "b2-vulkan", &[]);
+        let lines = run_troubleshoot_checks(&root, &bin, 0);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("MISSING") && l.contains("ggml-vulkan")),
+            "{lines:?}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn diagnostics_cpu_backend_needs_no_gpu_libs() {
+        let root = diag_temp_dir("cpu-ok");
+        let bin = make_backend(&root, "b1-cpu", &[]);
+        let lines = run_troubleshoot_checks(&root, &bin, 0);
+        assert!(
+            !lines
+                .iter()
+                .any(|l| l.contains("MISSING") && l.contains("ggml-")),
+            "{lines:?}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn diagnostics_checks_install_destination_writable() {
+        let root = diag_temp_dir("perm-ok");
+        let bin = make_backend(&root, "b1-cpu", &[]);
+        let lines = run_troubleshoot_checks(&root, &bin, 0);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("OK") && l.contains("backends")),
+            "{lines:?}"
+        );
+        assert!(!root.join("backends").join(".diag-write-test").exists());
+
+        let bare = diag_temp_dir("perm-missing");
+        let bin = bare.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join(server_exe_name()), b"exe").unwrap();
+        let lines = run_troubleshoot_checks(&bare, &bin, 0);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("MISSING") && l.contains("backends")),
+            "{lines:?}"
+        );
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&bare);
+    }
+
+    #[test]
+    fn diagnostics_summary_count_matches_check_lines() {
+        let root = diag_temp_dir("summary");
+        let bin = make_backend(&root, "b1-cpu", &[]);
+        let lines = run_troubleshoot_checks(&root, &bin, 0);
+        let check_lines = lines
+            .iter()
+            .filter(|l| {
+                l.starts_with("[diag] OK:")
+                    || l.starts_with("[diag] MISSING:")
+                    || l.starts_with("[diag] BUSY:")
+                    || l.starts_with("[diag] DENIED:")
+            })
+            .count();
+        let summary = lines
+            .iter()
+            .find(|l| l.starts_with("[diag] Checks:"))
+            .unwrap_or_else(|| panic!("no summary line in {lines:?}"));
+        let reported: usize = summary
+            .split_whitespace()
+            .nth(2)
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("unparseable summary: {summary}"));
+        assert_eq!(reported, check_lines, "{lines:?}");
+        assert!(check_lines >= 4, "{lines:?}");
+        let _ = fs::remove_dir_all(&root);
     }
 }

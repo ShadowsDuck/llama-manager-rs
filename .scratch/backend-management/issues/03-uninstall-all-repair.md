@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] Uninstall all backends ลบ backend ทุกตัวที่ติดตั้งอยู่ได้
 - [ ] variant ที่เหลือหลังถอนถูกซ่อมให้ตรง host ปัจจุบัน

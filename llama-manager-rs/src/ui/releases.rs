@@ -74,6 +74,14 @@ impl LlamaManagerApp {
                                         .icon(LucideIcon::Wrench)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.run_troubleshoot_diagnostics(cx);
+                                        })))
+                                .child(
+                                    crate::ui::btn("rel-repair-btn")
+                                        .small()
+                                        .label("Repair")
+                                        .icon(LucideIcon::Hammer)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.repair_backend(window, cx);
                                         })),
                                 )
                                 .child(if self.backend_installed {
@@ -204,13 +212,7 @@ impl LlamaManagerApp {
                                                         .label("Set Active")
                                                         .on_click(cx.listener(move |this, _, _, cx| {
                                                             if let Some(v) = this.installed_versions.get(idx).cloned() {
-                                                                this.app_settings.active_version = v.id;
-                                                                this.app_settings.active_backend = v.variant;
-                                                                let _ = crate::backend::settings::save_settings(
-                                                                    &this.bootstrap_dir,
-                                                                    &this.app_settings,
-                                                                );
-                                                                this.refresh_versions_and_backends();
+                                                                this.activate_version(&v.id);
                                                             }
                                                             cx.notify();
                                                         })),
@@ -312,19 +314,12 @@ impl LlamaManagerApp {
                                                         success_badge("Current").into_any_element()
                                                     } else {
                                                         let vid = row_version_id.clone();
-                                                        let var = row_variant.clone();
                                                         crate::ui::btn(("rel-set-current", idx))
                                                             .small()
                                                             .label("Set Current")
                                                             .icon(LucideIcon::Check)
                                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                                this.app_settings.active_version = vid.clone();
-                                                                this.app_settings.active_backend = var.clone();
-                                                                let _ = crate::backend::settings::save_settings(
-                                                                    &this.bootstrap_dir,
-                                                                    &this.app_settings,
-                                                                );
-                                                                this.refresh_versions_and_backends();
+                                                                this.activate_version(&vid);
                                                                 cx.notify();
                                                             }))
                                                             .into_any_element()

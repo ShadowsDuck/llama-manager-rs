@@ -43,7 +43,7 @@ Built with **Rust 2024** and **GPUI Kit** — a native, GPU-accelerated UI with 
 ### Hardware & diagnostics
 
 - CPU, GPU and VRAM detection (WMI + `nvidia-smi` on Windows, `/proc` + `nvidia-smi` on Linux, Metal on macOS).
-- Diagnostics for missing binaries, port availability and CUDA runtime DLLs.
+- Diagnostics for the server binary, GPU runtime libraries (CUDA, Vulkan, ROCm), port availability and install-folder permissions, ending with a check count. The Repair action re-points the active backend to an installed, host-usable version.
 - The hardware summary is shown in the sidebar so you always know what the current build targets.
 
 ### Extras

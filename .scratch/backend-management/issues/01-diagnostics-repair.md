@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] Diagnostics ตรวจ GPU runtime libs (CUDA/Vulkan) ได้
 - [ ] Diagnostics ตรวจพอร์ตว่างได้

@@ -66,6 +66,14 @@ impl LlamaManagerApp {
                                         .icon(LucideIcon::Wrench)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.run_troubleshoot_diagnostics(cx);
+                                        })))
+                                .child(
+                                    crate::ui::btn("settings-repair-btn")
+                                        .small()
+                                        .label("Repair")
+                                        .icon(LucideIcon::Hammer)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.repair_backend(window, cx);
                                         })),
                                 )
                                 .child(accent_badge(active_backend_name))

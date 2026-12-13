@@ -319,6 +319,102 @@ fn newest_bin_dir_for_variant(
         .map(|(_, path)| path)
 }
 
+pub fn repair_variant_for_host(configured: &str, recommended: &str, os: &str) -> String {
+    let trimmed = configured.trim();
+    let mut variant = if !trimmed.is_empty() {
+        trimmed.to_string()
+    } else if !recommended.trim().is_empty() {
+        recommended.trim().to_string()
+    } else if os == "macos" {
+        "metal".to_string()
+    } else {
+        "cpu".to_string()
+    };
+    match os {
+        "macos" if matches!(variant.as_str(), "cuda" | "vulkan" | "rocm") => {
+            variant = "metal".to_string();
+        }
+        "windows" if matches!(variant.as_str(), "metal" | "rocm") => {
+            variant = "cpu".to_string();
+        }
+        "linux" if variant == "metal" => {
+            variant = "cpu".to_string();
+        }
+        _ => {}
+    }
+    variant
+}
+
+pub fn repair_active_backend(
+    app_data_dir: &Path,
+    active_version: &mut String,
+    active_backend: &mut String,
+    recommended: &str,
+    os: &str,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let backends_dir = app_data_dir.join("backends");
+    if !backends_dir.is_dir() {
+        match fs::create_dir_all(&backends_dir) {
+            Ok(()) => lines.push(format!(
+                "[repair] Created missing backends directory {}",
+                backends_dir.display()
+            )),
+            Err(e) => lines.push(format!(
+                "[repair] Could not create backends directory {}: {e}",
+                backends_dir.display()
+            )),
+        }
+    }
+    let host_variant = repair_variant_for_host(active_backend, recommended, os);
+    if host_variant != *active_backend {
+        lines.push(format!(
+            "[repair] Backend variant {} is not usable on {os}; corrected to {host_variant}",
+            active_backend
+        ));
+        *active_backend = host_variant.clone();
+    }
+    let installed = get_installed_versions(app_data_dir, active_version);
+    if installed.is_empty() {
+        if !active_version.is_empty() {
+            lines.push(format!(
+                "[repair] Active version {active_version} is not installed; cleared"
+            ));
+            active_version.clear();
+        }
+        return lines;
+    }
+    if let Some(current) = installed.iter().find(|v| &v.id == active_version) {
+        if current.variant != *active_backend {
+            lines.push(format!(
+                "[repair] Active backend corrected to {} for {}",
+                current.variant, current.id
+            ));
+            *active_backend = current.variant.clone();
+        }
+        return lines;
+    }
+    let pick = installed
+        .iter()
+        .find(|v| v.variant == *active_backend)
+        .or_else(|| installed.iter().find(|v| v.variant == host_variant))
+        .or_else(|| installed.first())
+        .expect("installed is non-empty");
+    lines.push(format!(
+        "[repair] Active version {} is not installed; activated {} ({})",
+        if active_version.is_empty() {
+            "<none>".to_string()
+        } else {
+            active_version.clone()
+        },
+        pick.id,
+        pick.variant
+    ));
+    *active_version = pick.id.clone();
+    *active_backend = pick.variant.clone();
+    lines
+}
+
 pub fn uninstall_version(app_data_dir: &Path, id: &str) -> Result<(), String> {
     let dir = app_data_dir.join("backends").join(id);
     if dir.exists() {
@@ -408,27 +504,25 @@ pub fn variant_from_dropdown_label(label: &str) -> &'static str {
 }
 
 pub fn available_variants_for_release(release: &ReleaseInfo) -> Vec<String> {
-    let candidates = if cfg!(target_os = "macos") {
+    let candidates: Vec<&str> = if cfg!(target_os = "macos") {
         vec!["metal", "cpu"]
-    } else if cfg!(target_os = "linux") {
-        vec!["cuda", "vulkan", "rocm", "cpu"]
     } else {
-        vec!["cuda", "vulkan", "cpu"]
+        vec!["cuda", "rocm", "vulkan", "cpu"]
     };
 
     let mut found: Vec<String> = candidates
-        .into_iter()
+        .iter()
         .filter(|v| {
             release
                 .assets
                 .iter()
                 .any(|a| score_primary_asset(&a.name.to_lowercase(), v) >= 0)
         })
-        .map(str::to_string)
+        .map(|v| v.to_string())
         .collect();
 
     if found.is_empty() {
-        found = vec!["cuda".into(), "vulkan".into(), "cpu".into()];
+        found = candidates.iter().map(|v| v.to_string()).collect();
     }
     found
 }
@@ -1250,6 +1344,115 @@ mod tests {
             root.join("empty").join("bin")
         );
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rocm_scoring_matches_legacy_scores() {
+        assert_eq!(
+            score_primary_asset("llama-b1-bin-ubuntu-rocm-x64.tar.gz", "rocm"),
+            10
+        );
+        assert_eq!(
+            score_primary_asset("llama-b1-bin-ubuntu-rocm-6.2-x64.tar.gz", "rocm"),
+            15
+        );
+        assert_eq!(
+            score_primary_asset("llama-b1-bin-ubuntu-rocm-5.7-x64.tar.gz", "rocm"),
+            15
+        );
+        assert!(score_primary_asset("llama-b1-bin-ubuntu-cuda-12.8-x64.tar.gz", "rocm") < 0);
+        assert!(score_primary_asset("llama-b1-bin-ubuntu-rocm-6.2-x64.tar.gz", "cpu") < 0);
+        assert!(score_primary_asset("llama-b1-bin-ubuntu-rocm-6.2-x64.tar.gz", "cuda") < 0);
+    }
+
+    #[test]
+    fn available_variants_include_rocm_when_rocm_asset_present() {
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        let release = ReleaseInfo {
+            tag: "b1".into(),
+            name: "b1".into(),
+            published_at: "2026-01-01".into(),
+            is_current: false,
+            assets: vec![
+                ReleaseAsset {
+                    name: "llama-b1-bin-ubuntu-rocm-6.2-x64.tar.gz".into(),
+                    size: 1,
+                    download_url: String::new(),
+                },
+                ReleaseAsset {
+                    name: "llama-b1-bin-ubuntu-x64.tar.gz".into(),
+                    size: 1,
+                    download_url: String::new(),
+                },
+            ],
+        };
+        let variants = available_variants_for_release(&release);
+        assert!(variants.contains(&"rocm".to_string()), "{variants:?}");
+    }
+
+    #[test]
+    fn repair_variant_for_host_maps_unusable_variants() {
+        assert_eq!(repair_variant_for_host("rocm", "cuda", "windows"), "cpu");
+        assert_eq!(repair_variant_for_host("metal", "cuda", "windows"), "cpu");
+        assert_eq!(repair_variant_for_host("metal", "cuda", "linux"), "cpu");
+        assert_eq!(repair_variant_for_host("cuda", "metal", "macos"), "metal");
+        assert_eq!(repair_variant_for_host("rocm", "metal", "macos"), "metal");
+        assert_eq!(repair_variant_for_host("vulkan", "metal", "macos"), "metal");
+        assert_eq!(repair_variant_for_host("vulkan", "cuda", "linux"), "vulkan");
+        assert_eq!(repair_variant_for_host("rocm", "vulkan", "linux"), "rocm");
+        assert_eq!(repair_variant_for_host("", "vulkan", "windows"), "vulkan");
+        assert_eq!(repair_variant_for_host("", "", "windows"), "cpu");
+        assert_eq!(repair_variant_for_host("", "", "macos"), "metal");
+        assert_eq!(
+            repair_variant_for_host("  cuda  ", "cpu", "windows"),
+            "cuda"
+        );
+    }
+
+    #[test]
+    fn repair_active_backend_repoints_stale_active_version() {
+        let root = temp_root("repair-active");
+        let backends = root.join("backends");
+        let exe = server_exe_name();
+        create_backend(&backends, "b1000-cuda", exe);
+        create_backend(&backends, "b2000-vulkan", exe);
+
+        let mut version = "b9999-cuda".to_string();
+        let mut backend = "cuda".to_string();
+        let lines = repair_active_backend(&root, &mut version, &mut backend, "cpu", "windows");
+        assert_eq!(version, "b1000-cuda");
+        assert_eq!(backend, "cuda");
+        assert!(!lines.is_empty());
+
+        let mut version = "b2000-vulkan".to_string();
+        let mut backend = "cuda".to_string();
+        repair_active_backend(&root, &mut version, &mut backend, "cpu", "windows");
+        assert_eq!(version, "b2000-vulkan");
+        assert_eq!(backend, "vulkan");
+
+        let mut version = "b1000-cuda".to_string();
+        let mut backend = "cuda".to_string();
+        let lines = repair_active_backend(&root, &mut version, &mut backend, "cpu", "windows");
+        assert_eq!(version, "b1000-cuda");
+        assert_eq!(backend, "cuda");
+        assert!(lines.is_empty(), "{lines:?}");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn repair_active_backend_clears_active_when_nothing_installed() {
+        let root = temp_root("repair-empty");
+        let mut version = "b1000-rocm".to_string();
+        let mut backend = "rocm".to_string();
+        let lines = repair_active_backend(&root, &mut version, &mut backend, "vulkan", "windows");
+        assert_eq!(version, "");
+        assert_eq!(backend, "cpu");
+        assert!(root.join("backends").is_dir());
+        assert!(lines.iter().any(|l| l.contains("backends")), "{lines:?}");
         let _ = fs::remove_dir_all(&root);
     }
 

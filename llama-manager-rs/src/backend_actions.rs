@@ -842,6 +842,20 @@ impl LlamaManagerApp {
             active: active_variant == "vulkan",
         });
 
+        if cfg!(target_os = "linux")
+            || self.hw_info.has_rocm
+            || versions.iter().any(|v| v.variant == "rocm")
+        {
+            let rocm_installed = versions.iter().any(|v| v.variant == "rocm");
+            opts.push(BackendOption {
+                id: "rocm".into(),
+                name: "AMD ROCm".into(),
+                desc: "GPU acceleration for AMD Radeon GPUs via ROCm.".into(),
+                installed: rocm_installed,
+                active: active_variant == "rocm",
+            });
+        }
+
         let cpu_installed = versions.iter().any(|v| v.variant == "cpu");
         opts.push(BackendOption {
             id: "cpu".into(),
@@ -854,6 +868,20 @@ impl LlamaManagerApp {
         self.backends = opts;
     }
 
+    pub fn activate_version(&mut self, id: &str) -> bool {
+        let versions = release_mgr::get_installed_versions(
+            &self.app_data_dir,
+            &self.app_settings.active_version,
+        );
+        if !self.app_settings.activate_version(id, &versions) {
+            return false;
+        }
+        let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
+        self.refresh_versions_and_backends();
+        self.push_log(format!("[release] Active backend set to {id}"));
+        true
+    }
+
     /// Activates the newest installed backend for `variant` and persists both
     /// the variant and its version id, so the next start launches that binary
     /// (C-04).
@@ -864,10 +892,60 @@ impl LlamaManagerApp {
             .filter(|v| v.variant == variant)
             .max_by(|a, b| a.id.cmp(&b.id))
             .map(|v| v.id.clone());
+        if let Some(id) = newest {
+            self.activate_version(&id);
+            return;
+        }
         self.app_settings.active_backend = variant.to_string();
-        self.app_settings.active_version = newest.unwrap_or_default();
+        self.app_settings.active_version.clear();
         let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
         self.refresh_versions_and_backends();
+    }
+
+    fn repair_active_pointer(&mut self) -> Vec<String> {
+        let lines = release_mgr::repair_active_backend(
+            &self.app_data_dir,
+            &mut self.app_settings.active_version,
+            &mut self.app_settings.active_backend,
+            &self.hw_info.recommended_backend,
+            std::env::consts::OS,
+        );
+        if !lines.is_empty() {
+            let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
+        }
+        self.refresh_versions_and_backends();
+        lines
+    }
+
+    pub fn repair_backend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lines = self.repair_active_pointer();
+        self.sync_release_installed_flags();
+        if lines.is_empty() {
+            self.push_toast(
+                ToastKind::Success,
+                "Backend OK",
+                "Active backend already matches an installed version.",
+                window,
+                cx,
+            );
+        } else {
+            for line in &lines {
+                self.push_log(line.clone());
+            }
+            self.push_toast(
+                ToastKind::Success,
+                "Backend Repaired",
+                format!(
+                    "Applied {} fix(es). Active: {}",
+                    lines.len(),
+                    self.app_settings.active_version
+                ),
+                window,
+                cx,
+            );
+        }
+        self.run_troubleshoot_diagnostics(cx);
+        cx.notify();
     }
 
     pub fn collect_server_config(&self, cx: &App) -> ServerConfig {
@@ -1944,14 +2022,6 @@ impl LlamaManagerApp {
         false
     }
 
-    /// Clears the persisted active version when the removed backend was it.
-    fn forget_active_version(&mut self, id: &str) {
-        if self.app_settings.active_version == id {
-            self.app_settings.active_version.clear();
-            let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
-        }
-    }
-
     /// Recomputes the "installed" flag of the GitHub release rows.
     fn sync_release_installed_flags(&mut self) {
         for entry in &mut self.releases {
@@ -1980,7 +2050,10 @@ impl LlamaManagerApp {
 
         match release_mgr::uninstall_version(&self.app_data_dir, id) {
             Ok(()) => {
-                self.forget_active_version(id);
+                let repair_lines = self.repair_active_pointer();
+                for line in &repair_lines {
+                    self.push_log(line.clone());
+                }
                 self.refresh_versions_and_backends();
                 self.sync_release_installed_flags();
                 self.push_log(format!("[release] Uninstalled {id}"));
@@ -2026,10 +2099,13 @@ impl LlamaManagerApp {
             .collect();
         let mut failed: Vec<String> = Vec::new();
         for id in &ids {
-            match release_mgr::uninstall_version(&self.app_data_dir, id) {
-                Ok(()) => self.forget_active_version(id),
-                Err(e) => failed.push(format!("{id}: {e}")),
+            if let Err(e) = release_mgr::uninstall_version(&self.app_data_dir, id) {
+                failed.push(format!("{id}: {e}"));
             }
+        }
+        let repair_lines = self.repair_active_pointer();
+        for line in &repair_lines {
+            self.push_log(line.clone());
         }
         self.refresh_versions_and_backends();
         self.sync_release_installed_flags();

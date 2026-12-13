@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use super::hardware::fast_hardware_placeholder;
+use super::release_mgr::InstalledVersionInfo;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -13,6 +14,17 @@ pub struct AppSettings {
     pub active_version: String,
     #[serde(default)]
     pub default_model: String,
+}
+
+impl AppSettings {
+    pub fn activate_version(&mut self, id: &str, installed: &[InstalledVersionInfo]) -> bool {
+        let Some(target) = installed.iter().find(|v| v.id == id) else {
+            return false;
+        };
+        self.active_version = target.id.clone();
+        self.active_backend = target.variant.clone();
+        true
+    }
 }
 
 /// Fixed location of `settings.json` (C-05).
@@ -216,5 +228,55 @@ mod tests {
             bootstrap.join("models")
         );
         let _ = std::fs::remove_dir_all(&bootstrap);
+    }
+
+    fn installed(id: &str, variant: &str) -> super::super::release_mgr::InstalledVersionInfo {
+        super::super::release_mgr::InstalledVersionInfo {
+            id: id.into(),
+            tag: id
+                .rsplit_once('-')
+                .map(|(t, _)| t.to_string())
+                .unwrap_or_default(),
+            variant: variant.into(),
+            variant_name: variant.into(),
+            executable_path: String::new(),
+            size_bytes: 0,
+            size_display: String::new(),
+            is_active: false,
+        }
+    }
+
+    #[test]
+    fn activate_version_sets_version_and_its_variant() {
+        let installed = vec![
+            installed("b1000-cuda", "cuda"),
+            installed("b2000-vulkan", "vulkan"),
+        ];
+        let mut settings = AppSettings {
+            models_dir: String::new(),
+            app_data_dir: String::new(),
+            active_backend: "cuda".into(),
+            active_version: "b1000-cuda".into(),
+            default_model: String::new(),
+        };
+        assert!(settings.activate_version("b2000-vulkan", &installed));
+        assert_eq!(settings.active_version, "b2000-vulkan");
+        assert_eq!(settings.active_backend, "vulkan");
+    }
+
+    #[test]
+    fn activate_unknown_version_changes_nothing() {
+        let installed = vec![installed("b1000-cuda", "cuda")];
+        let mut settings = AppSettings {
+            models_dir: String::new(),
+            app_data_dir: String::new(),
+            active_backend: "cuda".into(),
+            active_version: "b1000-cuda".into(),
+            default_model: String::new(),
+        };
+        assert!(!settings.activate_version("b9999-vulkan", &installed));
+        assert!(!settings.activate_version("", &installed));
+        assert_eq!(settings.active_version, "b1000-cuda");
+        assert_eq!(settings.active_backend, "cuda");
     }
 }

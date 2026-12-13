@@ -251,6 +251,27 @@ fn detect_windows_vram_total(gpu_name: &str) -> Option<u64> {
     matched.or(best)
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn apply_rocm_detection(info: &mut HardwareInfo, kfd_present: bool, toolchain_present: bool) {
+    if !kfd_present || !toolchain_present {
+        return;
+    }
+    info.has_rocm = true;
+    if !info.has_nvidia {
+        info.gpu_name = "AMD Radeon (ROCm)".into();
+        info.recommended_backend = "rocm".into();
+    }
+    if !info.available_backends.iter().any(|b| b == "rocm") {
+        info.available_backends.push("rocm".into());
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn rocm_smi_in_path() -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("rocm-smi").exists()))
+}
+
 #[cfg(target_os = "linux")]
 fn detect_linux(info: &mut HardwareInfo) {
     info.platform_display = format!("Linux ({})", info.arch);
@@ -296,6 +317,13 @@ fn detect_linux(info: &mut HardwareInfo) {
             }
         }
     }
+
+    let toolchain_present = rocm_smi_in_path() || std::path::Path::new("/opt/rocm").exists();
+    apply_rocm_detection(
+        info,
+        std::path::Path::new("/dev/kfd").exists(),
+        toolchain_present,
+    );
 }
 
 #[cfg(target_os = "macos")]
@@ -341,6 +369,47 @@ fn extract_gpu_name_from_json(json_str: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::physical_cores;
+
+    #[test]
+    fn rocm_detection_recommends_rocm_without_nvidia() {
+        let mut info = super::HardwareInfo {
+            has_nvidia: false,
+            recommended_backend: "cpu".into(),
+            available_backends: vec!["cpu".into()],
+            ..super::fast_hardware_placeholder()
+        };
+        super::apply_rocm_detection(&mut info, true, true);
+        assert!(info.has_rocm);
+        assert_eq!(info.recommended_backend, "rocm");
+        assert_eq!(info.gpu_name, "AMD Radeon (ROCm)");
+        assert!(info.available_backends.contains(&"rocm".to_string()));
+    }
+
+    #[test]
+    fn rocm_detection_keeps_cuda_recommendation_with_nvidia() {
+        let mut info = super::HardwareInfo {
+            has_nvidia: true,
+            recommended_backend: "cuda".into(),
+            available_backends: vec!["cuda".into(), "cpu".into()],
+            ..super::fast_hardware_placeholder()
+        };
+        super::apply_rocm_detection(&mut info, true, true);
+        assert!(info.has_rocm);
+        assert_eq!(info.recommended_backend, "cuda");
+        assert!(info.available_backends.contains(&"rocm".to_string()));
+    }
+
+    #[test]
+    fn rocm_detection_requires_kfd_and_toolchain() {
+        let mut info = super::HardwareInfo {
+            has_rocm: false,
+            ..super::fast_hardware_placeholder()
+        };
+        super::apply_rocm_detection(&mut info, true, false);
+        assert!(!info.has_rocm);
+        super::apply_rocm_detection(&mut info, false, true);
+        assert!(!info.has_rocm);
+    }
 
     #[test]
     fn physical_cores_stay_within_the_logical_count() {
