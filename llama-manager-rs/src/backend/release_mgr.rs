@@ -1879,6 +1879,24 @@ mod tests {
     }
 
     #[test]
+    fn installed_versions_only_count_dirs_with_exe_on_disk() {
+        let root = temp_root("installed-versions");
+        let backends = root.join("backends");
+        let exe = server_exe_name();
+        create_backend(&backends, "b1-vulkan", exe);
+        fs::create_dir_all(backends.join("b2-cuda")).unwrap();
+
+        let versions = get_installed_versions(&root, "b1-vulkan");
+
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].id, "b1-vulkan");
+        assert_eq!(versions[0].variant, "vulkan");
+        assert!(versions[0].is_active);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn staging_swap_moves_into_place() {
         let root = temp_root("staging-swap");
         let dest = root.join("backends").join("b1-cuda");

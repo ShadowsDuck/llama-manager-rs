@@ -32,7 +32,7 @@ use gpui_kit::{
 use backend::log_store::{LevelFilter, LogSegment, LogSource, LogStore};
 use models::{
     BackendOption, ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind,
-    default_backends, default_installed_versions, default_local_models, default_releases,
+    default_installed_versions, default_local_models, default_releases,
 };
 use ui::models::{CTX_STEPS, ModelsTableDelegate, ProfilesTableDelegate};
 use ui::theme::{apply_llama_dark_theme, bg_app, bg_card, bg_sidebar, border_subtle};
@@ -333,7 +333,7 @@ impl LlamaManagerApp {
             installed_versions: default_installed_versions(),
             releases: default_releases(),
             release_subscriptions: Vec::new(),
-            backends: default_backends(),
+            backends: Vec::new(),
             log_store,
             log_store_seen: 0,
             log_segment: LogSegment::All,

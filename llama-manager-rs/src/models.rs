@@ -141,29 +141,3 @@ pub fn default_releases() -> Vec<ReleaseEntry> {
 pub fn default_installed_versions() -> Vec<InstalledVersion> {
     Vec::new()
 }
-
-pub fn default_backends() -> Vec<BackendOption> {
-    vec![
-        BackendOption {
-            id: "cuda".into(),
-            name: "CUDA 12.4 (NVIDIA)".into(),
-            desc: "Hardware-accelerated inference for NVIDIA RTX / GTX GPUs.".into(),
-            installed: true,
-            active: true,
-        },
-        BackendOption {
-            id: "vulkan".into(),
-            name: "Vulkan".into(),
-            desc: "Cross-vendor GPU acceleration for AMD, Intel, and NVIDIA.".into(),
-            installed: false,
-            active: false,
-        },
-        BackendOption {
-            id: "cpu".into(),
-            name: "CPU (AVX2 / OpenBLAS)".into(),
-            desc: "Fallback host CPU execution with zero GPU VRAM allocation.".into(),
-            installed: true,
-            active: false,
-        },
-    ]
-}
