@@ -27,7 +27,7 @@ colors:
   foreground: "#FCFCFC"        # primary text
   textSecondary: "#B8B8B8"     # secondary text and labels
   textMuted: "#949494"         # metadata, placeholders, inactive text
-  border: "#303030"            # structural borders and hairlines (cards, tables, sidebar, topbar)
+  border: "#353535"            # structural borders and hairlines (cards, tables, sidebar, topbar)
   borderInput: "#4F4F4F"       # border of anything you type in or press: fields, selects, secondary buttons, menus, + Add
   focusRing: "#B8B8B8"         # visible keyboard and field focus indicator
   focusRingGlow: "rgba(250, 250, 250, 0.18)"
@@ -115,7 +115,7 @@ icons: "Lucide (gpui_kit::assets::IconName), one family only"
 ## Design Principles
 
 1. **Layered neutrals, not one repeated surface.** Canvas, sidebar and inset fields, and cards have distinct tones. Do not collapse them into a single surface.
-2. **Few grays, one rule each.** Neutral steps are few and each has one job: `#303030` is hover and raised, `#404040` is selected, `#4F4F4F` is pressed and the border of anything interactive. Do not add a new gray when one of these covers the role.
+2. **Few grays, one rule each.** Neutral steps are few and each has one job: `#303030` is hover and raised, `#404040` is selected, `#4F4F4F` is pressed and the border of anything interactive, and `#353535` is the structural hairline. Do not add a new gray when one of these covers the role.
 3. **Keep primary actions neutral.** `Start server` and other principal commits use near-white. Green is never a primary-button color.
 4. **Give semantic colors one job.** Emerald means active/success/data; amber means warning; red means error or destructive action; blue means informational feedback. Each has exactly one hue in the whole app.
 5. **Make state visible without relying on color alone.** Pair status color with a dot, icon, and/or text label. Selected items use a fill and weight; focus uses a visible ring.
@@ -148,7 +148,7 @@ Dark-only palette. Use semantic tokens in `ui::theme` or shared theme helpers; f
 | `primary` | `#FCFCFC` | Principal action surface; neutral on purpose |
 | `primaryHover` / `primaryActive` | `#EDEDED` / `#DDDDDD` | Hovered and pressed primary action |
 | `onPrimary` | `#191919` | Text and icons on the primary surface |
-| `border` | `#303030` | Structural hairlines: cards, tables, sidebar, topbar, separators |
+| `border` | `#353535` | Structural hairlines: cards, tables, sidebar, topbar, separators |
 | `borderInput` | `#4F4F4F` | Border of anything you type in or press: fields, selects, secondary buttons, menus, `+ Add` |
 | `focusRing` | `#B8B8B8` | Visible keyboard and field focus indicator |
 | `focusRingGlow` | `rgba(250, 250, 250, 0.18)` | Soft outer focus emphasis; never the only focus indicator |
@@ -404,7 +404,7 @@ Every interactive component defines the states that apply:
 
 1. **Implementation alignment:** source files may still contain earlier palettes. The tokens here are the target; verify actual values in `theme.rs` and shared widgets before treating the migration as complete.
 2. **Input border contrast:** `borderInput` (`#4F4F4F`) is about 2.01:1 against the input fill and about 1.82:1 against the card, below the usual 3:1 target for a control boundary. This is a deliberate softer choice. The field also relies on a visible label and the focus ring. Raise the token (for example to `#6A6A6A`) if boundaries prove hard to see.
-3. **Structural border is faint:** `border` (`#303030`) is about 1.13:1 against `card`. Layers are separated mainly by surface tone; borders are supporting. A hovered table row (`#303030`) matches the row hairline and hides it, which is acceptable.
+3. **Structural border is faint:** `border` (`#353535`) is about 1.22:1 against `card` and about 1.34:1 against `input`. Layers are separated mainly by surface tone; borders are supporting. `border` is deliberately a different value from the hover fill (`#303030`), so a hovered table row does not hide its row hairline. Do not raise `border` toward `#404040`, which is the selected fill.
 4. **Button radius in code:** GPUI Kit `Button` radius is set by the library theme. Verify it renders at 6px and override at the theme level, not per call site.
 5. **Badge radius and height:** `Tag` geometry is library-defined. Verify 6px radius and 20px height, or wrap it.
 6. **Focus coverage:** field focus is specified; confirm button, nav, menu, and overlay focus in the actual GPUI widgets.
