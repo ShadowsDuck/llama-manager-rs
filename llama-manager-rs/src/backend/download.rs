@@ -76,27 +76,6 @@ fn download_cancelled(cancel: &Arc<AtomicBool>) -> Option<String> {
         .then(|| DOWNLOAD_CANCELLED.to_string())
 }
 
-#[cfg(test)]
-fn download_to_part_with_read_timeout(
-    url: &str,
-    part_path: &Path,
-    expected_total: Option<u64>,
-    cancel: &Arc<AtomicBool>,
-    read_timeout: Duration,
-    on_chunk: impl FnMut(u64, u64),
-) -> Result<u64, String> {
-    download_with_retry(
-        url,
-        part_path,
-        expected_total,
-        cancel,
-        read_timeout,
-        0,
-        Duration::ZERO,
-        on_chunk,
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 fn download_with_retry(
     url: &str,
@@ -332,29 +311,34 @@ fn parse_content_range(value: &str) -> Option<(u64, Option<u64>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
     use std::path::PathBuf;
     use std::thread::JoinHandle;
+
+    fn read_request_header(stream: &mut TcpStream) -> String {
+        let mut request = Vec::new();
+        let mut buf = [0u8; 1024];
+        loop {
+            let n = stream.read(&mut buf).unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            request.extend_from_slice(&buf[..n]);
+            if request.windows(4).any(|w| w == b"\r\n\r\n") {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&request).to_string()
+    }
 
     fn serve_once(response: Vec<u8>) -> (String, JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut buf = [0u8; 1024];
-            loop {
-                let n = stream.read(&mut buf).unwrap_or(0);
-                if n == 0 {
-                    break;
-                }
-                request.extend_from_slice(&buf[..n]);
-                if request.windows(4).any(|w| w == b"\r\n\r\n") {
-                    break;
-                }
-            }
+            let request = read_request_header(&mut stream);
             stream.write_all(&response).unwrap();
-            String::from_utf8_lossy(&request).to_string()
+            request
         });
         (format!("http://{addr}/file.bin"), handle)
     }
@@ -366,20 +350,9 @@ mod tests {
             let mut requests = Vec::new();
             for response in &responses {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut request = Vec::new();
-                let mut buf = [0u8; 1024];
-                loop {
-                    let n = stream.read(&mut buf).unwrap_or(0);
-                    if n == 0 {
-                        break;
-                    }
-                    request.extend_from_slice(&buf[..n]);
-                    if request.windows(4).any(|w| w == b"\r\n\r\n") {
-                        break;
-                    }
-                }
+                let request = read_request_header(&mut stream);
                 stream.write_all(response).unwrap();
-                requests.push(String::from_utf8_lossy(&request).to_string());
+                requests.push(request);
             }
             requests
         });
@@ -463,12 +436,14 @@ mod tests {
             b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nhell".to_vec(),
         );
 
-        let err = download_to_part_with_read_timeout(
+        let err = download_with_retry(
             &url,
             &part,
             None,
             &not_cancelled(),
             DOWNLOAD_READ_TIMEOUT,
+            0,
+            Duration::ZERO,
             |_, _| {},
         )
         .unwrap_err();
@@ -554,12 +529,14 @@ mod tests {
         let (url, server) =
             serve_once(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nhell".to_vec());
 
-        let err = download_to_part_with_read_timeout(
+        let err = download_with_retry(
             &url,
             &part,
             Some(10),
             &not_cancelled(),
             DOWNLOAD_READ_TIMEOUT,
+            0,
+            Duration::ZERO,
             |_, _| {},
         )
         .unwrap_err();
@@ -625,12 +602,14 @@ mod tests {
         let url = serve_stalled();
 
         let started = std::time::Instant::now();
-        let err = download_to_part_with_read_timeout(
+        let err = download_with_retry(
             &url,
             &part,
             None,
             &not_cancelled(),
             std::time::Duration::from_millis(200),
+            0,
+            std::time::Duration::ZERO,
             |_, _| {},
         )
         .unwrap_err();
@@ -654,12 +633,14 @@ mod tests {
         let thread_part = part.clone();
         let started = std::time::Instant::now();
         let handle = std::thread::spawn(move || {
-            download_to_part_with_read_timeout(
+            download_with_retry(
                 &url,
                 &thread_part,
                 None,
                 &thread_cancel,
                 std::time::Duration::from_millis(200),
+                0,
+                std::time::Duration::ZERO,
                 |_, _| {},
             )
         });
@@ -685,12 +666,14 @@ mod tests {
         let thread_part = part.clone();
         let started = std::time::Instant::now();
         let handle = std::thread::spawn(move || {
-            download_to_part_with_read_timeout(
+            download_with_retry(
                 &url,
                 &thread_part,
                 None,
                 &thread_cancel,
                 std::time::Duration::from_millis(200),
+                0,
+                std::time::Duration::ZERO,
                 |_, _| {},
             )
         });

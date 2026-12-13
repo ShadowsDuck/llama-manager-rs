@@ -6,6 +6,6 @@
 
 **Status:** ready-for-human
 
-- [x] retry อัตโนมัติสูงสุด 3 ครั้งแบบ exponential backoff
+- [x] retry อัตโนมัติสูงสุด 3 ครั้งแบบ exponential backoff (ลองใหม่ 3 ครั้งหลังครั้งแรก รวมสูงสุด 4 attempts)
 - [x] ไฟล์ .part คงอยู่ระหว่าง retry และ resume ต่อได้
 - [ ] ครบ 3 ครั้งแล้วยังไม่สำเร็จ → error ที่ผู้ใช้เห็น (pending user verify)

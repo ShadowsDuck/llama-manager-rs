@@ -642,6 +642,10 @@ pub fn extract_archive(src_archive: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn too_many_entries_error() -> String {
+    format!("Archive has more than {MAX_ARCHIVE_ENTRIES} entries; refusing to extract")
+}
+
 struct ExtractBudget {
     remaining_bytes: u64,
     entries: usize,
@@ -657,9 +661,7 @@ impl ExtractBudget {
 
     fn account_entry(&mut self) -> Result<(), String> {
         if self.entries >= MAX_ARCHIVE_ENTRIES {
-            return Err(format!(
-                "Archive has more than {MAX_ARCHIVE_ENTRIES} entries; refusing to extract"
-            ));
+            return Err(too_many_entries_error());
         }
         self.entries += 1;
         Ok(())
@@ -776,9 +778,7 @@ fn extract_zip(src_zip: &Path, dst_dir: &Path) -> Result<(), String> {
     let file = File::open(src_zip).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
     if archive.len() > MAX_ARCHIVE_ENTRIES {
-        return Err(format!(
-            "Archive has more than {MAX_ARCHIVE_ENTRIES} entries; refusing to extract"
-        ));
+        return Err(too_many_entries_error());
     }
     let mut budget = ExtractBudget::new();
     let mut links: Vec<ArchiveLink> = Vec::new();
