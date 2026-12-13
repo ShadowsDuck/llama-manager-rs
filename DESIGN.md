@@ -2,9 +2,9 @@
 name: llama-manager
 description: "Desktop control panel for llama.cpp backends, .gguf models, and llama-server instances."
 source:
-  theme: "llama-manager-rs/src/ui/theme.rs (apply_llama_dark_theme)"
-  sharedWidgets: "llama-manager-rs/src/ui/mod.rs"
-  shell: "llama-manager-rs/src/main.rs (render, main)"
+  theme: "src/ui/theme.rs (apply_llama_dark_theme)"
+  sharedWidgets: "src/ui/mod.rs"
+  shell: "src/main.rs (render, main)"
 mode: dark-only
 platforms:
   primary: "Windows x64 desktop"
@@ -101,7 +101,7 @@ icons: "Lucide (gpui_kit::assets::IconName), one family only"
 
 # Llama Manager — Design System
 
-> Target design specification. The visual direction is a layered, neutral dark desktop interface with a near-white primary action and one consistent emerald status accent. Source references: `llama-manager-rs/src/ui/theme.rs`, `llama-manager-rs/src/ui/mod.rs`, and `llama-manager-rs/src/main.rs`. These files describe where the implementation lives; this document defines the target. When the two disagree, update the implementation or record an explicit design decision rather than silently changing tokens.
+> Target design specification. The visual direction is a layered, neutral dark desktop interface with a near-white primary action and one consistent emerald status accent. Source references: `src/ui/theme.rs`, `src/ui/mod.rs`, and `src/main.rs`. These files describe where the implementation lives; this document defines the target. When the two disagree, update the implementation or record an explicit design decision rather than silently changing tokens.
 
 ## Overview
 

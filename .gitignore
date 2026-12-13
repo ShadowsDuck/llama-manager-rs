@@ -17,10 +17,10 @@ settings.json
 Thumbs.db
 
 # Rust
-/llama-manager-rs/target/
+/target/
 **/*.rs.bk
 
-# Legacy quarantine (see llama-manager-rs/docs/CLEANUP_PLAN.md)
+# Legacy quarantine (see docs/CLEANUP_PLAN.md)
 /legacy/
 
 # Matt tracker: .scratch/models/ is a feature directory of tickets, not model files

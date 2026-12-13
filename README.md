@@ -66,11 +66,10 @@ Built with **Rust 2024** and **GPUI Kit** — a native, GPU-accelerated UI with 
 ## Build & run
 
 ```powershell
-cd llama-manager-rs
 cargo build --release
 ```
 
-The executable is `llama-manager-rs/target/release/llama-manager-rs.exe`.
+The executable is `target/release/llama-manager-rs.exe`.
 
 For development:
 
@@ -117,7 +116,6 @@ The app data directory is resolved in this order:
 ## Project layout
 
 ```text
-llama-manager-rs/
 ├─ src/
 │  ├─ main.rs               # app state, window, shell (sidebar, topbar, toasts)
 │  ├─ backend_actions.rs    # commands: start/stop, import, download, install
@@ -133,7 +131,7 @@ llama-manager-rs/
 │  │  ├─ job_object.rs      # Windows Job Object containment
 │  │  └─ instance_lock.rs   # single-instance guard
 │  └─ ui/                   # overview, models, config, logs, releases, settings, theme
-├─ ../.scratch/             # issue tickets, specs, manual verification checklists
+├─ .scratch/             # issue tickets, specs, manual verification checklists
 └─ build.rs                 # 8 MB stack on Windows
 ```
 
@@ -143,7 +141,7 @@ For commands and workflow, see [`AGENTS.md`](AGENTS.md).
 
 ## Development
 
-Run from `llama-manager-rs/`:
+Run from the repo root:
 
 ```powershell
 cargo check --offline --all-targets

@@ -4,12 +4,12 @@
 
 Llama Manager — desktop app for managing `llama.cpp` backends and `.gguf` models.
 
-- Active: `llama-manager-rs/` (Rust 2024 + GPUI Kit). Primary target: Windows x64 (Linux/macOS incomplete).
+- Active: Rust crate at repo root (`Cargo.toml`, `src/`) (Rust 2024 + GPUI Kit). Primary target: Windows x64 (Linux/macOS incomplete).
 - Read only what the task needs. For architecture/behavior, trust the code and the relevant `.scratch/<feature>/issues/` tickets over docs. Report doc drift to the user.
 
 ## Commands
 
-Run from `llama-manager-rs/`. `--offline` is mandatory.
+Run from the repo root. `--offline` is mandatory.
 
 ```
 cargo check --offline --all-targets
