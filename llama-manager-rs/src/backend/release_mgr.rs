@@ -693,6 +693,10 @@ fn safe_relative_path(name: &str) -> Option<PathBuf> {
     (!out.as_os_str().is_empty()).then_some(out)
 }
 
+fn is_empty_relative_path(name: &str) -> bool {
+    normalize_relative(Path::new(name)).is_some_and(|p| p.as_os_str().is_empty())
+}
+
 /// Lexically normalises a relative path and returns `None` if it escapes root.
 fn normalize_relative(path: &Path) -> Option<PathBuf> {
     let mut out = PathBuf::new();
@@ -771,6 +775,11 @@ struct ArchiveLink {
 fn extract_zip(src_zip: &Path, dst_dir: &Path) -> Result<(), String> {
     let file = File::open(src_zip).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    if archive.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(format!(
+            "Archive has more than {MAX_ARCHIVE_ENTRIES} entries; refusing to extract"
+        ));
+    }
     let mut budget = ExtractBudget::new();
     let mut links: Vec<ArchiveLink> = Vec::new();
 
@@ -779,6 +788,9 @@ fn extract_zip(src_zip: &Path, dst_dir: &Path) -> Result<(), String> {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
         let entry_name = entry.name().map_err(|e| e.to_string())?;
         let Some(rel) = safe_relative_path(&entry_name) else {
+            if is_empty_relative_path(&entry_name) {
+                continue;
+            }
             return Err(format!("Unsafe path in archive: {}", entry_name));
         };
         if entry.is_dir() {
@@ -863,6 +875,11 @@ fn extract_tar<R: Read>(reader: R, dst_dir: &Path) -> Result<(), String> {
         }
 
         let Some(rel) = safe_relative_path(&path) else {
+            if is_empty_relative_path(&path) {
+                pending_link = None;
+                skip_bytes(&mut reader, padded(header.size))?;
+                continue;
+            }
             return Err(format!("Unsafe path in archive: {path}"));
         };
 
@@ -1413,6 +1430,53 @@ mod tests {
         extract_archive(&archive, &dst).unwrap();
 
         assert_eq!(fs::read(dst.join("libggml.so")).unwrap(), b"library");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extracts_tar_with_dot_root_entry_and_nested_dirs() {
+        let root = temp_root("tar-dot-root");
+        let dst = root.join("dst");
+        fs::create_dir_all(&dst).unwrap();
+        let mut tar = Vec::new();
+        push_tar_entry(&mut tar, ".", b'5', &[], "");
+        push_tar_entry(&mut tar, "./llama-b1/", b'5', &[], "");
+        push_tar_file(&mut tar, "./llama-b1/llama-server", b"binary");
+        push_tar_file(&mut tar, "./llama-b1/lib/libggml.so", b"library");
+        let archive = root.join("llama-b1-bin-ubuntu-x64.tar.gz");
+        fs::write(&archive, gzip(&finish_tar(tar))).unwrap();
+
+        extract_archive(&archive, &dst).unwrap();
+
+        assert_eq!(fs::read(dst.join("llama-server")).unwrap(), b"binary");
+        assert_eq!(
+            fs::read(dst.join("lib").join("libggml.so")).unwrap(),
+            b"library"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_zip_with_too_many_entries_before_extracting() {
+        let root = temp_root("zip-too-many");
+        let dst = root.join("dst");
+        fs::create_dir_all(&dst).unwrap();
+        let archive = root.join("many.zip");
+        {
+            let file = File::create(&archive).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            for i in 0..=MAX_ARCHIVE_ENTRIES {
+                zip.start_file(format!("f{i}.bin"), options).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+
+        let err = extract_archive(&archive, &dst).unwrap_err();
+
+        assert!(err.contains("more than"), "{err}");
+        assert!(err.contains("entries"), "{err}");
+        assert_eq!(fs::read_dir(&dst).unwrap().count(), 0);
         let _ = fs::remove_dir_all(&root);
     }
 

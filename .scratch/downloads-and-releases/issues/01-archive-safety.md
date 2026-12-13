@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] แตกไฟล์ที่มี ../ หรือ absolute path ถูกปฏิเสธ
-- [ ] เกิน 8 GiB หรือเกิน 20,000 entries ถูกปฏิเสธ
-- [ ] symlink/hardlink ไม่ชี้หลุดออกนอก dest
-- [ ] แตกไฟล์ปกติแล้วโครงสร้างโฟลเดอร์และตำแหน่ง llama-server ถูกต้อง
+- [x] แตกไฟล์ที่มี ../ หรือ absolute path ถูกปฏิเสธ
+- [x] เกิน 8 GiB หรือเกิน 20,000 entries ถูกปฏิเสธ
+- [x] symlink/hardlink ไม่ชี้หลุดออกนอก dest
+- [x] แตกไฟล์ปกติแล้วโครงสร้างโฟลเดอร์และตำแหน่ง llama-server ถูกต้อง
