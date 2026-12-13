@@ -10,3 +10,5 @@
 - [ ] ติดตั้ง `.tar.gz` บน macOS ได้ (pending user verify)
 - [x] ยังติดตั้ง `.zip` บน Windows ได้เหมือนเดิม
 - [ ] แตกไฟล์แล้วพบ llama-server ที่ root ของ backend และ Start ได้ (pending user verify — Linux/macOS)
+
+หมายเหตุ: แตกไฟล์จริง b13171 ทั้ง ubuntu-x64 และ macos-arm64 ด้วย `extract_archive` แล้ว `llama-server` อยู่ root (ELF/Mach-O) — เหลือติดตั้งและ Start บนเครื่อง Linux/macOS จริง

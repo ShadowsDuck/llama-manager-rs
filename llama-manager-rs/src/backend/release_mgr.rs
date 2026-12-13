@@ -1481,6 +1481,37 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a real release asset path in LLAMA_ASSET_PATH"]
+    fn extracts_real_release_asset_from_env() {
+        let Ok(path) = std::env::var("LLAMA_ASSET_PATH") else {
+            return;
+        };
+        let root = temp_root("real-asset");
+        let dst = root.join("dst");
+        fs::create_dir_all(&dst).unwrap();
+
+        extract_archive(Path::new(&path), &dst).unwrap();
+
+        let found = find_file_recursive(&dst, "llama-server", 0)
+            .expect("llama-server not found in extracted asset");
+        let mut magic = [0u8; 4];
+        File::open(&found).unwrap().read_exact(&mut magic).unwrap();
+        let is_elf = magic == [0x7f, b'E', b'L', b'F'];
+        let is_mach_o = magic == [0xfe, 0xed, 0xfa, 0xcf]
+            || magic == [0xcf, 0xfa, 0xed, 0xfe]
+            || magic == [0xca, 0xfe, 0xba, 0xbe];
+        assert!(is_elf || is_mach_o, "unexpected magic: {magic:02x?}");
+        let size = fs::metadata(&found).unwrap().len();
+        println!(
+            "server at {} ({} bytes, magic {:02x?})",
+            found.display(),
+            size,
+            magic
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn supported_archive_names() {
         assert!(is_supported_archive("llama-b1-bin-ubuntu-x64.tar.gz"));
         assert!(is_supported_archive("llama-b1-bin-win-cpu-x64.zip"));
