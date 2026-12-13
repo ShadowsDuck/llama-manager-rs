@@ -2375,9 +2375,6 @@ impl LlamaManagerApp {
                     }
                     cx.notify();
                 });
-                if snap.is_none() {
-                    break;
-                }
             }
         })
         .detach();

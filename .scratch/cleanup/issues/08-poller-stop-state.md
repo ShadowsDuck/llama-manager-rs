@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] poller หยุดตาม explicit state ที่กำหนด
-- [ ] พฤติกรรมการ poll เดิมไม่เปลี่ยน
+- [x] poller หยุดตาม explicit state ที่กำหนด (finished AtomicBool เท่านั้น, ถอด snap.is_none() ออก)
+- [ ] พฤติกรรมการ poll เดิมไม่เปลี่ยน (pending user verify)
