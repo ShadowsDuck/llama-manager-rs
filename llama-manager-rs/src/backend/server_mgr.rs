@@ -1025,7 +1025,7 @@ impl Drop for ServerRuntime {
     }
 }
 
-fn bin_has_matching(bin_dir: &Path, needle: &str) -> bool {
+fn file_name_contains(bin_dir: &Path, needle: &str) -> bool {
     fs::read_dir(bin_dir).is_ok_and(|entries| {
         entries.flatten().any(|e| {
             e.file_name()
@@ -1045,13 +1045,13 @@ fn infer_backend_variant(bin_dir: &Path) -> String {
             return suffix;
         }
     }
-    if bin_has_matching(bin_dir, "ggml-cuda") || bin_has_matching(bin_dir, "cudart") {
+    if file_name_contains(bin_dir, "ggml-cuda") || file_name_contains(bin_dir, "cudart") {
         return "cuda".into();
     }
-    if bin_has_matching(bin_dir, "ggml-vulkan") {
+    if file_name_contains(bin_dir, "ggml-vulkan") {
         return "vulkan".into();
     }
-    if bin_has_matching(bin_dir, "ggml-rocm") {
+    if file_name_contains(bin_dir, "ggml-rocm") {
         return "rocm".into();
     }
     "cpu".into()
@@ -1081,6 +1081,39 @@ fn vulkan_loader_present(bin_dir: &Path) -> bool {
     true
 }
 
+fn push_lib_check(report: &mut Vec<String>, present: bool, ok: &str, missing: String) {
+    if present {
+        report.push(ok.to_string());
+    } else {
+        report.push(missing);
+    }
+}
+
+pub fn backend_binary_healthy(bin_dir: &Path) -> bool {
+    if !bin_dir.join(server_exe_name()).exists() {
+        return false;
+    }
+    match infer_backend_variant(bin_dir).as_str() {
+        "cuda" => {
+            file_name_contains(bin_dir, "ggml-cuda")
+                && (!cfg!(target_os = "windows")
+                    || (file_name_contains(bin_dir, "cudart")
+                        && file_name_contains(bin_dir, "cublas")))
+        }
+        "vulkan" => {
+            file_name_contains(bin_dir, "ggml-vulkan")
+                && (cfg!(target_os = "macos") || vulkan_loader_present(bin_dir))
+        }
+        "rocm" => {
+            file_name_contains(bin_dir, "ggml-rocm")
+                && (!cfg!(target_os = "linux")
+                    || Path::new("/dev/kfd").exists()
+                    || Path::new("/opt/rocm").exists())
+        }
+        _ => true,
+    }
+}
+
 pub fn run_troubleshoot_checks(app_data_dir: &Path, bin_dir: &Path, port: u16) -> Vec<String> {
     let mut report = Vec::new();
     report.push(format!("[diag] App data dir: {}", app_data_dir.display()));
@@ -1096,68 +1129,67 @@ pub fn run_troubleshoot_checks(app_data_dir: &Path, bin_dir: &Path, port: u16) -
     }
     match infer_backend_variant(bin_dir).as_str() {
         "cuda" => {
-            if bin_has_matching(bin_dir, "ggml-cuda") {
-                report.push("[diag] OK: CUDA backend library (ggml-cuda) present".into());
-            } else {
-                report.push(format!(
+            push_lib_check(
+                &mut report,
+                file_name_contains(bin_dir, "ggml-cuda"),
+                "[diag] OK: CUDA backend library (ggml-cuda) present",
+                format!(
                     "[diag] MISSING: CUDA backend library (ggml-cuda) not found in {}",
                     bin_dir.display()
-                ));
-            }
+                ),
+            );
             if cfg!(target_os = "windows") {
-                if bin_has_matching(bin_dir, "cudart") {
-                    report.push("[diag] OK: CUDA runtime (cudart) present".into());
-                } else {
-                    report.push(
-                        "[diag] MISSING: CUDA runtime (cudart) not found; reinstall the CUDA backend"
-                            .into(),
-                    );
-                }
-                if bin_has_matching(bin_dir, "cublas") {
-                    report.push("[diag] OK: CUDA BLAS library (cublas) present".into());
-                } else {
-                    report.push(
-                        "[diag] MISSING: CUDA BLAS library (cublas) not found; reinstall the CUDA backend"
-                            .into(),
-                    );
-                }
+                push_lib_check(
+                    &mut report,
+                    file_name_contains(bin_dir, "cudart"),
+                    "[diag] OK: CUDA runtime (cudart) present",
+                    "[diag] MISSING: CUDA runtime (cudart) not found; reinstall the CUDA backend"
+                        .into(),
+                );
+                push_lib_check(
+                    &mut report,
+                    file_name_contains(bin_dir, "cublas"),
+                    "[diag] OK: CUDA BLAS library (cublas) present",
+                    "[diag] MISSING: CUDA BLAS library (cublas) not found; reinstall the CUDA backend".into(),
+                );
             }
         }
         "vulkan" => {
-            if bin_has_matching(bin_dir, "ggml-vulkan") {
-                report.push("[diag] OK: Vulkan backend library (ggml-vulkan) present".into());
-            } else {
-                report.push(format!(
+            push_lib_check(
+                &mut report,
+                file_name_contains(bin_dir, "ggml-vulkan"),
+                "[diag] OK: Vulkan backend library (ggml-vulkan) present",
+                format!(
                     "[diag] MISSING: Vulkan backend library (ggml-vulkan) not found in {}",
                     bin_dir.display()
-                ));
-            }
-            if cfg!(target_os = "macos") {
-                report.push("[diag] OK: Vulkan on macOS runs through MoltenVK".into());
-            } else if vulkan_loader_present(bin_dir) {
-                report.push("[diag] OK: Vulkan loader present".into());
-            } else {
-                report
-                    .push("[diag] MISSING: Vulkan loader not found; install the GPU driver".into());
+                ),
+            );
+            if !cfg!(target_os = "macos") {
+                push_lib_check(
+                    &mut report,
+                    vulkan_loader_present(bin_dir),
+                    "[diag] OK: Vulkan loader present",
+                    "[diag] MISSING: Vulkan loader not found; install the GPU driver".into(),
+                );
             }
         }
         "rocm" => {
-            if bin_has_matching(bin_dir, "rocm") {
-                report.push("[diag] OK: ROCm backend library present".into());
-            } else {
-                report.push(format!(
+            push_lib_check(
+                &mut report,
+                file_name_contains(bin_dir, "ggml-rocm"),
+                "[diag] OK: ROCm backend library present",
+                format!(
                     "[diag] MISSING: ROCm backend library not found in {}",
                     bin_dir.display()
-                ));
-            }
+                ),
+            );
             if cfg!(target_os = "linux") {
-                if Path::new("/dev/kfd").exists() || Path::new("/opt/rocm").exists() {
-                    report.push("[diag] OK: ROCm driver present".into());
-                } else {
-                    report.push(
-                        "[diag] MISSING: ROCm driver not found (/dev/kfd or /opt/rocm)".into(),
-                    );
-                }
+                push_lib_check(
+                    &mut report,
+                    Path::new("/dev/kfd").exists() || Path::new("/opt/rocm").exists(),
+                    "[diag] OK: ROCm driver present",
+                    "[diag] MISSING: ROCm driver not found (/dev/kfd or /opt/rocm)".into(),
+                );
             }
         }
         "metal" => {
@@ -1802,6 +1834,33 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&bare);
+    }
+
+    #[test]
+    fn backend_binary_health_follows_variant_libs() {
+        let root = diag_temp_dir("healthy");
+        assert!(backend_binary_healthy(&make_backend(&root, "b1-cpu", &[])));
+        assert!(!backend_binary_healthy(&make_backend(
+            &root,
+            "b2-cuda",
+            &[]
+        )));
+        assert!(!backend_binary_healthy(&make_backend(
+            &root,
+            "b3-vulkan",
+            &[]
+        )));
+        if !cfg!(target_os = "linux") {
+            assert!(backend_binary_healthy(&make_backend(
+                &root,
+                "b4-vulkan",
+                &["ggml-vulkan.dll", "vulkan-1.dll"]
+            )));
+        }
+        assert!(!backend_binary_healthy(
+            &root.join("backends").join("gone-cpu")
+        ));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

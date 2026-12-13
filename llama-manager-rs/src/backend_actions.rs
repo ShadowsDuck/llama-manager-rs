@@ -873,10 +873,17 @@ impl LlamaManagerApp {
             &self.app_data_dir,
             &self.app_settings.active_version,
         );
+        let previous_version = self.app_settings.active_version.clone();
+        let previous_backend = self.app_settings.active_backend.clone();
         if !self.app_settings.activate_version(id, &versions) {
             return false;
         }
-        let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
+        if let Err(e) = settings::save_settings(&self.bootstrap_dir, &self.app_settings) {
+            self.app_settings.active_version = previous_version;
+            self.app_settings.active_backend = previous_backend;
+            self.push_log(format!("[error] Failed to save active backend {id}: {e}"));
+            return false;
+        }
         self.refresh_versions_and_backends();
         self.push_log(format!("[release] Active backend set to {id}"));
         true
@@ -905,8 +912,7 @@ impl LlamaManagerApp {
     fn repair_active_pointer(&mut self) -> Vec<String> {
         let lines = release_mgr::repair_active_backend(
             &self.app_data_dir,
-            &mut self.app_settings.active_version,
-            &mut self.app_settings.active_backend,
+            &mut self.app_settings,
             &self.hw_info.recommended_backend,
             std::env::consts::OS,
         );
@@ -920,32 +926,89 @@ impl LlamaManagerApp {
     pub fn repair_backend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lines = self.repair_active_pointer();
         self.sync_release_installed_flags();
-        if lines.is_empty() {
-            self.push_toast(
-                ToastKind::Success,
-                "Backend OK",
-                "Active backend already matches an installed version.",
-                window,
-                cx,
-            );
-        } else {
-            for line in &lines {
-                self.push_log(line.clone());
-            }
-            self.push_toast(
-                ToastKind::Success,
-                "Backend Repaired",
-                format!(
-                    "Applied {} fix(es). Active: {}",
-                    lines.len(),
-                    self.app_settings.active_version
-                ),
-                window,
-                cx,
-            );
+        for line in &lines {
+            self.push_log(line.clone());
         }
+        let bin_dir = release_mgr::resolve_active_bin_dir(
+            &self.app_data_dir,
+            &self.app_settings.active_version,
+            &self.app_settings.active_backend,
+        );
         self.run_troubleshoot_diagnostics(cx);
+        if server_mgr::backend_binary_healthy(&bin_dir) {
+            if lines.is_empty() {
+                self.push_toast(
+                    ToastKind::Success,
+                    "Backend OK",
+                    "Active backend already matches an installed version.",
+                    window,
+                    cx,
+                );
+            } else {
+                self.push_toast(
+                    ToastKind::Success,
+                    "Backend Repaired",
+                    format!(
+                        "Applied {} fix(es). Active: {}",
+                        lines.len(),
+                        self.app_settings.active_version
+                    ),
+                    window,
+                    cx,
+                );
+            }
+        } else {
+            self.push_log(
+                "[repair] Active backend binary or GPU libraries are missing; reinstalling same version"
+                    .to_string(),
+            );
+            self.reinstall_active_backend(window, cx);
+        }
         cx.notify();
+    }
+
+    fn reinstall_active_backend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let version = self.app_settings.active_version.clone();
+        let variant = self.app_settings.active_backend.clone();
+        if version.is_empty() {
+            self.push_toast(
+                ToastKind::Warning,
+                "Backend Not Installed",
+                "No installed backend to repair. Install a release below.",
+                window,
+                cx,
+            );
+            return;
+        }
+        let tag = version.split('-').next().unwrap_or(&version).to_string();
+        let tag_for_lookup = tag.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { release_mgr::fetch_github_releases(&tag) })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                match res {
+                    Ok(list) => {
+                        if let Some(release) = list.into_iter().find(|r| r.tag == tag_for_lookup) {
+                            app.install_release_async(release, variant, window, cx);
+                        } else {
+                            let msg = format!(
+                                "Release {tag_for_lookup} is not in the latest releases; reinstall manually from Releases."
+                            );
+                            app.push_log(format!("[error] Repair reinstall: {msg}"));
+                            app.push_toast(ToastKind::Error, "Repair Failed", msg, window, cx);
+                        }
+                    }
+                    Err(e) => {
+                        app.push_log(format!("[error] Repair reinstall: {e}"));
+                        app.push_toast(ToastKind::Error, "Repair Failed", e, window, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn collect_server_config(&self, cx: &App) -> ServerConfig {

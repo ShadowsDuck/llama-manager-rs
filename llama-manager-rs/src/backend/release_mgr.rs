@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, atomic::AtomicBool};
 
 use super::models_mgr::{DownloadProgress, format_bytes};
+use super::settings::AppSettings;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -347,8 +348,7 @@ pub fn repair_variant_for_host(configured: &str, recommended: &str, os: &str) ->
 
 pub fn repair_active_backend(
     app_data_dir: &Path,
-    active_version: &mut String,
-    active_backend: &mut String,
+    settings: &mut AppSettings,
     recommended: &str,
     os: &str,
 ) -> Vec<String> {
@@ -366,52 +366,61 @@ pub fn repair_active_backend(
             )),
         }
     }
-    let host_variant = repair_variant_for_host(active_backend, recommended, os);
-    if host_variant != *active_backend {
+    let host_variant = repair_variant_for_host(&settings.active_backend, recommended, os);
+    if host_variant != settings.active_backend {
         lines.push(format!(
             "[repair] Backend variant {} is not usable on {os}; corrected to {host_variant}",
-            active_backend
+            settings.active_backend
         ));
-        *active_backend = host_variant.clone();
+        settings.active_backend = host_variant;
     }
-    let installed = get_installed_versions(app_data_dir, active_version);
+    let usable = |v: &InstalledVersionInfo| {
+        repair_variant_for_host(&v.variant, recommended, os) == v.variant
+    };
+    let installed = get_installed_versions(app_data_dir, &settings.active_version);
     if installed.is_empty() {
-        if !active_version.is_empty() {
+        if !settings.active_version.is_empty() {
             lines.push(format!(
-                "[repair] Active version {active_version} is not installed; cleared"
+                "[repair] Active version {} is not installed; cleared",
+                settings.active_version
             ));
-            active_version.clear();
+            settings.active_version.clear();
         }
         return lines;
     }
-    if let Some(current) = installed.iter().find(|v| &v.id == active_version) {
-        if current.variant != *active_backend {
+    if let Some(current) = installed
+        .iter()
+        .find(|v| v.id == settings.active_version)
+        .filter(|v| usable(v))
+    {
+        if current.variant != settings.active_backend {
             lines.push(format!(
                 "[repair] Active backend corrected to {} for {}",
                 current.variant, current.id
             ));
-            *active_backend = current.variant.clone();
+            settings.active_backend = current.variant.clone();
         }
         return lines;
     }
-    let pick = installed
+    let chosen = installed
         .iter()
-        .find(|v| v.variant == *active_backend)
-        .or_else(|| installed.iter().find(|v| v.variant == host_variant))
+        .find(|v| usable(v) && v.variant == settings.active_backend)
+        .or_else(|| installed.iter().find(|v| usable(v)))
         .or_else(|| installed.first())
         .expect("installed is non-empty");
+    let chosen_id = chosen.id.clone();
+    let chosen_variant = chosen.variant.clone();
     lines.push(format!(
         "[repair] Active version {} is not installed; activated {} ({})",
-        if active_version.is_empty() {
+        if settings.active_version.is_empty() {
             "<none>".to_string()
         } else {
-            active_version.clone()
+            settings.active_version.clone()
         },
-        pick.id,
-        pick.variant
+        chosen_id,
+        chosen_variant
     ));
-    *active_version = pick.id.clone();
-    *active_backend = pick.variant.clone();
+    settings.activate_version(&chosen_id, &installed);
     lines
 }
 
@@ -1361,6 +1370,18 @@ mod tests {
             score_primary_asset("llama-b1-bin-ubuntu-rocm-5.7-x64.tar.gz", "rocm"),
             15
         );
+        assert_eq!(
+            score_primary_asset("llama-b1-bin-ubuntu-rocm-10.0-x64.tar.gz", "rocm"),
+            15
+        );
+        assert_eq!(
+            score_primary_asset("llama-b1-bin-ubuntu-rocm-6.1-x64.tar.gz", "rocm"),
+            15
+        );
+        assert_eq!(
+            score_primary_asset("llama-b1-bin-ubuntu-rocm-6.0-x64.tar.gz", "rocm"),
+            15
+        );
         assert!(score_primary_asset("llama-b1-bin-ubuntu-cuda-12.8-x64.tar.gz", "rocm") < 0);
         assert!(score_primary_asset("llama-b1-bin-ubuntu-rocm-6.2-x64.tar.gz", "cpu") < 0);
         assert!(score_primary_asset("llama-b1-bin-ubuntu-rocm-6.2-x64.tar.gz", "cuda") < 0);
@@ -1412,6 +1433,16 @@ mod tests {
         );
     }
 
+    fn repair_settings(version: &str, backend: &str) -> AppSettings {
+        AppSettings {
+            models_dir: String::new(),
+            app_data_dir: String::new(),
+            active_backend: backend.to_string(),
+            active_version: version.to_string(),
+            default_model: String::new(),
+        }
+    }
+
     #[test]
     fn repair_active_backend_repoints_stale_active_version() {
         let root = temp_root("repair-active");
@@ -1420,25 +1451,38 @@ mod tests {
         create_backend(&backends, "b1000-cuda", exe);
         create_backend(&backends, "b2000-vulkan", exe);
 
-        let mut version = "b9999-cuda".to_string();
-        let mut backend = "cuda".to_string();
-        let lines = repair_active_backend(&root, &mut version, &mut backend, "cpu", "windows");
-        assert_eq!(version, "b1000-cuda");
-        assert_eq!(backend, "cuda");
+        let mut settings = repair_settings("b9999-cuda", "cuda");
+        let lines = repair_active_backend(&root, &mut settings, "cpu", "windows");
+        assert_eq!(settings.active_version, "b1000-cuda");
+        assert_eq!(settings.active_backend, "cuda");
         assert!(!lines.is_empty());
 
-        let mut version = "b2000-vulkan".to_string();
-        let mut backend = "cuda".to_string();
-        repair_active_backend(&root, &mut version, &mut backend, "cpu", "windows");
-        assert_eq!(version, "b2000-vulkan");
-        assert_eq!(backend, "vulkan");
+        let mut settings = repair_settings("b2000-vulkan", "cuda");
+        repair_active_backend(&root, &mut settings, "cpu", "windows");
+        assert_eq!(settings.active_version, "b2000-vulkan");
+        assert_eq!(settings.active_backend, "vulkan");
 
-        let mut version = "b1000-cuda".to_string();
-        let mut backend = "cuda".to_string();
-        let lines = repair_active_backend(&root, &mut version, &mut backend, "cpu", "windows");
-        assert_eq!(version, "b1000-cuda");
-        assert_eq!(backend, "cuda");
+        let mut settings = repair_settings("b1000-cuda", "cuda");
+        let lines = repair_active_backend(&root, &mut settings, "cpu", "windows");
+        assert_eq!(settings.active_version, "b1000-cuda");
+        assert_eq!(settings.active_backend, "cuda");
         assert!(lines.is_empty(), "{lines:?}");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn repair_active_backend_does_not_restore_host_unusable_variant() {
+        let root = temp_root("repair-host-variant");
+        let backends = root.join("backends");
+        let exe = server_exe_name();
+        create_backend(&backends, "b1000-rocm", exe);
+        create_backend(&backends, "b2000-cpu", exe);
+
+        let mut settings = repair_settings("b1000-rocm", "rocm");
+        repair_active_backend(&root, &mut settings, "vulkan", "windows");
+        assert_eq!(settings.active_version, "b2000-cpu");
+        assert_eq!(settings.active_backend, "cpu");
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -1446,11 +1490,10 @@ mod tests {
     #[test]
     fn repair_active_backend_clears_active_when_nothing_installed() {
         let root = temp_root("repair-empty");
-        let mut version = "b1000-rocm".to_string();
-        let mut backend = "rocm".to_string();
-        let lines = repair_active_backend(&root, &mut version, &mut backend, "vulkan", "windows");
-        assert_eq!(version, "");
-        assert_eq!(backend, "cpu");
+        let mut settings = repair_settings("b1000-rocm", "rocm");
+        let lines = repair_active_backend(&root, &mut settings, "vulkan", "windows");
+        assert_eq!(settings.active_version, "");
+        assert_eq!(settings.active_backend, "cpu");
         assert!(root.join("backends").is_dir());
         assert!(lines.iter().any(|l| l.contains("backends")), "{lines:?}");
         let _ = fs::remove_dir_all(&root);
