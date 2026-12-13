@@ -6,5 +6,6 @@
 
 **Status:** ready-for-human
 
+- ค่าที่ส่ง 0 ให้จริง: --temp, --top-p, --top-k, --min-p, --repeat-last-n (typical-p และ repeat-penalty ที่ 0 ยัง omit เพราะ --help ไม่ระบุความหมายของ 0 สำหรับสองค่านี้)
 - [ ] ตั้ง temp 0 → request ใช้ greedy จริง
 - [x] sampling = 0 → argument ยังถูกส่ง

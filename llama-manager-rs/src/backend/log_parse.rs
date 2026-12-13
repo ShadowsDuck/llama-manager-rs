@@ -1,5 +1,5 @@
 use crate::backend::gguf_parser::DetectedModelParams;
-use crate::backend::server_mgr::ServerConfig;
+use crate::backend::server_mgr::{GPU_LAYERS_ALL_THRESHOLD, ServerConfig};
 
 const MIB: f64 = 1024.0 * 1024.0;
 
@@ -198,7 +198,7 @@ fn offload_ratio(
     let layers = params.map(|p| p.block_count).unwrap_or(0);
     if layers > 0 {
         (cfg.gpu_layers as f64 / layers as f64).clamp(0.0, 1.0)
-    } else if cfg.gpu_layers >= 99 {
+    } else if cfg.gpu_layers >= GPU_LAYERS_ALL_THRESHOLD {
         1.0
     } else {
         0.0

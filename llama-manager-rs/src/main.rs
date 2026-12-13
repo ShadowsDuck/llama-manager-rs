@@ -209,7 +209,7 @@ impl LlamaManagerApp {
                 .min(0.0)
                 .max(backend::server_mgr::GPU_LAYERS_MAX as f32)
                 .step(1.0)
-                .default_value(99.0)
+                .default_value(backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD as f32)
         });
         let threads_slider = cx.new(|_| {
             SliderState::new()
@@ -313,7 +313,7 @@ impl LlamaManagerApp {
             llama_pids,
             backend_installed: false,
             exec_mode: ExecMode::GpuOnly,
-            gpu_layers: 99,
+            gpu_layers: backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD as u32,
             cpu_threads: default_threads as u32,
             flash_attention: true,
             router_mode: false,

@@ -1212,9 +1212,15 @@ impl LlamaManagerApp {
                                     let _ = weak.update(cx, |this, cx| {
                                         if indices.contains(&0) {
                                             this.exec_mode = ExecMode::GpuOnly;
-                                            this.gpu_layers = 99;
+                                            this.gpu_layers =
+                                                crate::backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD
+                                                    as u32;
                                             this.ngl_slider.update(cx, |slider, cx| {
-                                                slider.set_value(99.0, window, cx);
+                                                slider.set_value(
+                                                    crate::backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD as f32,
+                                                    window,
+                                                    cx,
+                                                );
                                             });
                                         } else if indices.contains(&1) {
                                             this.exec_mode = ExecMode::Custom;
@@ -2862,7 +2868,10 @@ impl LlamaManagerApp {
                         },
                         gpu: if cfg.execution_mode == "cpu" {
                             "CPU only".to_string()
-                        } else if cfg.execution_mode == "gpu" && cfg.gpu_layers >= 99 {
+                        } else if cfg.execution_mode == "gpu"
+                            && cfg.gpu_layers
+                                >= crate::backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD
+                        {
                             "Auto".to_string()
                         } else {
                             format!("Manual · {}", cfg.gpu_layers.max(0))

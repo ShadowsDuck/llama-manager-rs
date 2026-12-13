@@ -17,7 +17,7 @@ use super::log_store::{InstanceSnapshot, LogSource, LogStore};
 use super::release_mgr::server_exe_name;
 
 pub const GPU_LAYERS_MAX: i32 = 999;
-pub const GPU_LAYERS_SENTINEL: i32 = 99;
+pub const GPU_LAYERS_ALL_THRESHOLD: i32 = 99;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,7 +100,7 @@ impl Default for ServerConfig {
             execution_mode: "gpu".into(),
             host: "127.0.0.1".into(),
             port: 8080,
-            gpu_layers: 99,
+            gpu_layers: GPU_LAYERS_ALL_THRESHOLD,
             context_size: 4096,
             threads: 0,
             batch_size: 512,
@@ -482,7 +482,7 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
     if is_cpu_only {
         args.extend(["-ngl".into(), "0".into(), "--device".into(), "none".into()]);
     } else if cfg.execution_mode == "gpu" {
-        if cfg.gpu_layers <= 0 || cfg.gpu_layers >= GPU_LAYERS_SENTINEL {
+        if cfg.gpu_layers <= 0 || cfg.gpu_layers >= GPU_LAYERS_ALL_THRESHOLD {
             args.extend(["-ngl".into(), "all".into()]);
         } else {
             args.extend(["-ngl".into(), cfg.gpu_layers.to_string()]);
@@ -1078,7 +1078,7 @@ mod tests {
         let mut cfg = ServerConfig {
             model_path: "models/qwen.gguf".into(),
             execution_mode: "gpu".into(),
-            gpu_layers: 99,
+            gpu_layers: GPU_LAYERS_ALL_THRESHOLD,
             flash_attention: true,
             ..Default::default()
         };
@@ -1171,7 +1171,7 @@ mod tests {
         let auto = ServerConfig {
             model_path: "models/big.gguf".into(),
             execution_mode: "gpu".into(),
-            gpu_layers: GPU_LAYERS_SENTINEL,
+            gpu_layers: GPU_LAYERS_ALL_THRESHOLD,
             ..Default::default()
         };
         let args = build_server_args(&auto);
