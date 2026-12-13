@@ -49,7 +49,6 @@ pub struct LlamaManagerApp {
     pub download_cancel: Arc<AtomicBool>,
     pub active_download: Option<backend::models_mgr::DownloadProgress>,
     pub next_toast_id: u64,
-    pub troubleshoot_report: Vec<SharedString>,
     pub releases_loading: bool,
 
     pub focus_handle: FocusHandle,
@@ -295,7 +294,6 @@ impl LlamaManagerApp {
             download_cancel: Arc::new(AtomicBool::new(false)),
             active_download: None,
             next_toast_id: 1,
-            troubleshoot_report: Vec::new(),
             releases_loading: false,
 
             focus_handle: cx.focus_handle(),

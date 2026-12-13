@@ -4,7 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** wontfix
+
+**Note:** ผู้ใช้ไม่ต้องการฟีเจอร์ Troubleshoot/Repair — ลบออกทั้งหมดแล้ว
 
 - [ ] Diagnostics ตรวจ GPU runtime libs (CUDA/Vulkan) ได้
 - [ ] Diagnostics ตรวจพอร์ตว่างได้

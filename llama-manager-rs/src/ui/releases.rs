@@ -21,7 +21,6 @@ impl LlamaManagerApp {
     ) -> impl IntoElement {
         let theme = cx.theme();
         let rel_len = self.releases.len();
-        let diag_lines = self.troubleshoot_report.clone();
         let active_ver = self
             .installed_versions
             .iter()
@@ -45,16 +44,6 @@ impl LlamaManagerApp {
             .w_full()
             .min_w_0()
             .gap(px(16.))
-            .when(!diag_lines.is_empty(), |col| {
-                col.child(crate::ui::troubleshoot_report_card(
-                    &diag_lines,
-                    cx.listener(|this, _, _, cx| {
-                        this.troubleshoot_report.clear();
-                        cx.notify();
-                    }),
-                    cx,
-                ))
-            })
             // 1. Active llama.cpp Installation
             .child(
                 surface_card(cx)
@@ -67,23 +56,6 @@ impl LlamaManagerApp {
                                 .flex_wrap()
                                 .gap(px(8.))
                                 .items_center()
-                                .child(
-                                    crate::ui::btn("rel-troubleshoot-btn")
-                                        .small()
-                                        .label("Troubleshoot")
-                                        .icon(LucideIcon::Wrench)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.run_troubleshoot_diagnostics(cx);
-                                        })))
-                                .child(
-                                    crate::ui::btn("rel-repair-btn")
-                                        .small()
-                                        .label("Repair")
-                                        .icon(LucideIcon::Hammer)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.repair_backend(window, cx);
-                                        })),
-                                )
                                 .child(if self.backend_installed {
                                     success_badge("Installed")
                                 } else {

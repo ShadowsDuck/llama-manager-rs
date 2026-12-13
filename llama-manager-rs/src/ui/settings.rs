@@ -25,7 +25,6 @@ impl LlamaManagerApp {
             .map(|b| b.name.clone())
             .unwrap_or_else(|| "None".into());
 
-        let diag_lines = self.troubleshoot_report.clone();
         let default_model = self.app_settings.default_model.clone();
         let default_missing = !self.models_loading
             && !default_model.is_empty()
@@ -37,16 +36,6 @@ impl LlamaManagerApp {
             .w_full()
             .min_w_0()
             .gap(px(16.))
-            .when(!diag_lines.is_empty(), |col| {
-                col.child(crate::ui::troubleshoot_report_card(
-                    &diag_lines,
-                    cx.listener(|this, _, _, cx| {
-                        this.troubleshoot_report.clear();
-                        cx.notify();
-                    }),
-                    cx,
-                ))
-            })
             // 1. Compute Backends & Hardware Acceleration
             .child(
                 surface_card(cx)
@@ -59,23 +48,6 @@ impl LlamaManagerApp {
                                 .flex_wrap()
                                 .gap(px(8.))
                                 .items_center()
-                                .child(
-                                    crate::ui::btn("settings-troubleshoot")
-                                        .small()
-                                        .label("Troubleshoot")
-                                        .icon(LucideIcon::Wrench)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.run_troubleshoot_diagnostics(cx);
-                                        })))
-                                .child(
-                                    crate::ui::btn("settings-repair-btn")
-                                        .small()
-                                        .label("Repair")
-                                        .icon(LucideIcon::Hammer)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.repair_backend(window, cx);
-                                        })),
-                                )
                                 .child(accent_badge(active_backend_name))
                                 .into_any_element(),
                         ),

@@ -923,94 +923,6 @@ impl LlamaManagerApp {
         lines
     }
 
-    pub fn repair_backend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lines = self.repair_active_pointer();
-        self.sync_release_installed_flags();
-        for line in &lines {
-            self.push_log(line.clone());
-        }
-        let bin_dir = release_mgr::resolve_active_bin_dir(
-            &self.app_data_dir,
-            &self.app_settings.active_version,
-            &self.app_settings.active_backend,
-        );
-        self.run_troubleshoot_diagnostics(cx);
-        if server_mgr::backend_binary_healthy(&bin_dir) {
-            if lines.is_empty() {
-                self.push_toast(
-                    ToastKind::Success,
-                    "Backend OK",
-                    "Active backend already matches an installed version.",
-                    window,
-                    cx,
-                );
-            } else {
-                self.push_toast(
-                    ToastKind::Success,
-                    "Backend Repaired",
-                    format!(
-                        "Applied {} fix(es). Active: {}",
-                        lines.len(),
-                        self.app_settings.active_version
-                    ),
-                    window,
-                    cx,
-                );
-            }
-        } else {
-            self.push_log(
-                "[repair] Active backend binary or GPU libraries are missing; reinstalling same version"
-                    .to_string(),
-            );
-            self.reinstall_active_backend(window, cx);
-        }
-        cx.notify();
-    }
-
-    fn reinstall_active_backend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let version = self.app_settings.active_version.clone();
-        let variant = self.app_settings.active_backend.clone();
-        if version.is_empty() {
-            self.push_toast(
-                ToastKind::Warning,
-                "Backend Not Installed",
-                "No installed backend to repair. Install a release below.",
-                window,
-                cx,
-            );
-            return;
-        }
-        let tag = version.split('-').next().unwrap_or(&version).to_string();
-        let tag_for_lookup = tag.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { release_mgr::fetch_github_releases(&tag) })
-                .await;
-            let _ = this.update_in(cx, |app, window, cx| {
-                match res {
-                    Ok(list) => {
-                        if let Some(release) = list.into_iter().find(|r| r.tag == tag_for_lookup) {
-                            app.install_release_async(release, variant, window, cx);
-                        } else {
-                            let msg = format!(
-                                "Release {tag_for_lookup} is not in the latest releases; reinstall manually from Releases."
-                            );
-                            app.push_log(format!("[error] Repair reinstall: {msg}"));
-                            app.push_toast(ToastKind::Error, "Repair Failed", msg, window, cx);
-                        }
-                    }
-                    Err(e) => {
-                        app.push_log(format!("[error] Repair reinstall: {e}"));
-                        app.push_toast(ToastKind::Error, "Repair Failed", e, window, cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     pub fn collect_server_config(&self, cx: &App) -> ServerConfig {
         let mut cfg = ServerConfig {
             model_path: self.active_model_path(cx).unwrap_or_default(),
@@ -2440,30 +2352,6 @@ impl LlamaManagerApp {
             }
         })
         .detach();
-    }
-
-    pub fn run_troubleshoot_diagnostics(&mut self, cx: &mut Context<Self>) {
-        let port: u16 = self
-            .port_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse()
-            .unwrap_or(8080);
-        let bin_dir = release_mgr::resolve_active_bin_dir(
-            &self.app_data_dir,
-            &self.app_settings.active_version,
-            &self.app_settings.active_backend,
-        );
-        let lines = server_mgr::run_troubleshoot_checks(&self.app_data_dir, &bin_dir, port);
-        self.troubleshoot_report = lines
-            .iter()
-            .map(|s| SharedString::from(s.clone()))
-            .collect();
-        for l in &lines {
-            self.push_log(l.clone());
-        }
-        cx.notify();
     }
 
     fn spawn_download_poller(
