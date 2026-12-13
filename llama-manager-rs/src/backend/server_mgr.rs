@@ -16,7 +16,7 @@ use super::job_object::JobHandle;
 use super::log_store::{InstanceSnapshot, LogSource, LogStore};
 use super::release_mgr::server_exe_name;
 
-pub const GPU_LAYERS_MAX: i32 = 999;
+pub const GPU_LAYERS_MAX: i32 = 99;
 pub const GPU_LAYERS_ALL_THRESHOLD: i32 = 99;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1158,15 +1158,18 @@ mod tests {
     }
 
     #[test]
-    fn ngl_above_99_and_auto_all() {
+    fn ngl_at_max_and_auto_all() {
         let custom = ServerConfig {
             model_path: "models/big.gguf".into(),
             execution_mode: "custom".into(),
-            gpu_layers: 150,
+            gpu_layers: GPU_LAYERS_MAX,
             ..Default::default()
         };
         let args = build_server_args(&custom);
-        assert!(args.windows(2).any(|w| w == ["-ngl", "150"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "-ngl" && w[1] == GPU_LAYERS_MAX.to_string())
+        );
 
         let auto = ServerConfig {
             model_path: "models/big.gguf".into(),

@@ -2866,7 +2866,7 @@ impl LlamaManagerApp {
                         } else {
                             cfg.context_size.to_string()
                         },
-                        gpu: if cfg.execution_mode == "cpu" {
+                        gpu: if cfg.execution_mode == "cpu" || cfg.gpu_layers <= 0 {
                             "CPU only".to_string()
                         } else if cfg.execution_mode == "gpu"
                             && cfg.gpu_layers

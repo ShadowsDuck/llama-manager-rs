@@ -245,11 +245,7 @@ impl LlamaManagerApp {
                     .round()
                     .clamp(0.0, backend::server_mgr::GPU_LAYERS_MAX as f32) as u32;
             this.gpu_layers = layers;
-            this.exec_mode = if layers == 0 {
-                ExecMode::CpuOnly
-            } else {
-                ExecMode::Custom
-            };
+            this.exec_mode = ExecMode::Custom;
             cx.notify();
         });
         let sub_threads = cx.subscribe(&threads_slider, move |this, _, event: &SliderEvent, cx| {
