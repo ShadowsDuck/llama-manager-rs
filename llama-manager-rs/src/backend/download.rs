@@ -11,7 +11,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CHUNK_BYTES: usize = 128 * 1024;
 
@@ -19,6 +19,22 @@ pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const API_READ_TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const DOWNLOAD_CANCELLED: &str = "Download cancelled";
+const MAX_DOWNLOAD_RETRIES: usize = 3;
+const RETRY_BASE_DELAY: Duration = Duration::from_secs(1);
+
+struct AttemptFailure {
+    message: String,
+    retryable: bool,
+}
+
+impl AttemptFailure {
+    fn new(message: impl Into<String>, retryable: bool) -> Self {
+        Self {
+            message: message.into(),
+            retryable,
+        }
+    }
+}
 
 pub(crate) fn http_agent(read_timeout: Duration) -> ureq::Agent {
     ureq::AgentBuilder::new()
@@ -42,12 +58,14 @@ pub fn download_to_part(
     cancel: &Arc<AtomicBool>,
     on_chunk: impl FnMut(u64, u64),
 ) -> Result<u64, String> {
-    download_to_part_with_read_timeout(
+    download_with_retry(
         url,
         part_path,
         expected_total,
         cancel,
         DOWNLOAD_READ_TIMEOUT,
+        MAX_DOWNLOAD_RETRIES,
+        RETRY_BASE_DELAY,
         on_chunk,
     )
 }
@@ -58,14 +76,92 @@ fn download_cancelled(cancel: &Arc<AtomicBool>) -> Option<String> {
         .then(|| DOWNLOAD_CANCELLED.to_string())
 }
 
+#[cfg(test)]
 fn download_to_part_with_read_timeout(
     url: &str,
     part_path: &Path,
     expected_total: Option<u64>,
     cancel: &Arc<AtomicBool>,
     read_timeout: Duration,
+    on_chunk: impl FnMut(u64, u64),
+) -> Result<u64, String> {
+    download_with_retry(
+        url,
+        part_path,
+        expected_total,
+        cancel,
+        read_timeout,
+        0,
+        Duration::ZERO,
+        on_chunk,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn download_with_retry(
+    url: &str,
+    part_path: &Path,
+    expected_total: Option<u64>,
+    cancel: &Arc<AtomicBool>,
+    read_timeout: Duration,
+    max_retries: usize,
+    base_delay: Duration,
     mut on_chunk: impl FnMut(u64, u64),
 ) -> Result<u64, String> {
+    let mut retries_done = 0usize;
+    loop {
+        match download_once(
+            url,
+            part_path,
+            expected_total,
+            cancel,
+            read_timeout,
+            &mut on_chunk,
+        ) {
+            Ok(bytes) => return Ok(bytes),
+            Err(fail) => {
+                if let Some(err) = download_cancelled(cancel) {
+                    return Err(err);
+                }
+                if !fail.retryable || retries_done >= max_retries {
+                    let attempts = retries_done + 1;
+                    return Err(if attempts > 1 {
+                        format!("{} (failed after {attempts} attempts)", fail.message)
+                    } else {
+                        fail.message
+                    });
+                }
+                retries_done += 1;
+                let factor = 1u32 << (retries_done - 1).min(30);
+                let delay = base_delay.checked_mul(factor).unwrap_or(base_delay);
+                sleep_backoff(delay, cancel)?;
+            }
+        }
+    }
+}
+
+fn sleep_backoff(delay: Duration, cancel: &Arc<AtomicBool>) -> Result<(), String> {
+    let deadline = Instant::now() + delay;
+    loop {
+        if let Some(err) = download_cancelled(cancel) {
+            return Err(err);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(());
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+}
+
+fn download_once(
+    url: &str,
+    part_path: &Path,
+    expected_total: Option<u64>,
+    cancel: &Arc<AtomicBool>,
+    read_timeout: Duration,
+    mut on_chunk: impl FnMut(u64, u64),
+) -> Result<u64, AttemptFailure> {
     let existing = std::fs::metadata(part_path).map(|m| m.len()).unwrap_or(0);
     let agent = http_agent(read_timeout);
     let mut req = agent.get(url).set("User-Agent", "llama-manager");
@@ -85,21 +181,32 @@ fn download_to_part_with_read_timeout(
             if total == Some(existing) {
                 return Ok(existing);
             }
-            return Err(format!(
-                "Download failed: server rejected resume at byte {existing}"
+            return Err(AttemptFailure::new(
+                format!("Download failed: server rejected resume at byte {existing}"),
+                false,
             ));
         }
         Err(e) => {
             if let Some(err) = download_cancelled(cancel) {
-                return Err(err);
+                return Err(AttemptFailure::new(err, false));
             }
-            return Err(format!("Download failed: {e}"));
+            let retryable = match &e {
+                ureq::Error::Status(code, _) => *code >= 500,
+                ureq::Error::Transport(_) => true,
+            };
+            return Err(AttemptFailure::new(
+                format!("Download failed: {e}"),
+                retryable,
+            ));
         }
     };
 
     let status = resp.status();
     if status != 200 && status != 206 {
-        return Err(format!("Download failed: unexpected HTTP status {status}"));
+        return Err(AttemptFailure::new(
+            format!("Download failed: unexpected HTTP status {status}"),
+            status >= 500,
+        ));
     }
 
     let content_len = resp
@@ -107,14 +214,24 @@ fn download_to_part_with_read_timeout(
         .and_then(|v| v.trim().parse::<u64>().ok());
 
     let (start, total) = if status == 206 {
-        let range = resp
-            .header("content-range")
-            .ok_or("Download failed: server sent 206 without Content-Range")?;
-        let (range_start, range_total) = parse_content_range(range)
-            .ok_or_else(|| format!("Download failed: invalid Content-Range '{range}'"))?;
+        let range = resp.header("content-range").ok_or_else(|| {
+            AttemptFailure::new(
+                "Download failed: server sent 206 without Content-Range",
+                false,
+            )
+        })?;
+        let (range_start, range_total) = parse_content_range(range).ok_or_else(|| {
+            AttemptFailure::new(
+                format!("Download failed: invalid Content-Range '{range}'"),
+                false,
+            )
+        })?;
         if range_start != existing {
-            return Err(format!(
-                "Download failed: server resumed at byte {range_start} but the partial file has {existing} bytes"
+            return Err(AttemptFailure::new(
+                format!(
+                    "Download failed: server resumed at byte {range_start} but the partial file has {existing} bytes"
+                ),
+                false,
             ));
         }
         let total = range_total
@@ -135,9 +252,11 @@ fn download_to_part_with_read_timeout(
         OpenOptions::new()
             .append(true)
             .open(part_path)
-            .map_err(|e| format!("Cannot open partial download: {e}"))?
+            .map_err(|e| AttemptFailure::new(format!("Cannot open partial download: {e}"), false))?
     } else {
-        File::create(part_path).map_err(|e| format!("Cannot create partial download: {e}"))?
+        File::create(part_path).map_err(|e| {
+            AttemptFailure::new(format!("Cannot create partial download: {e}"), false)
+        })?
     };
 
     let mut reader = resp.into_reader();
@@ -147,43 +266,51 @@ fn download_to_part_with_read_timeout(
 
     loop {
         if let Some(err) = download_cancelled(cancel) {
-            return Err(err);
+            return Err(AttemptFailure::new(err, false));
         }
         let n = match reader.read(&mut buf) {
             Ok(n) => n,
             Err(e) => {
                 if let Some(err) = download_cancelled(cancel) {
-                    return Err(err);
+                    return Err(AttemptFailure::new(err, false));
                 }
-                return Err(format!("Download interrupted: {e}"));
+                return Err(AttemptFailure::new(
+                    format!("Download interrupted: {e}"),
+                    true,
+                ));
             }
         };
         if n == 0 {
             break;
         }
-        file.write_all(&buf[..n])
-            .map_err(|e| format!("Cannot write partial download: {e}"))?;
+        file.write_all(&buf[..n]).map_err(|e| {
+            AttemptFailure::new(format!("Cannot write partial download: {e}"), false)
+        })?;
         received += n as u64;
         if total > 0 && received > total {
-            return Err(format!(
-                "Download failed: server sent more than the declared {total} bytes"
+            return Err(AttemptFailure::new(
+                format!("Download failed: server sent more than the declared {total} bytes"),
+                false,
             ));
         }
         on_chunk(received, total);
     }
 
     file.flush()
-        .map_err(|e| format!("Cannot flush partial download: {e}"))?;
+        .map_err(|e| AttemptFailure::new(format!("Cannot flush partial download: {e}"), false))?;
     let actual = file
         .metadata()
-        .map_err(|e| format!("Cannot stat partial download: {e}"))?
+        .map_err(|e| AttemptFailure::new(format!("Cannot stat partial download: {e}"), false))?
         .len();
     drop(file);
 
     if total > 0 && actual != total {
-        return Err(format!(
-            "Download incomplete: saved {actual} of {total} bytes; kept {} for resume",
-            part_path.display()
+        return Err(AttemptFailure::new(
+            format!(
+                "Download incomplete: saved {actual} of {total} bytes; kept {} for resume",
+                part_path.display()
+            ),
+            true,
         ));
     }
 
@@ -228,6 +355,33 @@ mod tests {
             }
             stream.write_all(&response).unwrap();
             String::from_utf8_lossy(&request).to_string()
+        });
+        (format!("http://{addr}/file.bin"), handle)
+    }
+
+    fn serve_sequence(responses: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for response in &responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 1024];
+                loop {
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                    if request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                stream.write_all(response).unwrap();
+                requests.push(String::from_utf8_lossy(&request).to_string());
+            }
+            requests
         });
         (format!("http://{addr}/file.bin"), handle)
     }
@@ -309,7 +463,15 @@ mod tests {
             b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nhell".to_vec(),
         );
 
-        let err = download_to_part(&url, &part, None, &not_cancelled(), |_, _| {}).unwrap_err();
+        let err = download_to_part_with_read_timeout(
+            &url,
+            &part,
+            None,
+            &not_cancelled(),
+            DOWNLOAD_READ_TIMEOUT,
+            |_, _| {},
+        )
+        .unwrap_err();
         server.join().unwrap();
 
         assert!(
@@ -392,7 +554,15 @@ mod tests {
         let (url, server) =
             serve_once(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nhell".to_vec());
 
-        let err = download_to_part(&url, &part, Some(10), &not_cancelled(), |_, _| {}).unwrap_err();
+        let err = download_to_part_with_read_timeout(
+            &url,
+            &part,
+            Some(10),
+            &not_cancelled(),
+            DOWNLOAD_READ_TIMEOUT,
+            |_, _| {},
+        )
+        .unwrap_err();
         server.join().unwrap();
 
         assert!(err.contains("incomplete"), "unexpected error: {err}");
@@ -549,6 +719,102 @@ mod tests {
             "{download}"
         );
         assert!(download.contains("timeout_read: Some(120s)"), "{download}");
+    }
+
+    #[test]
+    fn retries_interrupted_download_and_resumes_from_part() {
+        let (dir, part) = temp_part("retry-resume");
+        let (url, server) = serve_sequence(vec![
+            b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123".to_vec(),
+            b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\nConnection: close\r\n\r\n456789".to_vec(),
+        ]);
+
+        let bytes = download_with_retry(
+            &url,
+            &part,
+            None,
+            &not_cancelled(),
+            DOWNLOAD_READ_TIMEOUT,
+            3,
+            std::time::Duration::from_millis(10),
+            |_, _| {},
+        )
+        .unwrap();
+        let requests = server.join().unwrap();
+
+        assert_eq!(bytes, 10);
+        assert_eq!(std::fs::read(&part).unwrap(), b"0123456789");
+        assert_eq!(requests.len(), 2);
+        assert!(
+            requests[1].to_lowercase().contains("range: bytes=4-"),
+            "retry did not resume: {}",
+            requests[1]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gives_up_after_retries_and_keeps_part() {
+        let (dir, part) = temp_part("retry-give-up");
+        let truncated =
+            b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123".to_vec();
+        let (url, server) = serve_sequence(vec![truncated; 4]);
+
+        let err = download_with_retry(
+            &url,
+            &part,
+            None,
+            &not_cancelled(),
+            DOWNLOAD_READ_TIMEOUT,
+            3,
+            std::time::Duration::from_millis(10),
+            |_, _| {},
+        )
+        .unwrap_err();
+        let requests = server.join().unwrap();
+
+        assert!(err.contains("after 4 attempts"), "unexpected error: {err}");
+        assert_eq!(requests.len(), 4);
+        assert_eq!(std::fs::read(&part).unwrap(), b"0123");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancel_during_backoff_stops_without_waiting() {
+        let (dir, part) = temp_part("retry-cancel");
+        let truncated =
+            b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123".to_vec();
+        let (url, server) = serve_sequence(vec![truncated]);
+        let cancel = not_cancelled();
+        let thread_cancel = cancel.clone();
+        let thread_part = part.clone();
+        let thread_url = url.clone();
+        let started = std::time::Instant::now();
+        let handle = std::thread::spawn(move || {
+            download_with_retry(
+                &thread_url,
+                &thread_part,
+                None,
+                &thread_cancel,
+                DOWNLOAD_READ_TIMEOUT,
+                3,
+                std::time::Duration::from_secs(30),
+                |_, _| {},
+            )
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        cancel.store(true, Ordering::SeqCst);
+
+        let err = handle.join().unwrap().unwrap_err();
+        server.join().unwrap();
+
+        assert_eq!(err, DOWNLOAD_CANCELLED);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

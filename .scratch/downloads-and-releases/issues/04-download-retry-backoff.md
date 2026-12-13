@@ -4,8 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] retry อัตโนมัติสูงสุด 3 ครั้งแบบ exponential backoff
-- [ ] ไฟล์ .part คงอยู่ระหว่าง retry และ resume ต่อได้
-- [ ] ครบ 3 ครั้งแล้วยังไม่สำเร็จ → error ที่ผู้ใช้เห็น
+- [x] retry อัตโนมัติสูงสุด 3 ครั้งแบบ exponential backoff
+- [x] ไฟล์ .part คงอยู่ระหว่าง retry และ resume ต่อได้
+- [ ] ครบ 3 ครั้งแล้วยังไม่สำเร็จ → error ที่ผู้ใช้เห็น (pending user verify)
