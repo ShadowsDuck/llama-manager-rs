@@ -117,16 +117,12 @@ impl LlamaManagerApp {
             .min_h_0()
             .min_w_0()
             .child(div().flex_1().min_h_0().min_w_0().child(work))
-            .child(self.render_command_bar(window, cx))
+            .child(self.render_command_bar(cx))
     }
 
     /// Bottom command preview, mirroring the demo footer: the exact
     /// arguments the current panel settings would launch with.
-    fn render_command_bar(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_command_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let scan_disabled = self.models_loading;
         let command = if self.selected_model().is_some() {

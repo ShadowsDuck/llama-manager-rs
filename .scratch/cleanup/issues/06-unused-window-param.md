@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] ไม่มี _window ที่ไม่ถูกใช้เหลืออยู่
-- [ ] โค้ดที่เรียกใช้ยังทำงานเหมือนเดิมทุกจุด
+- [x] ไม่มี _window ที่ไม่ถูกใช้เหลืออยู่ (ยกเว้น paint() ใน overview.rs ที่ trait บังคับ signature)
+- [x] โค้ดที่เรียกใช้ยังทำงานเหมือนเดิมทุกจุด

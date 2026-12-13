@@ -755,7 +755,6 @@ impl LlamaManagerApp {
         id: &'static str,
         tab: Tab,
         icon: LucideIcon,
-        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let active = self.active_tab == tab;
@@ -907,35 +906,30 @@ impl Render for LlamaManagerApp {
                                                 "nav-overview",
                                                 Tab::Overview,
                                                 LucideIcon::LayoutDashboard,
-                                                window,
                                                 cx,
                                             ))
                                             .child(self.nav_button(
                                                 "nav-models",
                                                 Tab::Models,
                                                 LucideIcon::Layers,
-                                                window,
                                                 cx,
                                             ))
                                             .child(self.nav_button(
                                                 "nav-logs",
                                                 Tab::Logs,
                                                 LucideIcon::Terminal,
-                                                window,
                                                 cx,
                                             ))
                                             .child(self.nav_button(
                                                 "nav-releases",
                                                 Tab::Releases,
                                                 LucideIcon::Boxes,
-                                                window,
                                                 cx,
                                             ))
                                             .child(self.nav_button(
                                                 "nav-settings",
                                                 Tab::Settings,
                                                 LucideIcon::Settings,
-                                                window,
                                                 cx,
                                             )),
                                     ),
