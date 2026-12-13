@@ -87,7 +87,7 @@ impl LlamaManagerApp {
                 .gap(px(8.))
                 .cursor_pointer()
                 .when(active, |this| {
-                    this.bg(theme::raised()).text_color(theme::text_primary())
+                    this.bg(theme::step()).text_color(theme::text_primary())
                 })
                 .when(!active, |this| {
                     this.text_color(theme::text_secondary())
@@ -116,7 +116,7 @@ impl LlamaManagerApp {
                 h_flex()
                     .bg(theme::bg_segment())
                     .border_1()
-                    .border_color(theme.border)
+                    .border_color(theme::border_input())
                     .rounded(px(8.))
                     .p(px(2.))
                     .child(segment_button(

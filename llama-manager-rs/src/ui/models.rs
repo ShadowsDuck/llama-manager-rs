@@ -28,7 +28,7 @@ use crate::ui::theme::{
 };
 use crate::ui::{
     accent_badge, clean_input_disableable, clean_select_disableable, clean_switch_disableable,
-    clean_textarea_disableable,
+    clean_textarea_disableable, success_badge,
 };
 
 /// Context slider ladder: powers of two from 128 to 262144. The numeric
@@ -338,6 +338,7 @@ impl LlamaManagerApp {
                         .overflow_y_scrollbar()
                         .child(
                             Table::new()
+                                .bg(bg_card())
                                 .text_xs()
                                 .child(
                                     TableHeader::new().child(
@@ -620,6 +621,7 @@ impl LlamaManagerApp {
                     .overflow_y_scrollbar()
                     .child(
                         Table::new()
+                            .bg(bg_card())
                             .text_xs()
                             .child(
                                 TableHeader::new().child(
@@ -723,7 +725,7 @@ impl LlamaManagerApp {
                                                         cell.child(
                                                             div()
                                                                 .flex_shrink_0()
-                                                                .child(accent_badge("Active")),
+                                                                .child(success_badge("Active")),
                                                         )
                                                     }),
                                             ),

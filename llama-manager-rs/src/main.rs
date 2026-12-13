@@ -767,11 +767,11 @@ impl LlamaManagerApp {
     ) -> impl IntoElement {
         let active = self.active_tab == tab;
         let theme = cx.theme();
-        let solid = crate::ui::theme::primary();
-        let active_bg = solid.opacity(0.12);
-        let hover_bg: gpui_kit::Hsla = theme.list_hover;
+        let active_bg = crate::ui::theme::step();
+        let hover_bg = crate::ui::theme::raised();
         let foreground = theme.foreground;
-        let muted = theme.muted_foreground;
+        let muted = crate::ui::theme::text_muted();
+        let hover_fg = crate::ui::theme::text_secondary();
 
         let item = h_flex()
             .id(id)
@@ -780,7 +780,7 @@ impl LlamaManagerApp {
             .py(px(6.))
             .gap(px(8.))
             .items_center()
-            .rounded(px(6.))
+            .rounded(crate::ui::theme::RADIUS_FIELD)
             .cursor_pointer()
             .bg(if active {
                 active_bg
@@ -788,28 +788,20 @@ impl LlamaManagerApp {
                 active_bg.opacity(0.0)
             })
             .border_1()
-            .border_color(if active {
-                solid.opacity(0.28)
-            } else {
-                solid.opacity(0.0)
-            })
+            .border_color(gpui_kit::Hsla::transparent_black())
             .text_color(if active { foreground } else { muted })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.active_tab = tab;
                 this.stats_open = false;
                 cx.notify();
             }))
-            .child(
-                Icon::new(icon)
-                    .xsmall()
-                    .text_color(if active { solid } else { muted }),
-            )
+            .child(Icon::new(icon).xsmall())
             .child(div().text_xs().font_medium().child(tab.title()));
 
         if active {
             item
         } else {
-            item.hover(move |s| s.bg(hover_bg).text_color(foreground))
+            item.hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         }
     }
 }

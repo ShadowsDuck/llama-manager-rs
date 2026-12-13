@@ -13,7 +13,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, BoxShadow, DefiniteLength, Div, ElementId, Entity, Focusable as _,
     InteractiveElement as _, MouseButton, ParentElement as _, SharedString, Styled as _, Window,
-    div, point, prelude::FluentBuilder as _, px, rgb,
+    div, point, prelude::FluentBuilder as _, px,
 };
 
 pub mod logs;
@@ -29,7 +29,7 @@ pub fn surface_card(_cx: &App) -> Div {
         .min_w_0()
         .p(px(18.))
         .gap(px(14.))
-        .rounded(px(10.))
+        .rounded(theme::RADIUS_SURFACE)
         .bg(theme::bg_card())
         .border_1()
         .border_color(theme::border_subtle())
@@ -92,7 +92,7 @@ pub fn metric_box(
         .min_h(px(148.))
         .p(px(14.))
         .gap(px(4.))
-        .rounded(px(8.))
+        .rounded(theme::RADIUS_CARD)
         .bg(theme::bg_card())
         .border_1()
         .border_color(theme::border_subtle())
@@ -121,31 +121,79 @@ pub fn metric_box(
 }
 
 pub fn accent_badge(label: impl Into<SharedString>) -> Tag {
-    let solid = theme::primary();
-    Tag::custom(solid.opacity(0.12), solid, solid.opacity(0.28))
+    neutral_badge(label)
+}
+
+fn badge(
+    fill: gpui_kit::Hsla,
+    label_color: gpui_kit::Hsla,
+    border: gpui_kit::Hsla,
+    label: impl Into<SharedString>,
+) -> Tag {
+    Tag::custom(fill, label_color, border)
         .small()
+        .rounded(theme::RADIUS_FIELD)
+        .text_xs()
+        .font_semibold()
         .child(label.into())
 }
 
 pub fn success_badge(label: impl Into<SharedString>) -> Tag {
-    let green: gpui_kit::Hsla = rgb(0x10B981).into();
     Tag::custom(
-        green.opacity(0.16),
-        rgb(0x34D399).into(),
-        green.opacity(0.4),
+        theme::accent_green_soft(),
+        theme::accent(),
+        theme::accent_green_border(),
     )
     .small()
-    .child(label.into())
+    .rounded(theme::RADIUS_FIELD)
+    .text_xs()
+    .font_semibold()
+    .child(
+        h_flex()
+            .items_center()
+            .gap(px(6.))
+            .child(div().size(px(6.)).rounded_full().bg(theme::accent()))
+            .child(div().child(label.into())),
+    )
 }
 
 pub fn neutral_badge(label: impl Into<SharedString>) -> Tag {
-    Tag::custom(
-        rgb(0x333333).into(),
-        rgb(0xE4E4E4).into(),
-        rgb(0x3F3F46).into(),
+    badge(
+        theme::raised(),
+        theme::text_secondary(),
+        theme::step(),
+        label,
     )
-    .small()
-    .child(label.into())
+}
+
+#[allow(dead_code)]
+pub fn warning_badge(label: impl Into<SharedString>) -> Tag {
+    badge(
+        theme::warning_soft(),
+        theme::warning(),
+        theme::warning_border(),
+        label,
+    )
+}
+
+#[allow(dead_code)]
+pub fn error_badge(label: impl Into<SharedString>) -> Tag {
+    badge(
+        theme::negative_soft(),
+        theme::negative_text(),
+        theme::negative_border(),
+        label,
+    )
+}
+
+#[allow(dead_code)]
+pub fn info_badge(label: impl Into<SharedString>) -> Tag {
+    badge(
+        theme::info_soft(),
+        theme::info(),
+        theme::info_border(),
+        label,
+    )
 }
 
 pub fn status_pill(label: impl Into<SharedString>, active: bool) -> Div {
@@ -156,8 +204,8 @@ pub fn status_pill(label: impl Into<SharedString>, active: bool) -> Div {
         gpui_kit::Hsla,
     ) = if active {
         (
-            theme::accent().opacity(0.12),
-            theme::accent().opacity(0.35),
+            theme::accent_green_soft(),
+            theme::accent_green_border(),
             theme::accent(),
             theme::accent(),
         )
@@ -194,12 +242,20 @@ pub fn status_pill(label: impl Into<SharedString>, active: bool) -> Div {
 /// still set padding, icon, and text size; the Button replays caller
 /// style last, so this height wins over xsmall/small heights.
 pub fn btn(id: impl Into<ElementId>) -> Button {
-    Button::new(id).cursor_pointer().text_xs().h_8()
+    Button::new(id)
+        .cursor_pointer()
+        .text_xs()
+        .h_8()
+        .rounded(theme::RADIUS_FIELD)
 }
 
 pub fn btn_disableable(id: impl Into<ElementId>, disabled: bool) -> Button {
     if disabled {
-        Button::new(id).text_xs().h_8().disabled(true)
+        Button::new(id)
+            .text_xs()
+            .h_8()
+            .rounded(theme::RADIUS_FIELD)
+            .disabled(true)
     } else {
         btn(id)
     }
@@ -209,17 +265,17 @@ fn focused_field_frame(focused: bool) -> Div {
     div()
         .w_full()
         .min_w_0()
-        .rounded(px(6.))
+        .rounded(theme::RADIUS_FIELD)
         .bg(theme::bg_input())
         .border_1()
         .border_color(if focused {
-            theme::text_secondary()
+            theme::focus_ring()
         } else {
             theme::border_input()
         })
         .when(focused, |el| {
             el.shadow(vec![BoxShadow {
-                color: theme::primary().opacity(0.18),
+                color: theme::focus_ring_glow(),
                 offset: point(px(0.), px(0.)),
                 blur_radius: px(0.),
                 spread_radius: px(1.5),
@@ -322,9 +378,9 @@ pub fn clean_switch_disableable(
     let checked_bg: gpui_kit::Background = theme::primary().into();
     let unchecked_bg: gpui_kit::Background = cx.theme().tokens.switch.into();
     let thumb_bg = if checked {
-        rgb(0x101010)
+        theme::on_primary()
     } else {
-        rgb(0x8A8A8A)
+        theme::text_muted()
     };
 
     BaseSwitch::new(id.clone())
@@ -363,7 +419,7 @@ pub fn table_container(_cx: &App) -> Div {
     v_flex()
         .w_full()
         .min_w_0()
-        .rounded(px(8.))
+        .rounded(theme::RADIUS_CARD)
         .overflow_hidden()
 }
 
@@ -432,7 +488,7 @@ pub fn download_progress_toast(
         .w_full()
         .p(px(14.))
         .gap(px(8.))
-        .rounded(px(10.))
+        .rounded(theme::RADIUS_SURFACE)
         .bg(theme::bg_card())
         .border_1()
         .border_color(theme::border_subtle())
@@ -464,7 +520,7 @@ pub fn download_progress_toast(
                             div()
                                 .px(px(6.))
                                 .py(px(1.))
-                                .rounded(px(5.))
+                                .rounded(theme::RADIUS_FIELD)
                                 .bg(theme::bg_sidebar())
                                 .border_1()
                                 .border_color(theme::border_subtle())
@@ -536,7 +592,7 @@ pub fn troubleshoot_report_card(
                 .w_full()
                 .p(px(10.))
                 .gap(px(4.))
-                .rounded(px(6.))
+                .rounded(theme::RADIUS_FIELD)
                 .bg(theme::bg_input())
                 .border_1()
                 .border_color(theme::border_subtle())
