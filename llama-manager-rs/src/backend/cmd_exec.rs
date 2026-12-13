@@ -14,6 +14,14 @@ pub fn hidden_command(program: &str) -> Command {
     cmd
 }
 
+pub fn trim_working_set() {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
 pub fn open_folder(path: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let program = "explorer";

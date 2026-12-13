@@ -276,6 +276,49 @@ impl LlamaManagerApp {
         }
     }
 
+    fn last_meaningful_error(lines: &[String]) -> String {
+        const KEYWORDS: &[&str] = &[
+            "error",
+            "failed",
+            "cudamalloc",
+            "out of memory",
+            "cannot open",
+            "exception",
+            "invalid",
+            "dyld",
+            "library not loaded",
+            "shared libraries",
+            "permission denied",
+            "segmentation fault",
+            "illegal instruction",
+            "abort",
+            "killed",
+        ];
+        let shorten = |line: &str| {
+            if line.chars().count() > 160 {
+                format!("{}...", line.chars().take(157).collect::<String>())
+            } else {
+                line.to_string()
+            }
+        };
+        let usable = |line: &String| {
+            let line = line.trim();
+            !line.is_empty() && !line.starts_with("[System]")
+        };
+        for line in lines.iter().rev().filter(|line| usable(line)) {
+            let lower = line.to_lowercase();
+            if KEYWORDS.iter().any(|keyword| lower.contains(keyword)) {
+                return shorten(line.trim());
+            }
+        }
+        lines
+            .iter()
+            .rev()
+            .find(|line| usable(line))
+            .map(|line| shorten(line.trim()))
+            .unwrap_or_default()
+    }
+
     /// UI-thread tick: refreshes logs, parsed memory, health phase, metrics and
     /// chart history for every instance.
     pub fn sync_instances(&mut self) -> bool {
@@ -343,6 +386,37 @@ impl LlamaManagerApp {
             {
                 inst.state = crate::models::RuntimePhase::Error;
                 changed = true;
+                if !inst.exit_logged {
+                    inst.exit_logged = true;
+                    let snippet = self
+                        .log_store
+                        .lock()
+                        .map(|store| Self::last_meaningful_error(&store.raw_lines(inst.id)))
+                        .unwrap_or_default();
+                    if snippet.is_empty() {
+                        inst.runtime
+                            .append_log(format!("[error] {} exited unexpectedly", inst.short_name));
+                    } else {
+                        inst.runtime.append_log(format!(
+                            "[error] {} exited unexpectedly: {snippet}",
+                            inst.short_name
+                        ));
+                    }
+                }
+            }
+            if !inst.loading_warned
+                && matches!(
+                    inst.state,
+                    crate::models::RuntimePhase::Starting | crate::models::RuntimePhase::Loading
+                )
+                && inst.uptime() >= std::time::Duration::from_secs(60)
+            {
+                inst.loading_warned = true;
+                changed = true;
+                inst.runtime.append_log(format!(
+                    "[warn] {} is still loading after 60s; waiting for server health",
+                    inst.short_name
+                ));
             }
         }
         if let Ok(mut slot) = self.llama_pids.lock() {
@@ -2689,6 +2763,29 @@ mod tests {
         ];
         let built = build_local_models(disk, "/models/b.gguf", None);
         assert_eq!(active_paths(&built), vec!["/models/b.gguf"]);
+    }
+
+    #[test]
+    fn meaningful_error_search_prefers_latest_error_line() {
+        let lines = vec![
+            "[System] starting".to_string(),
+            "error: failed to load model".to_string(),
+            "still working".to_string(),
+        ];
+        assert_eq!(
+            LlamaManagerApp::last_meaningful_error(&lines),
+            "error: failed to load model"
+        );
+    }
+
+    #[test]
+    fn meaningful_error_search_falls_back_and_shortens() {
+        let long = "x".repeat(200);
+        let lines = vec!["[System] starting".to_string(), long.clone()];
+        let snippet = LlamaManagerApp::last_meaningful_error(&lines);
+        assert_eq!(snippet.chars().count(), 160);
+        assert!(snippet.ends_with("..."));
+        assert!(LlamaManagerApp::last_meaningful_error(&[]).is_empty());
     }
 
     #[test]

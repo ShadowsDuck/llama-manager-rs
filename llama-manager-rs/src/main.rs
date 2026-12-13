@@ -1169,6 +1169,14 @@ fn main() {
         }
     };
 
+    backend::cmd_exec::trim_working_set();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            backend::cmd_exec::trim_working_set();
+        }
+    });
+
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(|cx| {

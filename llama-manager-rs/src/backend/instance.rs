@@ -198,6 +198,8 @@ pub struct ServerInstance {
     pub started_at: Instant,
     pub test_pending: bool,
     pub ready_logged: bool,
+    pub exit_logged: bool,
+    pub loading_warned: bool,
 }
 
 /// Everything needed to register a freshly started llama-server as an
@@ -260,6 +262,8 @@ impl ServerInstance {
             started_at: Instant::now(),
             test_pending: false,
             ready_logged: false,
+            exit_logged: false,
+            loading_warned: false,
         }
     }
 

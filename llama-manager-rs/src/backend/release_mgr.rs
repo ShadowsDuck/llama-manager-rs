@@ -536,6 +536,26 @@ pub fn available_variants_for_release(release: &ReleaseInfo) -> Vec<String> {
     found
 }
 
+struct StagingGuard {
+    dir: PathBuf,
+    armed: bool,
+}
+
+impl Drop for StagingGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+fn swap_staging_into_place(staging_dir: &Path, dest_dir: &Path) -> Result<(), String> {
+    if let Some(parent) = dest_dir.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::rename(staging_dir, dest_dir).map_err(|e| e.to_string())
+}
+
 pub fn download_and_install_release(
     app_data_dir: &Path,
     release: &ReleaseInfo,
@@ -561,10 +581,16 @@ pub fn download_and_install_release(
 
     let version_id = format!("{}-{variant}", release.tag);
     let dest_dir = app_data_dir.join("backends").join(&version_id);
-    let _ = fs::create_dir_all(&dest_dir);
+    let staging_dir = app_data_dir.join(format!(".staging-{version_id}"));
+    let _ = fs::remove_dir_all(&staging_dir);
+    fs::create_dir_all(&staging_dir).map_err(|e| e.to_string())?;
+    let mut staging_guard = StagingGuard {
+        dir: staging_dir.clone(),
+        armed: true,
+    };
 
-    let archive_path = dest_dir.join(&best.name);
-    let part_path = dest_dir.join(format!("{}.part", best.name));
+    let archive_path = staging_dir.join(&best.name);
+    let part_path = staging_dir.join(format!("{}.part", best.name));
     on_progress(DownloadProgress {
         filename: best.name.clone(),
         downloaded: 0,
@@ -600,14 +626,7 @@ pub fn download_and_install_release(
                 });
             }
         },
-    )
-    .inspect_err(|e| {
-        // Cancel keeps the old behaviour of dropping the whole install; other
-        // failures keep `.part` so a retry can resume.
-        if e.contains("cancelled") {
-            let _ = fs::remove_dir_all(&dest_dir);
-        }
-    })?;
+    )?;
     fs::rename(&part_path, &archive_path).map_err(|e| e.to_string())?;
 
     if is_supported_archive(&best.name) {
@@ -619,7 +638,7 @@ pub fn download_and_install_release(
             speed_bps: 0.0,
             status: format!("Extracting {}...", best.name),
         });
-        if let Err(e) = extract_archive(&archive_path, &dest_dir) {
+        if let Err(e) = extract_archive(&archive_path, &staging_dir) {
             let _ = fs::remove_file(&archive_path);
             return Err(e);
         }
@@ -641,8 +660,8 @@ pub fn download_and_install_release(
                 speed_bps: 0.0,
                 status: format!("Downloading CUDA runtime {}...", cudart.name),
             });
-            let cudart_zip = dest_dir.join(&cudart.name);
-            let cudart_part = dest_dir.join(format!("{}.part", cudart.name));
+            let cudart_zip = staging_dir.join(&cudart.name);
+            let cudart_part = staging_dir.join(format!("{}.part", cudart.name));
             let cudart_download = super::download::download_to_part(
                 &cudart.download_url,
                 &cudart_part,
@@ -650,30 +669,21 @@ pub fn download_and_install_release(
                 cancel,
                 |_, _| {},
             );
-            match cudart_download {
-                Ok(_) => {
-                    if fs::rename(&cudart_part, &cudart_zip).is_ok() {
-                        if is_supported_archive(&cudart.name) {
-                            let _ = extract_archive(&cudart_zip, &dest_dir);
-                        }
-                        let _ = fs::remove_file(&cudart_zip);
-                    }
-                }
-                Err(e) => {
-                    on_progress(DownloadProgress {
-                        filename: cudart.name.clone(),
-                        downloaded: 0,
-                        total: cudart.size,
-                        percentage: 99.0,
-                        speed_bps: 0.0,
-                        status: format!("CUDA runtime download failed: {e}"),
-                    });
-                }
+            if let Err(e) = cudart_download {
+                return Err(format!(
+                    "Failed to download CUDA runtime {}: {e}",
+                    cudart.name
+                ));
             }
+            fs::rename(&cudart_part, &cudart_zip).map_err(|e| e.to_string())?;
+            if is_supported_archive(&cudart.name) {
+                extract_archive(&cudart_zip, &staging_dir)?;
+            }
+            let _ = fs::remove_file(&cudart_zip);
         }
     }
 
-    let exe = dest_dir.join(server_exe_name());
+    let exe = staging_dir.join(server_exe_name());
     if !exe.exists() {
         return Err(format!(
             "Extracted release but {} was not found",
@@ -681,13 +691,18 @@ pub fn download_and_install_release(
         ));
     }
 
-    let size_bytes = dir_size(&dest_dir);
+    let size_bytes = dir_size(&staging_dir);
+    swap_staging_into_place(&staging_dir, &dest_dir)?;
+    staging_guard.armed = false;
     Ok(InstalledVersionInfo {
         id: version_id,
         tag: release.tag.clone(),
         variant: variant.to_string(),
         variant_name: variant_display_name(variant).to_string(),
-        executable_path: exe.to_string_lossy().to_string(),
+        executable_path: dest_dir
+            .join(server_exe_name())
+            .to_string_lossy()
+            .to_string(),
         size_bytes,
         size_display: format_bytes(size_bytes),
         is_active: true,
@@ -1861,5 +1876,18 @@ mod tests {
         let dir = backends.join(id);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(exe), b"").unwrap();
+    }
+
+    #[test]
+    fn staging_swap_moves_into_place() {
+        let root = temp_root("staging-swap");
+        let dest = root.join("backends").join("b1-cuda");
+        let staging = root.join(".staging-b1-cuda");
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(staging.join("llama-server.exe"), b"new").unwrap();
+        swap_staging_into_place(&staging, &dest).unwrap();
+        assert!(!staging.exists());
+        assert!(dest.join("llama-server.exe").exists());
+        let _ = fs::remove_dir_all(&root);
     }
 }
