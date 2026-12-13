@@ -4,6 +4,6 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] trimProcessWorkingSet ถูกเรียกและลด working set ได้จริงบน Windows
+- [x] trimProcessWorkingSet ถูกเรียกและลด working set ได้จริงบน Windows (ผู้ใช้ verify ผ่าน 2026-12-14, reported by user — Working set ของ llama-manager-rs.exe ลดจาก 27,708K เหลือ 7,084K จากภาพ Task Manager ที่ผู้ใช้ส่ง)
