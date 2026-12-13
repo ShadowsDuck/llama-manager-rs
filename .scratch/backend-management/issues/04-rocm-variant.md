@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] ติดตั้ง backend variant ROCm ได้
-- [ ] การเลือก variant ROCm ตรงตาม scoring (M-10)
+- [x] ติดตั้ง backend variant ROCm ได้
+- [x] การเลือก variant ROCm ตรงตาม scoring (M-10)

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] Uninstall all backends ลบ backend ทุกตัวที่ติดตั้งอยู่ได้
-- [ ] variant ที่เหลือหลังถอนถูกซ่อมให้ตรง host ปัจจุบัน
+- [x] Uninstall all backends ลบ backend ทุกตัวที่ติดตั้งอยู่ได้
+- [x] variant ที่เหลือหลังถอนถูกซ่อมให้ตรง host ปัจจุบัน
