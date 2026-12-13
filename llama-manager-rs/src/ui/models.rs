@@ -1270,11 +1270,7 @@ impl LlamaManagerApp {
                                     .text_xs()
                                     .text_right()
                                     .text_color(text_primary())
-                                    .child(if self.gpu_layers >= 99 {
-                                        "All".to_string()
-                                    } else {
-                                        self.gpu_layers.to_string()
-                                    }),
+                                    .child(self.gpu_layers.to_string()),
                             ),
                     )
                     .child(Slider::new(&self.ngl_slider).disabled(scan_disabled))
@@ -2866,7 +2862,7 @@ impl LlamaManagerApp {
                         },
                         gpu: if cfg.execution_mode == "cpu" {
                             "CPU only".to_string()
-                        } else if cfg.gpu_layers >= 99 {
+                        } else if cfg.execution_mode == "gpu" && cfg.gpu_layers >= 99 {
                             "Auto".to_string()
                         } else {
                             format!("Manual · {}", cfg.gpu_layers.max(0))

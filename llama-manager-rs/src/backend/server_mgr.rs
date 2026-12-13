@@ -16,6 +16,9 @@ use super::job_object::JobHandle;
 use super::log_store::{InstanceSnapshot, LogSource, LogStore};
 use super::release_mgr::server_exe_name;
 
+pub const GPU_LAYERS_MAX: i32 = 999;
+pub const GPU_LAYERS_SENTINEL: i32 = 99;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoraAdapterConfig {
@@ -420,6 +423,48 @@ pub fn is_lan_bind_host(host: &str) -> bool {
     matches!(host.trim(), "0.0.0.0" | "::" | "*")
 }
 
+fn split_extra_args(input: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_token = false;
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' | '\'' => {
+                in_token = true;
+                while let Some(n) = chars.next() {
+                    if n == c {
+                        break;
+                    }
+                    if c == '"' && n == '\\' && matches!(chars.peek(), Some('"' | '\\')) {
+                        current.push(chars.next().expect("peeked char"));
+                    } else {
+                        current.push(n);
+                    }
+                }
+            }
+            '\\' if matches!(chars.peek(), Some('"' | '\'' | '\\' | ' ')) => {
+                in_token = true;
+                current.push(chars.next().expect("peeked char"));
+            }
+            c if c.is_whitespace() => {
+                if in_token {
+                    args.push(std::mem::take(&mut current));
+                    in_token = false;
+                }
+            }
+            c => {
+                in_token = true;
+                current.push(c);
+            }
+        }
+    }
+    if in_token {
+        args.push(current);
+    }
+    args
+}
+
 pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
     let mut args = vec![
         "--host".into(),
@@ -437,12 +482,11 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
     if is_cpu_only {
         args.extend(["-ngl".into(), "0".into(), "--device".into(), "none".into()]);
     } else if cfg.execution_mode == "gpu" {
-        let ngl = if cfg.gpu_layers <= 0 {
-            99
+        if cfg.gpu_layers <= 0 || cfg.gpu_layers >= GPU_LAYERS_SENTINEL {
+            args.extend(["-ngl".into(), "all".into()]);
         } else {
-            cfg.gpu_layers
-        };
-        args.extend(["-ngl".into(), ngl.to_string()]);
+            args.extend(["-ngl".into(), cfg.gpu_layers.to_string()]);
+        }
     } else {
         args.extend(["-ngl".into(), cfg.gpu_layers.max(0).to_string()]);
     }
@@ -502,16 +546,16 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
         if cfg.flash_attention { "auto" } else { "off" }.into(),
     ]);
 
-    if cfg.temperature > 0.0 {
+    if cfg.temperature >= 0.0 {
         args.extend(["--temp".into(), format!("{:.2}", cfg.temperature)]);
     }
-    if cfg.top_p > 0.0 && cfg.top_p <= 1.0 {
+    if cfg.top_p >= 0.0 && cfg.top_p <= 1.0 {
         args.extend(["--top-p".into(), format!("{:.2}", cfg.top_p)]);
     }
-    if cfg.top_k > 0 {
+    if cfg.top_k >= 0 {
         args.extend(["--top-k".into(), cfg.top_k.to_string()]);
     }
-    if cfg.min_p > 0.0 {
+    if cfg.min_p >= 0.0 {
         args.extend(["--min-p".into(), format!("{:.2}", cfg.min_p)]);
     }
     if cfg.typical_p > 0.0 && (cfg.typical_p - 1.0).abs() > f64::EPSILON {
@@ -523,7 +567,7 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
             format!("{:.2}", cfg.repeat_penalty),
         ]);
     }
-    if cfg.repeat_last_n > 0 {
+    if cfg.repeat_last_n >= 0 {
         args.extend(["--repeat-last-n".into(), cfg.repeat_last_n.to_string()]);
     }
     if cfg.presence_penalty != 0.0 {
@@ -602,7 +646,7 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
     }
 
     if !cfg.extra_args.trim().is_empty() {
-        args.extend(cfg.extra_args.split_whitespace().map(str::to_string));
+        args.extend(split_extra_args(&cfg.extra_args));
     }
 
     let lora_paths: Vec<String> = cfg
@@ -1039,7 +1083,7 @@ mod tests {
             ..Default::default()
         };
         let args = build_server_args(&cfg);
-        assert!(args.windows(2).any(|w| w == ["-ngl", "99"]));
+        assert!(args.windows(2).any(|w| w == ["-ngl", "all"]));
         assert!(args.windows(2).any(|w| w == ["-fa", "auto"]));
         assert!(!args.contains(&"--device".to_string()));
 
@@ -1073,6 +1117,65 @@ mod tests {
                 .windows(2)
                 .any(|w| w == ["--reasoning-effort", "high"])
         );
+    }
+
+    #[test]
+    fn extra_args_quoted_values_are_single_arguments() {
+        let mut cfg = ServerConfig {
+            model_path: "models/qwen.gguf".into(),
+            extra_args: "--alias \"my model\" --temp 0.7".into(),
+            ..Default::default()
+        };
+        let args = build_server_args(&cfg);
+        assert!(
+            args.windows(4)
+                .any(|w| w == ["--alias", "my model", "--temp", "0.7"])
+        );
+
+        cfg.extra_args = "--alias 'other model' --label=\"a b\"".into();
+        let args = build_server_args(&cfg);
+        assert!(args.windows(2).any(|w| w == ["--alias", "other model"]));
+        assert!(args.contains(&"--label=a b".to_string()));
+    }
+
+    #[test]
+    fn sampling_zero_values_are_sent() {
+        let cfg = ServerConfig {
+            model_path: "models/qwen.gguf".into(),
+            temperature: 0.0,
+            top_p: 0.0,
+            top_k: 0,
+            min_p: 0.0,
+            repeat_last_n: 0,
+            ..Default::default()
+        };
+        let args = build_server_args(&cfg);
+        assert!(args.windows(2).any(|w| w == ["--temp", "0.00"]));
+        assert!(args.windows(2).any(|w| w == ["--top-p", "0.00"]));
+        assert!(args.windows(2).any(|w| w == ["--top-k", "0"]));
+        assert!(args.windows(2).any(|w| w == ["--min-p", "0.00"]));
+        assert!(args.windows(2).any(|w| w == ["--repeat-last-n", "0"]));
+    }
+
+    #[test]
+    fn ngl_above_99_and_auto_all() {
+        let custom = ServerConfig {
+            model_path: "models/big.gguf".into(),
+            execution_mode: "custom".into(),
+            gpu_layers: 150,
+            ..Default::default()
+        };
+        let args = build_server_args(&custom);
+        assert!(args.windows(2).any(|w| w == ["-ngl", "150"]));
+
+        let auto = ServerConfig {
+            model_path: "models/big.gguf".into(),
+            execution_mode: "gpu".into(),
+            gpu_layers: GPU_LAYERS_SENTINEL,
+            ..Default::default()
+        };
+        let args = build_server_args(&auto);
+        assert!(args.windows(2).any(|w| w == ["-ngl", "all"]));
     }
 
     #[test]

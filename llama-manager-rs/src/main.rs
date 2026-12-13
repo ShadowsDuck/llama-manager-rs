@@ -207,7 +207,7 @@ impl LlamaManagerApp {
         let ngl_slider = cx.new(|_| {
             SliderState::new()
                 .min(0.0)
-                .max(99.0)
+                .max(backend::server_mgr::GPU_LAYERS_MAX as f32)
                 .step(1.0)
                 .default_value(99.0)
         });
@@ -240,12 +240,13 @@ impl LlamaManagerApp {
 
         let sub_ngl = cx.subscribe(&ngl_slider, |this, _, event: &SliderEvent, cx| {
             let (SliderEvent::Change(val) | SliderEvent::Release(val)) = event;
-            let layers = val.start().round().clamp(0.0, 99.0) as u32;
+            let layers =
+                val.start()
+                    .round()
+                    .clamp(0.0, backend::server_mgr::GPU_LAYERS_MAX as f32) as u32;
             this.gpu_layers = layers;
             this.exec_mode = if layers == 0 {
                 ExecMode::CpuOnly
-            } else if layers >= 99 {
-                ExecMode::GpuOnly
             } else {
                 ExecMode::Custom
             };

@@ -4,6 +4,6 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] --alias "my model" --temp 0.7 → ได้ 4 argument ถูกต้อง: --alias, my model, --temp, 0.7

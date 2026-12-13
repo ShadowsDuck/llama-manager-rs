@@ -4,7 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] ตั้ง -ngl เกิน 99 ได้ตามจำนวน layers ของโมเดล
-- [ ] ยืนยันความหมาย -1/all จาก --help ของ backend จริง
+- [x] ยืนยันความหมาย -1/all จาก --help ของ backend จริง
+- ตรวจ backend b13171-vulkan ที่ติดตั้งแล้ว: `-ngl` รับเลขตรง ๆ, `auto` หรือ `all` (default: auto); `--help` ไม่กล่าวถึง `-1`

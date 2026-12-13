@@ -1161,7 +1161,7 @@ impl LlamaManagerApp {
             "custom" => ExecMode::Custom,
             _ => ExecMode::GpuOnly,
         };
-        self.gpu_layers = cfg.gpu_layers.clamp(0, 99) as u32;
+        self.gpu_layers = cfg.gpu_layers.clamp(0, server_mgr::GPU_LAYERS_MAX) as u32;
         let threads_max = self.hw_info.threads.max(1) as u32;
         let threads_val = if cfg.threads > 0 {
             cfg.threads as u32
@@ -2129,7 +2129,8 @@ impl LlamaManagerApp {
                 match res {
                     Ok(params) => {
                         if params.block_count > 0 {
-                            let ngl = (params.block_count as f32).clamp(0.0, 99.0);
+                            let ngl = (params.block_count as f32)
+                                .clamp(0.0, server_mgr::GPU_LAYERS_MAX as f32);
                             app.gpu_layers = ngl as u32;
                             app.ngl_slider
                                 .update(cx, |s, cx| s.set_value(ngl, window, cx));

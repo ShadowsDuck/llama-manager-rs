@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] ตั้ง temp 0 → request ใช้ greedy จริง
-- [ ] sampling = 0 → argument ยังถูกส่ง
+- [x] sampling = 0 → argument ยังถูกส่ง
