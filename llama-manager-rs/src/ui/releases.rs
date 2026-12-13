@@ -107,7 +107,7 @@ impl LlamaManagerApp {
                                         .label("Refresh")
                                         .icon(LucideIcon::RefreshCw)
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.refresh_versions_and_backends();
+                                            this.refresh_versions();
                                             cx.notify();
                                         })),
                                 )

@@ -121,15 +121,6 @@ pub struct ReleaseEntry {
     pub selected_variant: String,
 }
 
-#[derive(Clone, Debug)]
-pub struct BackendOption {
-    pub id: SharedString,
-    pub name: SharedString,
-    pub desc: SharedString,
-    pub installed: bool,
-    pub active: bool,
-}
-
 pub fn default_local_models() -> Vec<LocalModel> {
     Vec::new()
 }

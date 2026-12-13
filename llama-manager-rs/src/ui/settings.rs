@@ -1,6 +1,6 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
-use gpui_kit::component::{ActiveTheme, Sizable as _, button::ButtonVariants as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
@@ -8,8 +8,8 @@ use gpui_kit::{
 
 use crate::LlamaManagerApp;
 use crate::backend_actions::default_model_display_name;
-use crate::ui::theme::{bg_input, border_subtle, primary, warning};
-use crate::ui::{accent_badge, neutral_badge, success_badge, surface_card, surface_header};
+use crate::ui::theme::warning;
+use crate::ui::{surface_card, surface_header};
 
 impl LlamaManagerApp {
     pub fn render_settings(
@@ -18,12 +18,6 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme();
-        let active_backend_name = self
-            .backends
-            .iter()
-            .find(|b| b.active)
-            .map(|b| b.name.clone())
-            .unwrap_or_else(|| "None".into());
 
         let default_model = self.app_settings.default_model.clone();
         let default_missing = !self.models_loading
@@ -36,100 +30,6 @@ impl LlamaManagerApp {
             .w_full()
             .min_w_0()
             .gap(px(16.))
-            // 1. Compute Backends & Hardware Acceleration
-            .child(
-                surface_card(cx)
-                    .child(surface_header(
-                        "Compute Backends & Hardware Acceleration",
-                        "Manage installed llama.cpp execution runtimes, switch active accelerator, or uninstall backends.",
-                        LucideIcon::Cpu,
-                        Some(
-                            h_flex()
-                                .flex_wrap()
-                                .gap(px(8.))
-                                .items_center()
-                                .child(accent_badge(active_backend_name))
-                                .into_any_element(),
-                        ),
-                        cx,
-                    ))
-                    .child(
-                        v_flex().w_full().gap(px(8.)).children(
-                            self.backends.iter().enumerate().map(|(idx, b)| {
-                                h_flex()
-                                    .w_full()
-                                    .p(px(12.))
-                                    .justify_between()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .rounded(px(8.))
-                                    .bg(bg_input())
-                                    .border_1()
-                                    .border_color(if b.active { primary() } else { border_subtle() })
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap(px(2.))
-                                            .child(
-                                                h_flex()
-                                                    .gap(px(8.))
-                                                    .items_center()
-                                                    .child(div().text_xs().font_semibold().child(b.name.clone()))
-                                                    .when(b.active, |r| r.child(success_badge("Active")))
-                                                    .when(b.installed && !b.active, |r| {
-                                                        r.child(neutral_badge("Installed"))
-                                                    }),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(theme.muted_foreground)
-                                                    .child(b.desc.clone()),
-                                            ),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .gap(px(6.))
-                                            .when(b.installed && !b.active, |r| {
-                                                r.child(
-                                                    crate::ui::btn(("activate-backend", idx))
-                                                        .small()
-                                                        .primary()
-                                                        .label("Use Backend")
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                            let variant = this
-                                                                .backends
-                                                                .get(idx)
-                                                                .map(|b| b.id.clone());
-                                                            if let Some(variant) = variant {
-                                                                this.activate_backend_variant(&variant);
-                                                            }
-                                                            cx.notify();
-                                                        })),
-                                                )
-                                            })
-                                            .when(!b.installed, |r| {
-                                                r.child(
-                                                    crate::ui::btn(("install-backend", idx))
-                                                        .small()
-                                                        .label("Install")
-                                                        .icon(LucideIcon::Download)
-                                                        .on_click(cx.listener(move |this, _, _window, cx| {
-                                                            if let Some(item) = this.backends.get(idx) {
-                                                                this.app_settings.active_backend = item.id.to_string();
-                                                            }
-                                                            this.active_tab = crate::models::Tab::Releases;
-                                                            cx.notify();
-                                                        })),
-                                                )
-                                            }),
-                                    )
-                            }),
-                        ),
-                    ),
-            )
-            // 2. Models Directory & Default Model
             .child(
                 surface_card(cx)
                     .child(surface_header(
@@ -199,7 +99,6 @@ impl LlamaManagerApp {
                             }),
                     ),
             )
-            // 3. Application Data Directory
             .child(
                 surface_card(cx)
                     .child(surface_header(

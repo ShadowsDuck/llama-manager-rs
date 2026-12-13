@@ -23,9 +23,7 @@ use gpui_kit::component::{
     dialog::{DialogAction, DialogClose, DialogFooter},
 };
 
-use crate::models::{
-    BackendOption, ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind,
-};
+use crate::models::{ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind};
 
 /// Compares two paths, tolerating separators/case and missing directories
 /// (a partially deleted backend may no longer canonicalize).
@@ -866,7 +864,7 @@ impl LlamaManagerApp {
         });
     }
 
-    pub fn refresh_versions_and_backends(&mut self) {
+    pub fn refresh_versions(&mut self) {
         let versions = release_mgr::get_installed_versions(
             &self.app_data_dir,
             &self.app_settings.active_version,
@@ -883,63 +881,6 @@ impl LlamaManagerApp {
                 active: v.is_active,
             })
             .collect();
-
-        let active_variant = self.app_settings.active_backend.clone();
-        let mut opts = Vec::new();
-
-        if self.hw_info.has_nvidia || cfg!(target_os = "windows") || cfg!(target_os = "linux") {
-            let installed = versions.iter().any(|v| v.variant == "cuda");
-            opts.push(BackendOption {
-                id: "cuda".into(),
-                name: "CUDA (NVIDIA)".into(),
-                desc: "Hardware-accelerated inference for NVIDIA RTX / GTX GPUs.".into(),
-                installed,
-                active: active_variant == "cuda",
-            });
-        }
-        if cfg!(target_os = "macos") {
-            let installed = versions.iter().any(|v| v.variant == "metal");
-            opts.push(BackendOption {
-                id: "metal".into(),
-                name: "Apple Metal".into(),
-                desc: "Unified memory GPU acceleration on Apple Silicon / Mac.".into(),
-                installed,
-                active: active_variant == "metal",
-            });
-        }
-        let vulkan_installed = versions.iter().any(|v| v.variant == "vulkan");
-        opts.push(BackendOption {
-            id: "vulkan".into(),
-            name: "Vulkan".into(),
-            desc: "Cross-vendor GPU acceleration for AMD, Intel, and NVIDIA.".into(),
-            installed: vulkan_installed,
-            active: active_variant == "vulkan",
-        });
-
-        if cfg!(target_os = "linux")
-            || self.hw_info.has_rocm
-            || versions.iter().any(|v| v.variant == "rocm")
-        {
-            let rocm_installed = versions.iter().any(|v| v.variant == "rocm");
-            opts.push(BackendOption {
-                id: "rocm".into(),
-                name: "AMD ROCm".into(),
-                desc: "GPU acceleration for AMD Radeon GPUs via ROCm.".into(),
-                installed: rocm_installed,
-                active: active_variant == "rocm",
-            });
-        }
-
-        let cpu_installed = versions.iter().any(|v| v.variant == "cpu");
-        opts.push(BackendOption {
-            id: "cpu".into(),
-            name: "CPU (AVX2 / ARM)".into(),
-            desc: "Fallback host CPU execution with zero GPU VRAM allocation.".into(),
-            installed: cpu_installed,
-            active: active_variant == "cpu",
-        });
-
-        self.backends = opts;
     }
 
     pub fn activate_version(&mut self, id: &str) -> bool {
@@ -958,29 +899,9 @@ impl LlamaManagerApp {
             self.push_log(format!("[error] Failed to save active backend {id}: {e}"));
             return false;
         }
-        self.refresh_versions_and_backends();
+        self.refresh_versions();
         self.push_log(format!("[release] Active backend set to {id}"));
         true
-    }
-
-    /// Activates the newest installed backend for `variant` and persists both
-    /// the variant and its version id, so the next start launches that binary
-    /// (C-04).
-    pub fn activate_backend_variant(&mut self, variant: &str) {
-        let newest = self
-            .installed_versions
-            .iter()
-            .filter(|v| v.variant == variant)
-            .max_by(|a, b| a.id.cmp(&b.id))
-            .map(|v| v.id.clone());
-        if let Some(id) = newest {
-            self.activate_version(&id);
-            return;
-        }
-        self.app_settings.active_backend = variant.to_string();
-        self.app_settings.active_version.clear();
-        let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
-        self.refresh_versions_and_backends();
     }
 
     fn repair_active_pointer(&mut self) -> Vec<String> {
@@ -993,7 +914,7 @@ impl LlamaManagerApp {
         if !lines.is_empty() {
             let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
         }
-        self.refresh_versions_and_backends();
+        self.refresh_versions();
         lines
     }
 
@@ -2039,7 +1960,7 @@ impl LlamaManagerApp {
                 if app.app_settings.active_version.is_empty() {
                     app.app_settings.active_backend = hw.recommended_backend.clone();
                 }
-                app.refresh_versions_and_backends();
+                app.refresh_versions();
                 app.push_log(format!(
                     "[hw] Detected {} · {} ({})",
                     hw.platform_display, hw.gpu_name, hw.vram
@@ -2103,7 +2024,7 @@ impl LlamaManagerApp {
                 for line in &repair_lines {
                     self.push_log(line.clone());
                 }
-                self.refresh_versions_and_backends();
+                self.refresh_versions();
                 self.sync_release_installed_flags();
                 self.push_log(format!("[release] Uninstalled {id}"));
                 self.push_toast(
@@ -2117,7 +2038,7 @@ impl LlamaManagerApp {
                 true
             }
             Err(e) => {
-                self.refresh_versions_and_backends();
+                self.refresh_versions();
                 self.push_log(format!("[release] Failed to uninstall {id}: {e}"));
                 self.push_toast(
                     ToastKind::Error,
@@ -2156,7 +2077,7 @@ impl LlamaManagerApp {
         for line in &repair_lines {
             self.push_log(line.clone());
         }
-        self.refresh_versions_and_backends();
+        self.refresh_versions();
         self.sync_release_installed_flags();
         if failed.is_empty() {
             self.push_log(format!(
@@ -2421,7 +2342,7 @@ impl LlamaManagerApp {
                         cx,
                         ModelsScanCompletion::KeepSelection,
                     );
-                    app.refresh_versions_and_backends();
+                    app.refresh_versions();
                     cx.notify();
                 });
             }
@@ -2636,7 +2557,7 @@ impl LlamaManagerApp {
                         app.app_settings.active_version = info.id.clone();
                         app.app_settings.active_backend = variant;
                         let _ = settings::save_settings(&app.bootstrap_dir, &app.app_settings);
-                        app.refresh_versions_and_backends();
+                        app.refresh_versions();
                         for r in &mut app.releases {
                             r.installed = app
                                 .installed_versions

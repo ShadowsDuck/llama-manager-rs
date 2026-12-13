@@ -31,7 +31,7 @@ use gpui_kit::{
 
 use backend::log_store::{LevelFilter, LogSegment, LogSource, LogStore};
 use models::{
-    BackendOption, ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind,
+    ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind,
     default_installed_versions, default_local_models, default_releases,
 };
 use ui::models::{CTX_STEPS, ModelsTableDelegate, ProfilesTableDelegate};
@@ -96,7 +96,6 @@ pub struct LlamaManagerApp {
     pub installed_versions: Vec<InstalledVersion>,
     pub releases: Vec<ReleaseEntry>,
     pub release_subscriptions: Vec<Subscription>,
-    pub backends: Vec<BackendOption>,
     pub log_store: Arc<Mutex<LogStore>>,
     pub log_store_seen: u64,
     pub log_segment: LogSegment,
@@ -333,7 +332,6 @@ impl LlamaManagerApp {
             installed_versions: default_installed_versions(),
             releases: default_releases(),
             release_subscriptions: Vec::new(),
-            backends: Vec::new(),
             log_store,
             log_store_seen: 0,
             log_segment: LogSegment::All,
@@ -702,7 +700,7 @@ impl LlamaManagerApp {
             cx,
             backend_actions::ModelsScanCompletion::LoadActiveConfig,
         );
-        app.refresh_versions_and_backends();
+        app.refresh_versions();
         app.detect_hardware_async(cx);
         app.load_gpu_devices_async(window, cx);
         app.spawn_ui_poller(cx);
