@@ -10,6 +10,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+use super::atomic_write::write_atomic;
 use super::cmd_exec::{hidden_command, listener_pid, port_available, process_name};
 #[cfg(windows)]
 use super::job_object::JobHandle;
@@ -313,7 +314,7 @@ pub fn save_model_profiles(
         backup_corrupt_primary(&path);
     }
     let json = serde_json::to_string_pretty(profiles).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| e.to_string())
+    write_atomic(&path, json.as_bytes()).map_err(|e| e.to_string())
 }
 
 pub fn validate_profile_name(

@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::atomic_write::write_atomic;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
@@ -70,7 +72,7 @@ pub fn load_registered_paths(app_data_dir: &Path) -> Vec<String> {
 pub fn save_registered_paths(app_data_dir: &Path, paths: &[String]) {
     let p = registry_path(app_data_dir);
     if let Ok(json) = serde_json::to_string_pretty(paths) {
-        let _ = fs::write(p, json);
+        let _ = write_atomic(&p, json.as_bytes());
     }
 }
 

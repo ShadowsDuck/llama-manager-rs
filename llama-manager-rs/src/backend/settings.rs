@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+use super::atomic_write::write_atomic;
 use super::hardware::fast_hardware_placeholder;
 use super::release_mgr::InstalledVersionInfo;
 
@@ -144,7 +145,7 @@ pub fn save_settings(bootstrap_dir: &Path, settings: &AppSettings) -> Result<(),
     std::fs::create_dir_all(bootstrap_dir).map_err(|e| e.to_string())?;
     let path = bootstrap_dir.join("settings.json");
     let data = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    std::fs::write(path, data).map_err(|e| e.to_string())
+    write_atomic(&path, data.as_bytes()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -184,6 +185,34 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&bootstrap);
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn save_settings_replaces_existing_file_completely() {
+        let bootstrap = temp_path("bootstrap-atomic");
+        let _ = std::fs::remove_dir_all(&bootstrap);
+        std::fs::create_dir_all(&bootstrap).unwrap();
+        std::fs::write(bootstrap.join("settings.json"), "x".repeat(4096)).unwrap();
+
+        let mut loaded = load_settings(&bootstrap);
+        loaded.settings.default_model = "chosen-model.gguf".into();
+        save_settings(&bootstrap, &loaded.settings).unwrap();
+
+        let saved = std::fs::read_to_string(bootstrap.join("settings.json")).unwrap();
+        assert!(!saved.contains("xxxx"));
+        let reloaded = load_settings(&bootstrap);
+        assert_eq!(reloaded.settings.default_model, "chosen-model.gguf");
+        let leftovers: Vec<_> = std::fs::read_dir(&bootstrap)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temp files left behind: {leftovers:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&bootstrap);
     }
 
     #[test]

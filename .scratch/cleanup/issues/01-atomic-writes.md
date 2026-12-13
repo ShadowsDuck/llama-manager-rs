@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] เขียนไฟล์ผ่าน temp file แล้ว rename เป็นไฟล์จริง
-- [ ] ถ้าเขียนสะดุดกลางทาง ไฟล์เดิมยังฉบับสมบูรณ์อยู่
+- [x] เขียนไฟล์ผ่าน temp file แล้ว rename เป็นไฟล์จริง
+- [x] ถ้าเขียนสะดุดกลางทาง ไฟล์เดิมยังฉบับสมบูรณ์อยู่

@@ -1,3 +1,4 @@
+pub mod atomic_write;
 pub mod cmd_exec;
 pub mod download;
 pub mod gguf_parser;
