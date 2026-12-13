@@ -709,12 +709,14 @@ mod tests {
     }
 
     fn temp_gguf_path(label: &str) -> std::path::PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         std::env::temp_dir().join(format!(
-            "llama_mgr_gguf_{label}_{}_{nanos}.gguf",
+            "llama_mgr_gguf_{label}_{}_{nanos}_{seq}.gguf",
             std::process::id()
         ))
     }

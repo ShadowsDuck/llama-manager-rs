@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] temp filename ของแต่ละเทสไม่ซ้ำกัน
-- [ ] gguf_parser ใช้ unique temp file ต่อ test
+- [x] temp filename ของแต่ละเทสไม่ซ้ำกัน
+- [x] gguf_parser ใช้ unique temp file ต่อ test
