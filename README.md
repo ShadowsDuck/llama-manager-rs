@@ -173,8 +173,7 @@ cargo fmt --check
 This project is based on **[llama-manager](https://github.com/bunnywaffle/llama-manager)** by
 [Bunnywaffle](https://github.com/bunnywaffle), released under the MIT License.
 
-Maintained by [Tanaphat Partoom](https://github.com/ShadowsDuck). The legacy Go/MyGo sources at the
-repository root are kept as reference for features that have not been migrated yet.
+Maintained by [Tanaphat Partoom](https://github.com/ShadowsDuck).
 
 ---
 

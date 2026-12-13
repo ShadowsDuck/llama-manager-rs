@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] README ตรงกับสถานะ Rust/GPUI ปัจจุบัน
-- [ ] ไม่มีเนื้อหา Go/MyGo ที่ทำให้เข้าใจผิดเหลืออยู่
+- [x] README ตรงกับสถานะ Rust/GPUI ปัจจุบัน
+- [x] ไม่มีเนื้อหา Go/MyGo ที่ทำให้เข้าใจผิดเหลืออยู่

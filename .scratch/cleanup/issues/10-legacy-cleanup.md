@@ -4,8 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] ไฟล์ legacy ถูกย้ายออกนอกพื้นที่หลักตามขั้นตอนที่ตกลง
-- [ ] cargo build และแอปยังทำงานได้หลังย้าย
-- [ ] ไม่มีโค้ด Rust อ้างถึงไฟล์ที่ย้ายไปแล้ว
+- [x] ไฟล์ legacy ถูกลบถาวรออกจาก repo ตามที่ user เลือก (git rm, กู้คืนได้จาก git history)
+- [ ] cargo build และแอปยังทำงานได้หลังย้าย (pending user verify — build ผ่าน, แอปเปิดติด)
+- [x] ไม่มีโค้ด Rust อ้างถึงไฟล์ที่ย้ายไปแล้ว

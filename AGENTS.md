@@ -5,7 +5,6 @@
 Llama Manager — desktop app for managing `llama.cpp` backends and `.gguf` models.
 
 - Active: `llama-manager-rs/` (Rust 2024 + GPUI Kit). Primary target: Windows x64 (Linux/macOS incomplete).
-- Legacy: Go/MyGo files at repo root (`*.go`, `index.html`, `src/*.ts`) — reference only.
 - Read only what the task needs. For architecture/behavior, trust the code and the relevant `.scratch/<feature>/issues/` tickets over docs. Report doc drift to the user.
 
 ## Commands
@@ -33,7 +32,6 @@ cargo build --offline            # add --release only when needed
 
 - Chat was removed; WebUI serves it. Do not recreate or port chat features (Playground, sessions, branching, edit/regenerate, attachments, model selector). If backlog or tickets list them, tell the user instead.
 - Never guess llama.cpp CLI flags or values. Locate the installed backend via app settings (`app_data_dir`) and verify with `llama-server --help`. If you can't, ask.
-- Keep legacy Go code while its `.scratch` ticket is unfinished. Move/delete only after that ticket's preconditions are met and the user approves.
 
 ## Code Comments (source code only, not docs)
 
