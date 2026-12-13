@@ -4,6 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] --alias "my model" --temp 0.7 → ได้ 4 argument ถูกต้อง: --alias, my model, --temp, 0.7
+- [x] --alias "my model" --temp 0.7 → ได้ 4 argument ถูกต้อง: --alias, my model, --temp, 0.7
+- ผู้ใช้ยืนยันผ่าน GUI: เปิด server ด้วย extra_args ดังกล่าวสำเร็จ (reported by user)
