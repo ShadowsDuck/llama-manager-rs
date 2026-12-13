@@ -6,5 +6,5 @@
 
 **Status:** ready-for-human
 
-- [x] backend ที่ติดตั้งอยู่รายงาน installed = true จากไฟล์จริง
-- [x] backend ที่ไม่ได้ติดตั้งรายงาน installed = false ถูกต้อง
+- [ ] backend ที่ติดตั้งอยู่รายงาน installed = true จากไฟล์จริง
+- [ ] backend ที่ไม่ได้ติดตั้งรายงาน installed = false ถูกต้อง
