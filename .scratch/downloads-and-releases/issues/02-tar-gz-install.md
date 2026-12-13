@@ -4,9 +4,9 @@
 
 **Blocked by:** 01: Archive extraction safety and size limit
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] ติดตั้ง release `.tar.gz` บน Linux ได้
-- [ ] ติดตั้ง `.tar.gz` บน macOS ได้
-- [ ] ยังติดตั้ง `.zip` บน Windows ได้เหมือนเดิม
-- [ ] แตกไฟล์แล้วพบ llama-server ที่ root ของ backend และ Start ได้
+- [ ] ติดตั้ง release `.tar.gz` บน Linux ได้ (pending user verify)
+- [ ] ติดตั้ง `.tar.gz` บน macOS ได้ (pending user verify)
+- [x] ยังติดตั้ง `.zip` บน Windows ได้เหมือนเดิม
+- [ ] แตกไฟล์แล้วพบ llama-server ที่ root ของ backend และ Start ได้ (pending user verify — Linux/macOS)
