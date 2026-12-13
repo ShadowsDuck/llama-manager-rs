@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] มีจุดกำหนด /STACK เพียงจุดเดียว
-- [ ] build ใช้ค่า stack ตรงตามที่กำหนด
+- [x] มีจุดกำหนด /STACK เพียงจุดเดียว (build.rs เท่านั้น, ตรวจ PE stack reserve = 8388608)
+- [x] build ใช้ค่า stack ตรงตามที่กำหนด
