@@ -25,8 +25,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, canvas, div, px, size,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TaskExt as _, TitlebarOptions,
+    Window, WindowBounds, WindowOptions, canvas, div, px, size,
 };
 
 use backend::log_store::{LevelFilter, LogSegment, LogSource, LogStore};
@@ -1188,6 +1188,6 @@ fn main() {
                 cx,
                 |window, cx| cx.new(|cx| LlamaManagerApp::new(window, cx)),
             )
-            .expect("failed to open Llama Manager window");
+            .detach_and_log_err(cx);
         });
 }

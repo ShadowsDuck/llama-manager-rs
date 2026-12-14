@@ -385,7 +385,7 @@ impl LlamaManagerApp {
                 .flex_1()
                 .w_full()
                 .min_h_0()
-                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+                .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                 .child(
                     div()
                         .id("console-logs-scroll")

@@ -1501,14 +1501,6 @@ impl Element for ClippedDeferred {
     }
 }
 
-impl IntoElement for ClippedDeferred {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 type StatRow = (bool, String, Option<String>);
 
 fn stats_rows(server: &ServerInstance) -> Vec<StatRow> {
