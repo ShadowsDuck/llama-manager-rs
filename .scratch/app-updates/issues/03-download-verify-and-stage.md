@@ -4,16 +4,16 @@
 
 **Blocked by:** 02 (Check for updates)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] Download shows progress as a percentage and cannot be started twice
-- [ ] The download is written beside the executable and reuses the existing download helper's timeouts, retries, and partial-file handling
-- [ ] A published digest is verified; mismatch or malformed digest aborts and never stages
-- [ ] A size mismatch aborts
-- [ ] Without a published digest the card warns that the file cannot be verified and logs the absence; manual install still proceeds
-- [ ] A read-only or protected folder fails with a clear message and leaves the executable unchanged
-- [ ] Staging renames the running executable to .old and moves the verified download into place
-- [ ] A staging failure restores the original executable name before reporting the error
-- [ ] Quitting and relaunching after staging runs the new version
-- [ ] Only the executable and its .old sibling are written
+- [x] Download shows progress as a percentage and cannot be started twice
+- [x] The download is written beside the executable and reuses the existing download helper's timeouts, retries, and partial-file handling
+- [x] A published digest is verified; mismatch or malformed digest aborts and never stages
+- [x] A size mismatch aborts
+- [x] Without a published digest the card warns that the file cannot be verified and logs the absence; manual install still proceeds
+- [x] A read-only or protected folder fails with a clear message and leaves the executable unchanged
+- [x] Staging renames the running executable to .old and moves the verified download into place
+- [x] A staging failure restores the original executable name before reporting the error
+- [x] Quitting and relaunching after staging runs the new version
+- [x] Only the executable and its .old sibling are written
 - [x] Tests cover digest match, mismatch, malformed, and absence, size mismatch, stage success, rollback, and replacing an existing .old

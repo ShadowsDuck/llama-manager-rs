@@ -4,14 +4,14 @@
 
 **Blocked by:** 03 (Download, verify, and stage)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] After staging, the primary action reads Restart to update
-- [ ] With no server running, pressing it starts the new executable and exits the current process
-- [ ] With a **Server instance** running, a confirmation dialog appears first
-- [ ] The new process starts without reporting that the app is already running
-- [ ] The .old executable is deleted about 30 seconds after the window opens
-- [ ] A failed delete is logged and ignored, and the next launch retries it
-- [ ] The .old path is logged while the file exists
+- [x] After staging, the primary action reads Restart to update
+- [x] With no server running, pressing it starts the new executable and exits the current process
+- [x] With a **Server instance** running, a confirmation dialog appears first
+- [x] The new process starts without reporting that the app is already running
+- [x] The .old executable is deleted about 30 seconds after the window opens
+- [x] A failed delete is logged and ignored, and the next launch retries it
+- [x] The .old path is logged while the file exists
 - [x] Temp-directory tests cover cleanup and the retry on the next launch
 - [x] The instance-lock retry is covered by a test
