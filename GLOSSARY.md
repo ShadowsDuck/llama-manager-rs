@@ -4,6 +4,42 @@ Desktop app for managing llama.cpp backends and .gguf models.
 
 ## Language
 
+**App settings**:
+Preferences that apply to the whole app, stored in the **Settings file**: the **Models directory**, **App data directory**, and **Default model**.
+_Avoid_: Settings on its own when meaning a **Per-model profile**, preferences
+
+**Settings file**:
+The file in the **Bootstrap directory** that stores **App settings**.
+_Avoid_: Config file
+
+**Bootstrap directory**:
+The fixed folder that holds the **Settings file**. It does not move when the **App data directory** changes.
+_Avoid_: Config dir
+
+**App data directory**:
+The folder for installed backends, downloads, logs, and **Per-model profiles**. Changing it does not move existing contents.
+_Avoid_: Data dir, working path
+
+**Models directory**:
+The folder the app scans for .gguf models.
+_Avoid_: Models path
+
+**Default model**:
+The model pre-selected when the app opens. It is not loaded until the user starts a **Server instance**.
+_Avoid_: Startup model, default startup model
+
+**Backend release**:
+A published llama.cpp build that the app installs from the Releases page.
+_Avoid_: Update, version
+
+**App update**:
+A version of Llama Manager RS newer than the running one. It takes effect only after a restart.
+_Avoid_: Update on its own (ambiguous with a **Backend release**), release
+
+**Staged update**:
+An **App update** that is installed but not yet running; it takes effect on the next launch.
+_Avoid_: Pending update
+
 **Model scan**:
 The period when the app reads the model list from disk and combines it into one list before it shows on the Models page.
 _Avoid_: Loading — also used for a server loading a model into memory
