@@ -1,7 +1,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Disableable as _, button::ButtonVariants as _, h_flex, v_flex,
+    ActiveTheme, Disableable as _, button::ButtonVariants as _, h_flex, progress::Progress, v_flex,
 };
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Styled as _, Window, div,
@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::LlamaManagerApp;
 use crate::backend::updater::{self, UpdatePhase};
 use crate::backend_actions::default_model_display_name;
-use crate::ui::theme::{info, negative_text, warning};
+use crate::ui::theme::{border_subtle, info, negative_text, warning};
 use crate::ui::{surface_card, surface_header};
 
 impl LlamaManagerApp {
@@ -80,6 +80,10 @@ impl LlamaManagerApp {
             )),
             UpdatePhase::Error { message, .. } => Some((message.clone(), negative_text())),
             UpdatePhase::Idle | UpdatePhase::Checking => None,
+        };
+        let update_download_percent = match &self.update_state.phase {
+            UpdatePhase::Downloading { percent, .. } => Some(*percent),
+            _ => None,
         };
         let auto_update_weak = cx.weak_entity();
 
@@ -214,7 +218,72 @@ impl LlamaManagerApp {
                     .child(
                         v_flex()
                             .w_full()
-                            .gap(px(6.))
+                            .gap(px(10.))
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(12.))
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap(px(2.))
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_semibold()
+                                                    .text_color(update_foreground)
+                                                    .child(version_line),
+                                            )
+                                            .when_some(platform_note, |el, note| {
+                                                el.child(div().text_xs().text_color(update_muted).child(note))
+                                            })
+                                            .when_some(update_status, |el, (text, color)| {
+                                                el.child(div().text_xs().text_color(color).child(text))
+                                            })
+                                            .when_some(update_download_percent, |el, percent| {
+                                                el.child(
+                                                    div().w_full().pt(px(2.)).child(
+                                                        Progress::new("updates-progress")
+                                                            .value(percent as f32),
+                                                    ),
+                                                )
+                                            }),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .flex_shrink_0()
+                                            .gap(px(8.))
+                                            .items_center()
+                                            .child(
+                                                crate::ui::btn("updates-primary-action")
+                                                    .primary()
+                                                    .label(update_primary_label)
+                                                    .disabled(update_primary_disabled)
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.on_update_primary_click(window, cx);
+                                                    })),
+                                            )
+                                            .when_some(update_error_url, |el, _| {
+                                                el.child(
+                                                    crate::ui::btn("updates-open-release-page")
+                                                        .label("Open release page")
+                                                        .icon(LucideIcon::ExternalLink)
+                                                        .on_click(cx.listener(|this, _, window, cx| {
+                                                            this.open_update_release_page(window, cx);
+                                                        })),
+                                                )
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h(px(1.))
+                                    .bg(border_subtle()),
+                            )
                             .child(
                                 h_flex()
                                     .w_full()
@@ -222,74 +291,38 @@ impl LlamaManagerApp {
                                     .items_center()
                                     .gap(px(12.))
                                     .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(update_foreground)
-                                            .child(version_line),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap(px(8.))
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap(px(2.))
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_medium()
+                                                    .text_color(update_foreground)
+                                                    .child("Auto-update"),
+                                            )
                                             .child(
                                                 div()
                                                     .text_xs()
                                                     .text_color(update_muted)
-                                                    .child("Auto-update"),
-                                            )
-                                            .child(crate::ui::clean_switch_disableable(
-                                                "settings-auto-update",
-                                                self.app_settings.auto_update,
-                                                move |checked, window, cx| {
-                                                    if let Some(entity) = auto_update_weak.upgrade() {
-                                                        entity.update(cx, |this, cx| {
-                                                            this.set_auto_update(*checked, window, cx);
-                                                        });
-                                                    }
-                                                },
-                                                window,
-                                                cx,
-                                                false,
-                                            )),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(update_muted)
-                                    .child("Checks on launch and every 24 hours, then downloads and stages verified releases without restarting the app."),
-                            )
-                            .when_some(platform_note, |el, note| {
-                                el.child(div().text_xs().text_color(warning()).child(note))
-                            })
-                            .when_some(update_status, |el, (text, color)| {
-                                el.child(div().text_xs().text_color(color).child(text))
-                            })
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .gap(px(8.))
-                                    .items_center()
-                                    .child(
-                                        crate::ui::btn("updates-primary-action")
-                                            .primary()
-                                            .label(update_primary_label)
-                                            .disabled(update_primary_disabled)
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.on_update_primary_click(window, cx);
-                                            })),
+                                                    .child("Checks on launch and daily, then stages verified releases without restarting."),
+                                            ),
                                     )
-                                    .when_some(update_error_url, |el, _| {
-                                        el.child(
-                                            crate::ui::btn("updates-open-release-page")
-                                                .label("Open release page")
-                                                .icon(LucideIcon::ExternalLink)
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.open_update_release_page(window, cx);
-                                                })),
-                                        )
-                                    }),
+                                    .child(crate::ui::clean_switch_disableable(
+                                        "settings-auto-update",
+                                        self.app_settings.auto_update,
+                                        move |checked, window, cx| {
+                                            if let Some(entity) = auto_update_weak.upgrade() {
+                                                entity.update(cx, |this, cx| {
+                                                    this.set_auto_update(*checked, window, cx);
+                                                });
+                                            }
+                                        },
+                                        window,
+                                        cx,
+                                        false,
+                                    )),
                             ),
                     ),
             )
