@@ -2595,47 +2595,52 @@ impl LlamaManagerApp {
     }
 
     pub fn init_update_runtime(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(exe_path) = self.app_exe_path.clone() else {
-            return;
-        };
-        let old_path = updater::old_executable_path(&exe_path);
-        if old_path.exists() {
-            self.push_log(format!(
-                "[update] Previous executable kept for recovery at {}",
-                old_path.display()
-            ));
+        if let Some(exe_path) = self.app_exe_path.clone() {
+            let old_path = updater::old_executable_path(&exe_path);
+            if old_path.exists() {
+                self.push_log(format!(
+                    "[update] Previous executable kept for recovery at {}",
+                    old_path.display()
+                ));
+                let cleanup_old_path = old_path.clone();
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor()
+                        .timer(updater::OLD_CLEANUP_DELAY)
+                        .await;
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move { updater::cleanup_old_executable(&exe_path) })
+                        .await;
+                    let _ = this.update(cx, |app, cx| {
+                        match result {
+                            Ok(true) => app.push_log(format!(
+                                "[update] Removed previous executable {}",
+                                cleanup_old_path.display()
+                            )),
+                            Ok(false) => {}
+                            Err(error) => app.push_log(format!("[warn] [update] {error}")),
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
         }
-        let cleanup_exe = exe_path.clone();
-        let cleanup_old_path = old_path.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(updater::OLD_CLEANUP_DELAY)
-                .await;
-            let result = cx
-                .background_executor()
-                .spawn(async move { updater::cleanup_old_executable(&cleanup_exe) })
-                .await;
-            let _ = this.update(cx, |app, cx| {
-                match result {
-                    Ok(true) => app.push_log(format!(
-                        "[update] Removed previous executable {}",
-                        cleanup_old_path.display()
-                    )),
-                    Ok(false) => {}
-                    Err(error) => app.push_log(format!("[warn] [update] {error}")),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
 
         cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
+            cx.background_executor()
+                .timer(updater::STARTUP_CHECK_DELAY)
+                .await;
             loop {
                 let updated = this.update_in(cx, |app, window, cx| {
+                    let due = app
+                        .update_state
+                        .last_check
+                        .is_none_or(|at| at.elapsed() >= updater::AUTO_CHECK_INTERVAL);
                     if app.app_settings.auto_update
                         && !app.update_state.is_staged()
                         && !app.update_state.is_busy()
+                        && due
                         && updater::updates_supported()
                     {
                         app.check_for_updates_async(window, cx);
@@ -2645,7 +2650,7 @@ impl LlamaManagerApp {
                     break;
                 }
                 cx.background_executor()
-                    .timer(Duration::from_secs(24 * 60 * 60))
+                    .timer(updater::AUTO_CHECK_INTERVAL)
                     .await;
             }
         })
@@ -2758,22 +2763,16 @@ impl LlamaManagerApp {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let cancel = Arc::new(AtomicBool::new(false));
-                    updater::download_and_stage_update(
-                        &exe_path,
-                        &update,
-                        &cancel,
-                        |received, total| {
-                            let percent = received
-                                .saturating_mul(100)
-                                .checked_div(total)
-                                .unwrap_or(0)
-                                .min(100) as u8;
-                            if let Ok(mut slot) = progress_bg.lock() {
-                                *slot = percent;
-                            }
-                        },
-                    )
+                    updater::download_and_stage_update(&exe_path, &update, |received, total| {
+                        let percent = received
+                            .saturating_mul(100)
+                            .checked_div(total)
+                            .unwrap_or(0)
+                            .min(100) as u8;
+                        if let Ok(mut slot) = progress_bg.lock() {
+                            *slot = percent;
+                        }
+                    })
                 })
                 .await;
             finished.store(true, Ordering::SeqCst);
@@ -2788,7 +2787,7 @@ impl LlamaManagerApp {
                         ));
                         app.push_toast(
                             ToastKind::Success,
-                            "Update ready",
+                            "Update Ready",
                             format!("Update {} is staged. Restart to apply it.", version),
                             window,
                             cx,
@@ -2860,13 +2859,6 @@ impl LlamaManagerApp {
                 self.push_toast(ToastKind::Error, "Save Settings Failed", error, window, cx);
             }
         }
-        if enabled
-            && !self.update_state.is_staged()
-            && !self.update_state.is_busy()
-            && updater::updates_supported()
-        {
-            self.check_for_updates_async(window, cx);
-        }
         cx.notify();
     }
 
@@ -2925,27 +2917,19 @@ impl LlamaManagerApp {
             updater::UpdatePhase::Staged { version } => version.clone(),
             _ => return,
         };
-        let Some(exe_path) = self
-            .app_exe_path
-            .clone()
-            .or_else(|| std::env::current_exe().ok())
-        else {
+        let Some(exe_path) = self.app_exe_path.clone() else {
             let message = "Cannot locate the running executable.".to_string();
             self.push_log(format!("[error] [update] {message}"));
             self.push_toast(ToastKind::Error, "Restart Failed", message, window, cx);
             return;
         };
-        match std::process::Command::new(&exe_path)
-            .arg(updater::RESTART_MARKER)
-            .spawn()
-        {
-            Ok(_) => {
+        match updater::spawn_restarted_app(&exe_path) {
+            Ok(()) => {
                 self.push_log(format!("[update] Restarting to apply {version}"));
                 cx.notify();
                 cx.quit();
             }
-            Err(error) => {
-                let message = format!("Could not start the updated executable: {error}");
+            Err(message) => {
                 self.push_log(format!("[error] [update] {message}"));
                 self.push_toast(ToastKind::Error, "Restart Failed", message, window, cx);
                 cx.notify();

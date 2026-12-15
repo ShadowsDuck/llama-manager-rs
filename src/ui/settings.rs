@@ -214,7 +214,7 @@ impl LlamaManagerApp {
                     .child(
                         v_flex()
                             .w_full()
-                            .gap(px(10.))
+                            .gap(px(6.))
                             .child(
                                 h_flex()
                                     .w_full()

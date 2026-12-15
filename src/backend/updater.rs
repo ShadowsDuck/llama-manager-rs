@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,8 @@ pub const LATEST_RELEASE_URL: &str =
 pub const RELEASES_PAGE_URL: &str = "https://github.com/ShadowsDuck/llama-manager-rs/releases";
 pub const RESTART_MARKER: &str = "--restart-update";
 pub const OLD_CLEANUP_DELAY: Duration = Duration::from_secs(30);
+pub const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(2);
+pub const AUTO_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub fn current_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
@@ -345,15 +348,16 @@ pub fn stage_update(exe_path: &Path, downloaded_path: &Path) -> Result<PathBuf, 
 pub fn download_and_stage_update(
     exe_path: &Path,
     update: &AvailableUpdate,
-    cancel: &Arc<AtomicBool>,
     mut on_progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
+    resolve_digest(update.asset.digest.as_deref())?;
     let part_path = download_part_path(exe_path, &update.version_label());
+    let cancel = Arc::new(AtomicBool::new(false));
     if let Err(error) = download_to_part(
         &update.asset.download_url,
         &part_path,
         (update.asset.size > 0).then_some(update.asset.size),
-        cancel,
+        &cancel,
         &mut on_progress,
     ) {
         if error.contains("Cannot create partial download") {
@@ -378,6 +382,14 @@ pub fn download_and_stage_update(
             Err(error)
         }
     }
+}
+
+pub fn spawn_restarted_app(exe_path: &Path) -> Result<(), String> {
+    Command::new(exe_path)
+        .arg(RESTART_MARKER)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Could not start the updated executable: {error}"))
 }
 
 pub fn cleanup_old_executable(exe_path: &Path) -> Result<bool, String> {
@@ -861,6 +873,15 @@ mod tests {
     }
 
     #[test]
+    fn restart_spawn_reports_missing_executable() {
+        let dir = temp_dir("restart");
+        let missing = dir.join("missing.exe");
+        let error = spawn_restarted_app(&missing).unwrap_err();
+        assert!(error.contains("Could not start"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn cleanup_deletes_old_and_retries_after_failure() {
         let dir = temp_dir("cleanup");
         let exe = dir.join("llama-manager-rs.exe");
@@ -1135,9 +1156,8 @@ mod tests {
         let mut update = available_update("v0.2.0", Some(HELLO_DIGEST));
         update.asset.size = 5;
         update.asset.download_url = format!("http://{addr}/llama-manager-rs.exe");
-        let cancel = Arc::new(AtomicBool::new(false));
         let mut progress_seen = false;
-        let old_path = download_and_stage_update(&exe, &update, &cancel, |received, total| {
+        let old_path = download_and_stage_update(&exe, &update, |received, total| {
             if received == 5 && total == 5 {
                 progress_seen = true;
             }
@@ -1185,9 +1205,8 @@ mod tests {
         let mut update = available_update("v0.2.0", Some(&bad_digest));
         update.asset.size = 5;
         update.asset.download_url = format!("http://{addr}/llama-manager-rs.exe");
-        let cancel = Arc::new(AtomicBool::new(false));
 
-        let error = download_and_stage_update(&exe, &update, &cancel, |_, _| {}).unwrap_err();
+        let error = download_and_stage_update(&exe, &update, |_, _| {}).unwrap_err();
         server.join().unwrap();
         assert!(error.contains("mismatch"), "{error}");
         assert_eq!(fs::read(&exe).unwrap(), b"old");

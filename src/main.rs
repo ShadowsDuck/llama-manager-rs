@@ -1158,7 +1158,7 @@ fn main() {
     let lock_result = if restart_update {
         backend::instance_lock::acquire_with_retry(
             &bootstrap_dir,
-            std::time::Duration::from_secs(10),
+            std::time::Duration::from_secs(30),
             std::time::Duration::from_millis(100),
         )
     } else {
