@@ -1,7 +1,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Disableable as _, button::ButtonVariants as _, h_flex, progress::Progress, v_flex,
+    ActiveTheme, Disableable as _, button::ButtonVariants as _, h_flex, v_flex,
 };
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Styled as _, Window, div,
@@ -80,10 +80,6 @@ impl LlamaManagerApp {
             )),
             UpdatePhase::Error { message, .. } => Some((message.clone(), negative_text())),
             UpdatePhase::Idle | UpdatePhase::Checking => None,
-        };
-        let update_download_percent = match &self.update_state.phase {
-            UpdatePhase::Downloading { percent, .. } => Some(*percent),
-            _ => None,
         };
         let auto_update_weak = cx.weak_entity();
 
@@ -242,14 +238,6 @@ impl LlamaManagerApp {
                                             })
                                             .when_some(update_status, |el, (text, color)| {
                                                 el.child(div().text_xs().text_color(color).child(text))
-                                            })
-                                            .when_some(update_download_percent, |el, percent| {
-                                                el.child(
-                                                    div().w_full().pt(px(2.)).child(
-                                                        Progress::new("updates-progress")
-                                                            .value(percent as f32),
-                                                    ),
-                                                )
                                             }),
                                     )
                                     .child(

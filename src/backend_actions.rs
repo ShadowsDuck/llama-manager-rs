@@ -2375,6 +2375,10 @@ impl LlamaManagerApp {
                 let _ = this.update(cx, |app, cx| {
                     if !finished.load(Ordering::SeqCst) {
                         app.active_download = snap.clone();
+                        if let Some(progress) = &snap {
+                            app.update_state
+                                .set_download_progress(progress.percentage.min(100.0) as u8);
+                        }
                     }
                     cx.notify();
                 });
@@ -2737,6 +2741,15 @@ impl LlamaManagerApp {
                 return;
             }
         };
+        if self.active_download.is_some() {
+            let message =
+                "Another download is in progress. Try again when it finishes.".to_string();
+            self.update_state
+                .apply_download_failure(message.clone(), Some(update.release_url.clone()));
+            self.push_log(format!("[warn] [update] {message}"));
+            cx.notify();
+            return;
+        }
         let Some(exe_path) = self.app_exe_path.clone() else {
             let message = "Cannot locate the running executable.".to_string();
             self.update_state
@@ -2754,29 +2767,67 @@ impl LlamaManagerApp {
         self.push_log(format!("[update] Downloading {}", update.version_label()));
         let version = update.version_label();
         let release_url = update.release_url.clone();
-        let progress = Arc::new(Mutex::new(0u8));
+        let filename = format!("{} {}", updater::APP_DISPLAY_NAME, version);
+        self.download_cancel.store(false, Ordering::SeqCst);
+        let cancel = self.download_cancel.clone();
+        let shared = Arc::new(Mutex::new(Some(models_mgr::DownloadProgress {
+            filename: filename.clone(),
+            downloaded: 0,
+            total: update.asset.size,
+            percentage: 0.0,
+            speed_bps: 0.0,
+            status: format!("Starting download {version}..."),
+        })));
+        self.active_download = shared.lock().ok().and_then(|g| g.clone());
         let finished = Arc::new(AtomicBool::new(false));
-        self.spawn_update_progress_poller(progress.clone(), finished.clone(), cx);
+        self.spawn_download_poller(shared.clone(), finished.clone(), cx);
         cx.notify();
+
+        let shared_bg = shared.clone();
+        let version_bg = version.clone();
+        let filename_bg = filename.clone();
+        let update_for_download = update.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let progress_bg = progress.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    updater::download_and_stage_update(&exe_path, &update, |received, total| {
-                        let percent = received
-                            .saturating_mul(100)
-                            .checked_div(total)
-                            .unwrap_or(0)
-                            .min(100) as u8;
-                        if let Ok(mut slot) = progress_bg.lock() {
-                            *slot = percent;
-                        }
-                    })
+                    let started = std::time::Instant::now();
+                    updater::download_and_stage_update(
+                        &exe_path,
+                        &update_for_download,
+                        &cancel,
+                        |received, total| {
+                            let percent = received
+                                .saturating_mul(100)
+                                .checked_div(total)
+                                .unwrap_or(0)
+                                .min(100) as u8;
+                            let elapsed = started.elapsed().as_secs_f64();
+                            let speed_bps = if elapsed > 0.05 {
+                                received as f64 / elapsed
+                            } else {
+                                0.0
+                            };
+                            if let Ok(mut slot) = shared_bg.lock() {
+                                *slot = Some(models_mgr::DownloadProgress {
+                                    filename: filename_bg.clone(),
+                                    downloaded: received,
+                                    total,
+                                    percentage: percent as f32,
+                                    speed_bps,
+                                    status: format!("Downloading {version_bg}"),
+                                });
+                            }
+                        },
+                    )
                 })
                 .await;
             finished.store(true, Ordering::SeqCst);
+            if let Ok(mut g) = shared.lock() {
+                *g = None;
+            }
             let _ = this.update_in(cx, |app, window, cx| {
+                app.active_download = None;
                 match result {
                     Ok(old_path) => {
                         app.update_state.mark_staged(version.clone());
@@ -2793,6 +2844,10 @@ impl LlamaManagerApp {
                             cx,
                         );
                     }
+                    Err(error) if error == download::DOWNLOAD_CANCELLED => {
+                        app.push_log(format!("[update] Download cancelled for {version}"));
+                        app.update_state.phase = updater::UpdatePhase::Available(update);
+                    }
                     Err(error) => {
                         app.push_log(format!("[error] [update] Download failed: {error}"));
                         app.update_state
@@ -2801,32 +2856,6 @@ impl LlamaManagerApp {
                 }
                 cx.notify();
             });
-        })
-        .detach();
-    }
-
-    fn spawn_update_progress_poller(
-        &self,
-        progress: Arc<Mutex<u8>>,
-        finished: Arc<AtomicBool>,
-        cx: &mut Context<Self>,
-    ) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(120))
-                    .await;
-                if finished.load(Ordering::SeqCst) {
-                    break;
-                }
-                let percent = progress.lock().ok().map(|slot| *slot).unwrap_or(0);
-                let _ = this.update(cx, |app, cx| {
-                    if !finished.load(Ordering::SeqCst) {
-                        app.update_state.set_download_progress(percent);
-                        cx.notify();
-                    }
-                });
-            }
         })
         .detach();
     }

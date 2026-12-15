@@ -348,16 +348,16 @@ pub fn stage_update(exe_path: &Path, downloaded_path: &Path) -> Result<PathBuf, 
 pub fn download_and_stage_update(
     exe_path: &Path,
     update: &AvailableUpdate,
+    cancel: &Arc<AtomicBool>,
     mut on_progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
     resolve_digest(update.asset.digest.as_deref())?;
     let part_path = download_part_path(exe_path, &update.version_label());
-    let cancel = Arc::new(AtomicBool::new(false));
     if let Err(error) = download_to_part(
         &update.asset.download_url,
         &part_path,
         (update.asset.size > 0).then_some(update.asset.size),
-        &cancel,
+        cancel,
         &mut on_progress,
     ) {
         if error.contains("Cannot create partial download") {
@@ -1156,8 +1156,9 @@ mod tests {
         let mut update = available_update("v0.2.0", Some(HELLO_DIGEST));
         update.asset.size = 5;
         update.asset.download_url = format!("http://{addr}/llama-manager-rs.exe");
+        let cancel = Arc::new(AtomicBool::new(false));
         let mut progress_seen = false;
-        let old_path = download_and_stage_update(&exe, &update, |received, total| {
+        let old_path = download_and_stage_update(&exe, &update, &cancel, |received, total| {
             if received == 5 && total == 5 {
                 progress_seen = true;
             }
@@ -1206,9 +1207,42 @@ mod tests {
         update.asset.size = 5;
         update.asset.download_url = format!("http://{addr}/llama-manager-rs.exe");
 
-        let error = download_and_stage_update(&exe, &update, |_, _| {}).unwrap_err();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let error = download_and_stage_update(&exe, &update, &cancel, |_, _| {}).unwrap_err();
         server.join().unwrap();
         assert!(error.contains("mismatch"), "{error}");
+        assert_eq!(fs::read(&exe).unwrap(), b"old");
+        assert!(!old_executable_path(&exe).exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancelled_download_does_not_touch_executable() {
+        let dir = temp_dir("download-cancel");
+        let exe = dir.join("llama-manager-rs.exe");
+        fs::write(&exe, b"old").unwrap();
+        let body = b"hello";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            String::from_utf8_lossy(body)
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_request_header(&mut stream);
+            let _ = stream.write_all(response.as_bytes());
+        });
+        let mut update = available_update("v0.2.0", Some(HELLO_DIGEST));
+        update.asset.size = 5;
+        update.asset.download_url = format!("http://{addr}/llama-manager-rs.exe");
+        let cancel = Arc::new(AtomicBool::new(true));
+
+        let error = download_and_stage_update(&exe, &update, &cancel, |_, _| {}).unwrap_err();
+        server.join().unwrap();
+        assert_eq!(error, "Download cancelled");
         assert_eq!(fs::read(&exe).unwrap(), b"old");
         assert!(!old_executable_path(&exe).exists());
 
