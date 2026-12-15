@@ -1,5 +1,8 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, atomic::Ordering};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::Duration;
 
 use gpui_kit::component::IndexPath;
@@ -15,7 +18,7 @@ use crate::backend::{
     download, gguf_parser, hardware, instance, log_parse, log_store, models_mgr, release_mgr,
     runtime_metrics,
     server_mgr::{self, ServerConfig},
-    settings,
+    settings, updater,
 };
 use gpui_kit::component::{
     Sizable as _, WindowExt as _,
@@ -2589,6 +2592,389 @@ impl LlamaManagerApp {
             });
         })
         .detach();
+    }
+
+    pub fn init_update_runtime(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(exe_path) = self.app_exe_path.clone() else {
+            return;
+        };
+        let old_path = updater::old_executable_path(&exe_path);
+        if old_path.exists() {
+            self.push_log(format!(
+                "[update] Previous executable kept for recovery at {}",
+                old_path.display()
+            ));
+        }
+        let cleanup_exe = exe_path.clone();
+        let cleanup_old_path = old_path.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(updater::OLD_CLEANUP_DELAY)
+                .await;
+            let result = cx
+                .background_executor()
+                .spawn(async move { updater::cleanup_old_executable(&cleanup_exe) })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                match result {
+                    Ok(true) => app.push_log(format!(
+                        "[update] Removed previous executable {}",
+                        cleanup_old_path.display()
+                    )),
+                    Ok(false) => {}
+                    Err(error) => app.push_log(format!("[warn] [update] {error}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            loop {
+                let updated = this.update_in(cx, |app, window, cx| {
+                    if app.app_settings.auto_update
+                        && !app.update_state.is_staged()
+                        && !app.update_state.is_busy()
+                        && updater::updates_supported()
+                    {
+                        app.check_for_updates_async(window, cx);
+                    }
+                });
+                if updated.is_err() {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_secs(24 * 60 * 60))
+                    .await;
+            }
+        })
+        .detach();
+    }
+
+    pub fn check_for_updates_async(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !updater::updates_supported() {
+            return;
+        }
+        if let Err(error) = self.update_state.begin_check() {
+            self.push_log(format!("[update] {error}"));
+            cx.notify();
+            return;
+        }
+        self.push_log("[update] Checking for updates");
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { updater::check_for_update(updater::current_version()) })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                let outcome = app.update_state.apply_check_result(result);
+                match outcome {
+                    Some(updater::CheckOutcome::UpToDate) => {
+                        app.push_log(format!(
+                            "[update] Up to date (running v{})",
+                            updater::current_version()
+                        ));
+                    }
+                    Some(updater::CheckOutcome::Available(update)) => {
+                        app.push_log(format!(
+                            "[update] Update {} is available",
+                            update.version_label()
+                        ));
+                        if app.app_settings.auto_update {
+                            if update.has_usable_digest() {
+                                app.download_update_async(window, cx);
+                            } else {
+                                let reason =
+                                    match updater::resolve_digest(update.asset.digest.as_deref()) {
+                                        Ok(None) => {
+                                            "the release publishes no SHA-256 digest".to_string()
+                                        }
+                                        Err(error) => {
+                                            format!(
+                                                "the published SHA-256 digest is unusable ({error})"
+                                            )
+                                        }
+                                        Ok(Some(_)) => String::new(),
+                                    };
+                                app.push_log(format!(
+                                    "[warn] [update] Auto-update skipped {}: {}",
+                                    update.version_label(),
+                                    reason
+                                ));
+                            }
+                        }
+                    }
+                    None => {
+                        if let updater::UpdatePhase::Error { message, .. } = &app.update_state.phase
+                        {
+                            let message = message.clone();
+                            app.push_log(format!("[error] [update] Check failed: {message}"));
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn download_update_async(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !updater::updates_supported() {
+            return;
+        }
+        let update = match self.update_state.begin_download() {
+            Ok(update) => update,
+            Err(error) => {
+                self.push_log(format!("[update] {error}"));
+                cx.notify();
+                return;
+            }
+        };
+        let Some(exe_path) = self.app_exe_path.clone() else {
+            let message = "Cannot locate the running executable.".to_string();
+            self.update_state
+                .apply_download_failure(message.clone(), Some(update.release_url.clone()));
+            self.push_log(format!("[error] [update] {message}"));
+            cx.notify();
+            return;
+        };
+        if update.asset.digest.is_none() {
+            self.push_log(format!(
+                "[warn] [update] {} publishes no SHA-256 digest; the download cannot be verified",
+                update.version_label()
+            ));
+        }
+        self.push_log(format!("[update] Downloading {}", update.version_label()));
+        let version = update.version_label();
+        let release_url = update.release_url.clone();
+        let progress = Arc::new(Mutex::new(0u8));
+        let finished = Arc::new(AtomicBool::new(false));
+        self.spawn_update_progress_poller(progress.clone(), finished.clone(), cx);
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let progress_bg = progress.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    updater::download_and_stage_update(
+                        &exe_path,
+                        &update,
+                        &cancel,
+                        |received, total| {
+                            let percent = received
+                                .saturating_mul(100)
+                                .checked_div(total)
+                                .unwrap_or(0)
+                                .min(100) as u8;
+                            if let Ok(mut slot) = progress_bg.lock() {
+                                *slot = percent;
+                            }
+                        },
+                    )
+                })
+                .await;
+            finished.store(true, Ordering::SeqCst);
+            let _ = this.update_in(cx, |app, window, cx| {
+                match result {
+                    Ok(old_path) => {
+                        app.update_state.mark_staged(version.clone());
+                        app.push_log(format!(
+                            "[update] Staged {}; previous executable kept at {}",
+                            version,
+                            old_path.display()
+                        ));
+                        app.push_toast(
+                            ToastKind::Success,
+                            "Update ready",
+                            format!("Update {} is staged. Restart to apply it.", version),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(error) => {
+                        app.push_log(format!("[error] [update] Download failed: {error}"));
+                        app.update_state
+                            .apply_download_failure(error, Some(release_url));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn spawn_update_progress_poller(
+        &self,
+        progress: Arc<Mutex<u8>>,
+        finished: Arc<AtomicBool>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+                if finished.load(Ordering::SeqCst) {
+                    break;
+                }
+                let percent = progress.lock().ok().map(|slot| *slot).unwrap_or(0);
+                let _ = this.update(cx, |app, cx| {
+                    if !finished.load(Ordering::SeqCst) {
+                        app.update_state.set_download_progress(percent);
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn on_update_primary_click(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !updater::updates_supported() {
+            return;
+        }
+        let action =
+            updater::primary_action(&self.update_state.phase, self.app_settings.auto_update);
+        match action {
+            updater::PrimaryAction::CheckForUpdates => self.check_for_updates_async(window, cx),
+            updater::PrimaryAction::Download(_) => self.download_update_async(window, cx),
+            updater::PrimaryAction::RestartToUpdate => self.restart_to_update(window, cx),
+            updater::PrimaryAction::Checking | updater::PrimaryAction::Downloading(_) => {}
+        }
+    }
+
+    pub fn set_auto_update(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.app_settings.auto_update = enabled;
+        match settings::save_settings(&self.bootstrap_dir, &self.app_settings) {
+            Ok(()) => self.push_log(format!(
+                "[settings] Auto-update {}",
+                if enabled { "enabled" } else { "disabled" }
+            )),
+            Err(error) => {
+                self.push_log(format!(
+                    "[error] [settings] Failed to save auto-update preference: {error}"
+                ));
+                self.push_toast(ToastKind::Error, "Save Settings Failed", error, window, cx);
+            }
+        }
+        if enabled
+            && !self.update_state.is_staged()
+            && !self.update_state.is_busy()
+            && updater::updates_supported()
+        {
+            self.check_for_updates_async(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn restart_to_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.update_state.is_staged() {
+            return;
+        }
+        let running = self.instances.len();
+        if running == 0 {
+            self.perform_restart_update(window, cx);
+            return;
+        }
+        let weak = cx.weak_entity();
+        let description = if running == 1 {
+            "1 server is running. Restarting stops it and applies the staged update.".to_string()
+        } else {
+            format!(
+                "{running} servers are running. Restarting stops them and applies the staged update."
+            )
+        };
+        let margin_top = px(((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.));
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let weak = weak.clone();
+            alert
+                .margin_top(margin_top)
+                .title("Restart to update")
+                .description(description.clone())
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new()
+                                .trigger(|button| button.cursor_pointer().label("Cancel")),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("update-restart-confirm")
+                                    .label("Restart")
+                                    .cursor_pointer()
+                                    .with_variant(ButtonVariant::Danger),
+                            ),
+                        ),
+                )
+                .on_ok(move |_, window, cx| {
+                    if let Some(entity) = weak.upgrade() {
+                        entity.update(cx, |this, cx| {
+                            this.perform_restart_update(window, cx);
+                        });
+                    }
+                    true
+                })
+        });
+    }
+
+    fn perform_restart_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let version = match &self.update_state.phase {
+            updater::UpdatePhase::Staged { version } => version.clone(),
+            _ => return,
+        };
+        let Some(exe_path) = self
+            .app_exe_path
+            .clone()
+            .or_else(|| std::env::current_exe().ok())
+        else {
+            let message = "Cannot locate the running executable.".to_string();
+            self.push_log(format!("[error] [update] {message}"));
+            self.push_toast(ToastKind::Error, "Restart Failed", message, window, cx);
+            return;
+        };
+        match std::process::Command::new(&exe_path)
+            .arg(updater::RESTART_MARKER)
+            .spawn()
+        {
+            Ok(_) => {
+                self.push_log(format!("[update] Restarting to apply {version}"));
+                cx.notify();
+                cx.quit();
+            }
+            Err(error) => {
+                let message = format!("Could not start the updated executable: {error}");
+                self.push_log(format!("[error] [update] {message}"));
+                self.push_toast(ToastKind::Error, "Restart Failed", message, window, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn open_update_release_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let url = self
+            .update_state
+            .phase
+            .error_release_url()
+            .unwrap_or(updater::RELEASES_PAGE_URL)
+            .to_string();
+        match open_url_in_browser(&url) {
+            Ok(()) => self.push_log(format!("[update] Opening release page {url}")),
+            Err(error) => {
+                self.push_log(format!(
+                    "[error] [update] Failed to open release page: {error}"
+                ));
+                self.push_toast(
+                    ToastKind::Error,
+                    "Open Release Page Failed",
+                    error,
+                    window,
+                    cx,
+                );
+            }
+        }
     }
 
     pub fn open_webui(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {

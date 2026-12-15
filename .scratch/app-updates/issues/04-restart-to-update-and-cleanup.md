@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Download, verify, and stage)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] After staging, the primary action reads Restart to update
 - [ ] With no server running, pressing it starts the new executable and exits the current process
@@ -13,5 +13,5 @@
 - [ ] The .old executable is deleted about 30 seconds after the window opens
 - [ ] A failed delete is logged and ignored, and the next launch retries it
 - [ ] The .old path is logged while the file exists
-- [ ] Temp-directory tests cover cleanup and the retry on the next launch
-- [ ] The instance-lock retry is covered if practical, otherwise the user verifies a restart from a staged update
+- [x] Temp-directory tests cover cleanup and the retry on the next launch
+- [x] The instance-lock retry is covered by a test

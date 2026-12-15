@@ -1455,6 +1455,7 @@ mod tests {
             active_backend: backend.to_string(),
             active_version: version.to_string(),
             default_model: String::new(),
+            auto_update: true,
         }
     }
 

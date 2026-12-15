@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] Settings shows an Updates card after the existing two cards, with both existing cards unchanged
 - [ ] The card shows the running version taken from the crate version as "Llama Manager RS 0.1.0"
@@ -13,4 +13,4 @@
 - [ ] A helper line explains in one sentence what auto-update does
 - [ ] Non-Windows shows the version and a Windows-only note
 - [ ] Debug builds show the version and a note that installation is disabled
-- [ ] Settings round-trip test covers the missing field default and save/load
+- [x] Settings round-trip test covers the missing field default and save/load

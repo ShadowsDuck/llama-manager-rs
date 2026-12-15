@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 (Restart to update and cleanup)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] With auto-update on, a check runs shortly after the window opens and every 24 hours thereafter
 - [ ] Auto-update stages only releases that publish a well-formed SHA-256 digest
@@ -15,4 +15,4 @@
 - [ ] With a **Staged update**, auto checks stop and the card shows "Update vX.Y.Z is staged. Restart to apply it." with Restart to update as the only primary action
 - [ ] A manual check is available in both modes while nothing is staged
 - [ ] An offline or slow network does not delay the window opening, and the failed check is quiet
-- [ ] Primary-action mapping is tested for every phase in both modes
+- [x] Primary-action mapping is tested for every phase in both modes

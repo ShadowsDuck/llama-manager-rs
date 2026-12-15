@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Check for updates)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] Download shows progress as a percentage and cannot be started twice
 - [ ] The download is written beside the executable and reuses the existing download helper's timeouts, retries, and partial-file handling
@@ -16,4 +16,4 @@
 - [ ] A staging failure restores the original executable name before reporting the error
 - [ ] Quitting and relaunching after staging runs the new version
 - [ ] Only the executable and its .old sibling are written
-- [ ] Tests cover digest match, mismatch, malformed, and absence, size mismatch, stage success, rollback, and replacing an existing .old
+- [x] Tests cover digest match, mismatch, malformed, and absence, size mismatch, stage success, rollback, and replacing an existing .old

@@ -1,14 +1,17 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::StyledExt as _;
-use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme, Disableable as _, button::ButtonVariants as _, h_flex, v_flex,
+};
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
 use crate::LlamaManagerApp;
+use crate::backend::updater::{self, UpdatePhase};
 use crate::backend_actions::default_model_display_name;
-use crate::ui::theme::warning;
+use crate::ui::theme::{info, negative_text, warning};
 use crate::ui::{surface_card, surface_header};
 
 impl LlamaManagerApp {
@@ -18,6 +21,67 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme();
+        let update_foreground = theme.foreground;
+        let update_muted = theme.muted_foreground;
+
+        let version_line = format!(
+            "{} {}",
+            updater::APP_DISPLAY_NAME,
+            updater::current_version()
+        );
+        let updates_supported = updater::updates_supported();
+        let update_action =
+            updater::primary_action(&self.update_state.phase, self.app_settings.auto_update);
+        let update_primary_label = update_action.label();
+        let update_primary_disabled = !updates_supported || update_action.is_disabled();
+        let update_error_url = self
+            .update_state
+            .phase
+            .error_release_url()
+            .map(str::to_string);
+        let platform_note = if !cfg!(target_os = "windows") {
+            Some("App updates are Windows-only for now.")
+        } else if cfg!(debug_assertions) {
+            Some("Installation is disabled in debug builds.")
+        } else {
+            None
+        };
+        let update_status: Option<(String, gpui_kit::Hsla)> = match &self.update_state.phase {
+            UpdatePhase::UpToDate => {
+                Some(("You are up to date.".to_string(), theme.muted_foreground))
+            }
+            UpdatePhase::Available(update) => {
+                let label = update.version_label();
+                if update.asset.digest.is_none() {
+                    Some((
+                        format!(
+                            "Update {label} is available. This release publishes no SHA-256 digest, so the download cannot be verified."
+                        ),
+                        warning(),
+                    ))
+                } else if !update.has_usable_digest() {
+                    Some((
+                        format!(
+                            "Update {label} is available. The published SHA-256 digest is malformed, so installation will be rejected."
+                        ),
+                        warning(),
+                    ))
+                } else {
+                    Some((format!("Update {label} is available."), info()))
+                }
+            }
+            UpdatePhase::Downloading { version, percent } => Some((
+                format!("Downloading {version} ({percent}%)…"),
+                theme.muted_foreground,
+            )),
+            UpdatePhase::Staged { version } => Some((
+                format!("Update {version} is staged. Restart to apply it."),
+                theme.foreground,
+            )),
+            UpdatePhase::Error { message, .. } => Some((message.clone(), negative_text())),
+            UpdatePhase::Idle | UpdatePhase::Checking => None,
+        };
+        let auto_update_weak = cx.weak_entity();
 
         let default_model = self.app_settings.default_model.clone();
         let default_missing = !self.models_loading
@@ -135,6 +199,97 @@ impl LlamaManagerApp {
                                                 let _ = crate::backend::cmd_exec::open_folder(&dir);
                                             })),
                                     ),
+                            ),
+                    ),
+            )
+            .child(
+                surface_card(cx)
+                    .child(surface_header(
+                        "Updates",
+                        "Llama Manager RS version and update controls.",
+                        LucideIcon::RefreshCw,
+                        None,
+                        cx,
+                    ))
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .gap(px(10.))
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap(px(12.))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .text_color(update_foreground)
+                                            .child(version_line),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(update_muted)
+                                                    .child("Auto-update"),
+                                            )
+                                            .child(crate::ui::clean_switch_disableable(
+                                                "settings-auto-update",
+                                                self.app_settings.auto_update,
+                                                move |checked, window, cx| {
+                                                    if let Some(entity) = auto_update_weak.upgrade() {
+                                                        entity.update(cx, |this, cx| {
+                                                            this.set_auto_update(*checked, window, cx);
+                                                        });
+                                                    }
+                                                },
+                                                window,
+                                                cx,
+                                                false,
+                                            )),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(update_muted)
+                                    .child("Checks on launch and every 24 hours, then downloads and stages verified releases without restarting the app."),
+                            )
+                            .when_some(platform_note, |el, note| {
+                                el.child(div().text_xs().text_color(warning()).child(note))
+                            })
+                            .when_some(update_status, |el, (text, color)| {
+                                el.child(div().text_xs().text_color(color).child(text))
+                            })
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap(px(8.))
+                                    .items_center()
+                                    .child(
+                                        crate::ui::btn("updates-primary-action")
+                                            .primary()
+                                            .label(update_primary_label)
+                                            .disabled(update_primary_disabled)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.on_update_primary_click(window, cx);
+                                            })),
+                                    )
+                                    .when_some(update_error_url, |el, _| {
+                                        el.child(
+                                            crate::ui::btn("updates-open-release-page")
+                                                .label("Open release page")
+                                                .icon(LucideIcon::ExternalLink)
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.open_update_release_page(window, cx);
+                                                })),
+                                        )
+                                    }),
                             ),
                     ),
             )

@@ -96,6 +96,8 @@ pub struct LlamaManagerApp {
     pub installed_versions: Vec<InstalledVersion>,
     pub releases: Vec<ReleaseEntry>,
     pub release_subscriptions: Vec<Subscription>,
+    pub update_state: backend::updater::UpdateState,
+    pub app_exe_path: Option<PathBuf>,
     pub log_store: Arc<Mutex<LogStore>>,
     pub log_store_seen: u64,
     pub log_segment: LogSegment,
@@ -332,6 +334,8 @@ impl LlamaManagerApp {
             installed_versions: default_installed_versions(),
             releases: default_releases(),
             release_subscriptions: Vec::new(),
+            update_state: backend::updater::UpdateState::new(),
+            app_exe_path: std::env::current_exe().ok(),
             log_store,
             log_store_seen: 0,
             log_segment: LogSegment::All,
@@ -705,6 +709,7 @@ impl LlamaManagerApp {
         app.load_gpu_devices_async(window, cx);
         app.spawn_ui_poller(cx);
         app.fetch_releases_async(window, cx);
+        app.init_update_runtime(window, cx);
         app
     }
 
@@ -1149,7 +1154,17 @@ fn hw_row(
 
 fn main() {
     let bootstrap_dir = backend::settings::get_bootstrap_dir();
-    let _instance_lock = match backend::instance_lock::acquire(&bootstrap_dir) {
+    let restart_update = std::env::args().any(|arg| arg == backend::updater::RESTART_MARKER);
+    let lock_result = if restart_update {
+        backend::instance_lock::acquire_with_retry(
+            &bootstrap_dir,
+            std::time::Duration::from_secs(10),
+            std::time::Duration::from_millis(100),
+        )
+    } else {
+        backend::instance_lock::acquire(&bootstrap_dir)
+    };
+    let _instance_lock = match lock_result {
         Ok(lock) => Some(lock),
         Err(backend::instance_lock::AcquireError::AlreadyRunning) => {
             backend::instance_lock::report_already_running();

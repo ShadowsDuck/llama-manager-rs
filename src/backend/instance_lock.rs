@@ -5,6 +5,7 @@
 //! installation is rejected.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 #[derive(Debug)]
 pub enum AcquireError {
@@ -26,6 +27,22 @@ pub fn acquire(app_data_dir: &Path) -> Result<InstanceLock, AcquireError> {
 #[cfg(unix)]
 pub fn acquire(app_data_dir: &Path) -> Result<InstanceLock, AcquireError> {
     unix_impl::InstanceLock::acquire(&app_data_dir.join(".instance.lock"))
+}
+
+pub fn acquire_with_retry(
+    app_data_dir: &Path,
+    timeout: Duration,
+    interval: Duration,
+) -> Result<InstanceLock, AcquireError> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match acquire(app_data_dir) {
+            Err(AcquireError::AlreadyRunning) if Instant::now() < deadline => {
+                std::thread::sleep(interval);
+            }
+            other => return other,
+        }
+    }
 }
 
 /// Stable, path-derived name for the Windows named mutex (FNV-1a).
@@ -134,6 +151,35 @@ mod unix_impl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_waits_for_previous_instance_to_release() {
+        let dir = std::env::temp_dir().join(format!(
+            "llama-manager-lock-retry-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let first = acquire(&dir).expect("first acquire should succeed");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            drop(first);
+        });
+        let second = acquire_with_retry(&dir, Duration::from_secs(2), Duration::from_millis(20))
+            .expect("retry should acquire after release");
+        release.join().unwrap();
+        drop(second);
+
+        let held = acquire(&dir).expect("held acquire should succeed");
+        let err = acquire_with_retry(&dir, Duration::from_millis(60), Duration::from_millis(10))
+            .err()
+            .expect("retry should time out while held");
+        assert!(matches!(err, AcquireError::AlreadyRunning));
+        drop(held);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn rejects_a_second_instance_and_releases_on_drop() {

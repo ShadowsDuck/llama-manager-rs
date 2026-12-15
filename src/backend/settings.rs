@@ -15,6 +15,12 @@ pub struct AppSettings {
     pub active_version: String,
     #[serde(default)]
     pub default_model: String,
+    #[serde(default = "default_auto_update")]
+    pub auto_update: bool,
+}
+
+fn default_auto_update() -> bool {
+    true
 }
 
 impl AppSettings {
@@ -114,6 +120,7 @@ pub fn load_settings(bootstrap_dir: &Path) -> LoadedSettings {
         active_backend: hw.recommended_backend,
         active_version: String::new(),
         default_model: String::new(),
+        auto_update: true,
     };
 
     if let Some(parsed) = parsed {
@@ -125,6 +132,7 @@ pub fn load_settings(bootstrap_dir: &Path) -> LoadedSettings {
         }
         settings.active_version = parsed.active_version;
         settings.default_model = parsed.default_model;
+        settings.auto_update = parsed.auto_update;
     }
 
     let _ = std::fs::create_dir_all(&data_dir);
@@ -287,6 +295,7 @@ mod tests {
             active_backend: "cuda".into(),
             active_version: "b1000-cuda".into(),
             default_model: String::new(),
+            auto_update: true,
         };
         assert!(settings.activate_version("b2000-vulkan", &installed));
         assert_eq!(settings.active_version, "b2000-vulkan");
@@ -302,10 +311,35 @@ mod tests {
             active_backend: "cuda".into(),
             active_version: "b1000-cuda".into(),
             default_model: String::new(),
+            auto_update: true,
         };
         assert!(!settings.activate_version("b9999-vulkan", &installed));
         assert!(!settings.activate_version("", &installed));
         assert_eq!(settings.active_version, "b1000-cuda");
         assert_eq!(settings.active_backend, "cuda");
+    }
+
+    #[test]
+    fn auto_update_defaults_on_and_round_trips() {
+        let bootstrap = temp_path("auto-update");
+        let _ = std::fs::remove_dir_all(&bootstrap);
+        std::fs::create_dir_all(&bootstrap).unwrap();
+        std::fs::write(
+            bootstrap.join("settings.json"),
+            r#"{"modelsDir":"","appDataDir":"","activeBackend":"cpu"}"#,
+        )
+        .unwrap();
+
+        let mut loaded = load_settings(&bootstrap);
+        assert!(loaded.settings.auto_update);
+        loaded.settings.auto_update = false;
+        save_settings(&bootstrap, &loaded.settings).unwrap();
+        assert!(!load_settings(&bootstrap).settings.auto_update);
+
+        loaded.settings.auto_update = true;
+        save_settings(&bootstrap, &loaded.settings).unwrap();
+        assert!(load_settings(&bootstrap).settings.auto_update);
+
+        let _ = std::fs::remove_dir_all(&bootstrap);
     }
 }

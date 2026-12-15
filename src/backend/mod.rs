@@ -17,3 +17,4 @@ pub mod release_mgr;
 pub mod runtime_metrics;
 pub mod server_mgr;
 pub mod settings;
+pub mod updater;
