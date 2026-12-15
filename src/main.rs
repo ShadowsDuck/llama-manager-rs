@@ -97,6 +97,7 @@ pub struct LlamaManagerApp {
     pub releases: Vec<ReleaseEntry>,
     pub release_subscriptions: Vec<Subscription>,
     pub update_state: backend::updater::UpdateState,
+    pub update_ready_dismissed: bool,
     pub app_exe_path: Option<PathBuf>,
     pub log_store: Arc<Mutex<LogStore>>,
     pub log_store_seen: u64,
@@ -335,6 +336,7 @@ impl LlamaManagerApp {
             releases: default_releases(),
             release_subscriptions: Vec::new(),
             update_state: backend::updater::UpdateState::new(),
+            update_ready_dismissed: false,
             app_exe_path: std::env::current_exe().ok(),
             log_store,
             log_store_seen: 0,
@@ -842,6 +844,12 @@ impl Render for LlamaManagerApp {
         let models_instance_id = models_instance.map(|(id, _)| id);
         let models_loading = models_instance.is_some_and(|(_, ready)| !ready);
         let active_dl = self.active_download.clone();
+        let staged_update = match &self.update_state.phase {
+            backend::updater::UpdatePhase::Staged { version } if !self.update_ready_dismissed => {
+                Some(version.clone())
+            }
+            _ => None,
+        };
 
         div()
             .relative()
@@ -1115,7 +1123,22 @@ impl Render for LlamaManagerApp {
                             }),
                             cx,
                         )
-                    })),
+                    }))
+                    .when_some(staged_update, |el, version| {
+                        el.child(ui::update_ready_toast(
+                            &version,
+                            cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.on_update_primary_click(window, cx);
+                            }),
+                            cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.update_ready_dismissed = true;
+                                cx.notify();
+                            }),
+                            cx,
+                        ))
+                    }),
             )
             .when(self.models_loading, |root| root.child(scan_cursor_canvas()))
     }

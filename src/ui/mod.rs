@@ -559,3 +559,59 @@ pub fn download_progress_toast(
                 .child(total_str),
         )
 }
+
+pub fn update_ready_toast(
+    version: &str,
+    on_restart: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    on_dismiss: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    v_flex()
+        .occlude()
+        .w_full()
+        .p(px(14.))
+        .gap(px(8.))
+        .rounded(theme::RADIUS_SURFACE)
+        .bg(theme::bg_card())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .shadow(vec![BoxShadow {
+            color: gpui_kit::Hsla::black().opacity(0.45),
+            offset: point(px(0.), px(6.)),
+            blur_radius: px(16.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .child(
+            div()
+                .text_xs()
+                .font_semibold()
+                .text_color(theme.foreground)
+                .child(format!("Update {version} is ready")),
+        )
+        .child(
+            div()
+                .w_full()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child("Restart to apply it."),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .justify_between()
+                .gap(px(8.))
+                .child(
+                    btn("dismiss-update-toast")
+                        .ghost()
+                        .label("Not now")
+                        .on_click(on_dismiss),
+                )
+                .child(
+                    btn("restart-update-toast")
+                        .label("Restart to update")
+                        .on_click(on_restart),
+                ),
+        )
+}

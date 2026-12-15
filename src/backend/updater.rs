@@ -468,7 +468,7 @@ impl UpdateState {
 
     pub fn begin_check(&mut self) -> Result<(), String> {
         if self.phase.is_staged() {
-            return Err("An update is already staged. Restart to apply it first.".to_string());
+            return Err("An update is ready. Restart to apply it first.".to_string());
         }
         if self.phase.is_busy() {
             return Err("An update operation is already in progress.".to_string());
@@ -505,7 +505,7 @@ impl UpdateState {
 
     pub fn begin_download(&mut self) -> Result<AvailableUpdate, String> {
         if self.phase.is_staged() {
-            return Err("An update is already staged. Restart to apply it first.".to_string());
+            return Err("An update is ready. Restart to apply it first.".to_string());
         }
         if self.phase.is_busy() {
             return Err("An update operation is already in progress.".to_string());

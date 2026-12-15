@@ -75,7 +75,7 @@ impl LlamaManagerApp {
                 theme.muted_foreground,
             )),
             UpdatePhase::Staged { version } => Some((
-                format!("Update {version} is staged. Restart to apply it."),
+                format!("Update {version} is ready. Restart to apply it."),
                 theme.foreground,
             )),
             UpdatePhase::Error { message, .. } => Some((message.clone(), negative_text())),

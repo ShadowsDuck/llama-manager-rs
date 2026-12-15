@@ -2826,23 +2826,17 @@ impl LlamaManagerApp {
             if let Ok(mut g) = shared.lock() {
                 *g = None;
             }
-            let _ = this.update_in(cx, |app, window, cx| {
+            let _ = this.update_in(cx, |app, _window, cx| {
                 app.active_download = None;
                 match result {
                     Ok(old_path) => {
+                        app.update_ready_dismissed = false;
                         app.update_state.mark_staged(version.clone());
                         app.push_log(format!(
-                            "[update] Staged {}; previous executable kept at {}",
+                            "[update] Downloaded {}; previous executable kept at {}",
                             version,
                             old_path.display()
                         ));
-                        app.push_toast(
-                            ToastKind::Success,
-                            "Update Ready",
-                            format!("Update {} is staged. Restart to apply it.", version),
-                            window,
-                            cx,
-                        );
                     }
                     Err(error) if error == download::DOWNLOAD_CANCELLED => {
                         app.push_log(format!("[update] Download cancelled for {version}"));
@@ -2902,11 +2896,9 @@ impl LlamaManagerApp {
         }
         let weak = cx.weak_entity();
         let description = if running == 1 {
-            "1 server is running. Restarting stops it and applies the staged update.".to_string()
+            "1 server is running. Restarting stops it and applies the update.".to_string()
         } else {
-            format!(
-                "{running} servers are running. Restarting stops them and applies the staged update."
-            )
+            format!("{running} servers are running. Restarting stops them and applies the update.")
         };
         let margin_top = px(((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.));
         window.open_alert_dialog(cx, move |alert, _, _| {
