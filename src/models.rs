@@ -23,7 +23,7 @@ impl Tab {
             Tab::Overview => "Overview",
             Tab::Models => "Models",
             Tab::Logs => "Console Logs",
-            Tab::Releases => "Releases",
+            Tab::Releases => "Runtimes",
             Tab::Settings => "Settings",
         }
     }

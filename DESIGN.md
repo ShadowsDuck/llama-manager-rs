@@ -285,7 +285,7 @@ Card padding 18px; card gap 14px; table padding 12px horizontal, 8px header vert
 ## Voice & Content Strategy
 
 - **Language:** UI copy is English, sentence case: `Start server`, `Open WebUI`, `Save configuration`. Technical names keep their spelling: `llama-server`, `GGUF`, `VRAM`, `WebUI`, `LoRA`.
-- **Nouns for destinations, verbs for commands.** Sidebar: `Overview`, `Models`, `Configuration`, `Console logs`, `Releases`, `Settings`. Buttons name the result in 1–3 words: `Start server`, `Stop`, `Stop all`, `Save configuration`, `Install`, `Browse…`, `Open WebUI`, `Copy`, `Clear`.
+- **Nouns for destinations, verbs for commands.** Sidebar: `Overview`, `Models`, `Configuration`, `Console logs`, `Runtimes`, `Settings`. Buttons name the result in 1–3 words: `Start server`, `Stop`, `Stop all`, `Save configuration`, `Install`, `Browse…`, `Open WebUI`, `Copy`, `Clear`.
 - **Ellipsis (`…`)** on commands that open a dialog or need more input: `Browse…`, `Link…`, `Add LoRA adapter…`.
 - **CLI flags:** include the flag in the label when it helps: `Context size (-c)`, `CPU threads (-t)`, `Lock memory in RAM (--mlock)`.
 - **Terminology:** one term per concept everywhere.
