@@ -26,7 +26,7 @@ use gpui_kit::{
     AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TaskExt as _, TitlebarOptions,
-    Window, WindowBounds, WindowOptions, canvas, div, px, size,
+    Window, WindowBounds, WindowOptions, canvas, div, img, px, size,
 };
 
 use backend::log_store::{LevelFilter, LogSegment, LogSource, LogStore};
@@ -893,8 +893,7 @@ impl Render for LlamaManagerApp {
                                             .gap(px(10.))
                                             .items_center()
                                             .child(
-                                                Icon::new(LucideIcon::Cpu)
-                                                    .text_color(theme.foreground),
+                                                img("app-icon.png").size(px(24.)).rounded(px(6.)),
                                             )
                                             .child(
                                                 v_flex()
@@ -1175,6 +1174,23 @@ fn hw_row(
         )
 }
 
+struct AppAssets;
+
+impl gpui_kit::AssetSource for AppAssets {
+    fn load(&self, path: &str) -> gpui_kit::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        if path == "app-icon.png" {
+            return Ok(Some(std::borrow::Cow::Borrowed(include_bytes!(
+                "../resources/icon.png"
+            ))));
+        }
+        gpui_kit::assets::AllAssets.load(path)
+    }
+
+    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
+        gpui_kit::assets::AllAssets.list(path)
+    }
+}
+
 fn main() {
     let bootstrap_dir = backend::settings::get_bootstrap_dir();
     let restart_update = std::env::args().any(|arg| arg == backend::updater::RESTART_MARKER);
@@ -1207,25 +1223,23 @@ fn main() {
         }
     });
 
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
-        .run(|cx| {
-            gpui_kit::init(cx);
-            apply_llama_dark_theme(cx);
-            let bounds = Bounds::centered(None, size(px(1160.), px(760.)), cx);
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(960.), px(640.))),
-                    titlebar: Some(TitlebarOptions {
-                        title: Some("Llama Manager".into()),
-                        ..Default::default()
-                    }),
+    gpui_kit::application().with_assets(AppAssets).run(|cx| {
+        gpui_kit::init(cx);
+        apply_llama_dark_theme(cx);
+        let bounds = Bounds::centered(None, size(px(1160.), px(760.)), cx);
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(960.), px(640.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Llama Manager".into()),
                     ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| LlamaManagerApp::new(window, cx)),
-            )
-            .detach_and_log_err(cx);
-        });
+                }),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| cx.new(|cx| LlamaManagerApp::new(window, cx)),
+        )
+        .detach_and_log_err(cx);
+    });
 }
