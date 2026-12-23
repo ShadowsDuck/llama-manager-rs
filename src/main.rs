@@ -3094,6 +3094,140 @@ mod ui_tests {
         .unwrap();
     }
 
+    #[gpui_kit::test]
+    fn settings_version_update_phases_and_auto_update_persistence(cx: &mut TestAppContext) {
+        use backend::updater::{AvailableUpdate, UpdateAsset, UpdatePhase, Version};
+
+        let dirs = TestDirs::new("settings-updates");
+        let (window, app) = open_test_app_with_size(cx, &dirs, size(px(1160.), px(1200.)));
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-settings", cx);
+            window.render_frame(cx);
+
+            let expected_version = format!(
+                "{} {}",
+                backend::updater::APP_DISPLAY_NAME,
+                backend::updater::current_version()
+            );
+            assert_eq!(
+                window.find("settings-version-line").label(),
+                Some(expected_version.as_str())
+            );
+            if !cfg!(target_os = "windows") || cfg!(debug_assertions) {
+                assert!(window.try_find("settings-platform-note").is_some());
+            }
+
+            let supported = backend::updater::updates_supported();
+            let valid_update = AvailableUpdate {
+                version: Version::parse("9.9.9").expect("valid version"),
+                tag: "v9.9.9".into(),
+                release_url: "https://example.invalid/releases/v9.9.9".into(),
+                asset: UpdateAsset {
+                    name: "llama-manager-windows.zip".into(),
+                    size: 1024,
+                    download_url: "https://example.invalid/app.zip".into(),
+                    digest: Some(format!("sha256:{}", "a".repeat(64))),
+                },
+            };
+            let missing_digest_update = AvailableUpdate {
+                asset: UpdateAsset {
+                    digest: None,
+                    ..valid_update.asset.clone()
+                },
+                ..valid_update.clone()
+            };
+            let malformed_digest_update = AvailableUpdate {
+                asset: UpdateAsset {
+                    digest: Some("sha256:not-a-hash".into()),
+                    ..valid_update.asset.clone()
+                },
+                ..valid_update.clone()
+            };
+
+            let phases: Vec<(UpdatePhase, Option<&str>, bool)> = vec![
+                (UpdatePhase::Idle, None, false),
+                (UpdatePhase::Checking, None, false),
+                (UpdatePhase::UpToDate, Some("You are up to date."), false),
+                (
+                    UpdatePhase::Available(valid_update),
+                    Some("Update v9.9.9 is available."),
+                    false,
+                ),
+                (
+                    UpdatePhase::Available(missing_digest_update),
+                    Some("Update v9.9.9 is available. This release publishes no SHA-256 digest, so the download cannot be verified."),
+                    false,
+                ),
+                (
+                    UpdatePhase::Available(malformed_digest_update),
+                    Some("Update v9.9.9 is available. The published SHA-256 digest is malformed, so installation will be rejected."),
+                    false,
+                ),
+                (
+                    UpdatePhase::Downloading {
+                        version: "v9.9.9".into(),
+                        percent: 42,
+                    },
+                    Some("Downloading v9.9.9 (42%)…"),
+                    false,
+                ),
+                (
+                    UpdatePhase::Staged {
+                        version: "v9.9.9".into(),
+                    },
+                    Some("Update v9.9.9 is ready. Restart to apply it."),
+                    false,
+                ),
+                (
+                    UpdatePhase::Error {
+                        message: "Network timeout".into(),
+                        release_url: Some("https://example.invalid/releases/v9.9.9".into()),
+                    },
+                    Some("Network timeout"),
+                    true,
+                ),
+            ];
+
+            for (phase, expected_status, expect_release_link) in phases {
+                let expected_action =
+                    backend::updater::primary_action(&phase, app.read(cx).app_settings.auto_update);
+                let expected_disabled = !supported || expected_action.is_disabled();
+                app.update(cx, |app, cx| {
+                    app.update_state.phase = phase;
+                    cx.notify();
+                });
+                window.render_frame(cx);
+                assert_eq!(
+                    window.find("updates-primary-action").label(),
+                    Some(expected_action.label()).as_deref()
+                );
+                assert_eq!(
+                    window.find("updates-primary-action").disabled() == Some(true),
+                    expected_disabled
+                );
+                assert_eq!(
+                    window
+                        .try_find("settings-update-status")
+                        .and_then(|el| el.label().map(str::to_string))
+                        .as_deref(),
+                    expected_status
+                );
+                assert_eq!(
+                    window.try_find("updates-open-release-page").is_some(),
+                    expect_release_link
+                );
+            }
+
+            let initial = app.read(cx).app_settings.auto_update;
+            window.click("settings-auto-update", cx);
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).app_settings.auto_update, !initial);
+            let persisted = backend::settings::load_settings(&dirs.bootstrap_dir);
+            assert_eq!(persisted.settings.auto_update, !initial);
+        })
+        .unwrap();
+    }
+
     fn open_logs_window(
         cx: &mut TestAppContext,
         dirs: &TestDirs,

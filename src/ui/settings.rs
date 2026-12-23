@@ -233,16 +233,38 @@ impl LlamaManagerApp {
                                             .gap(px(2.))
                                             .child(
                                                 div()
+                                                    .id("settings-version-line")
+                                                    .role(Role::Label)
+                                                    .aria_label(version_line.clone())
+                                                    .test_support()
                                                     .text_xs()
                                                     .font_semibold()
                                                     .text_color(update_foreground)
                                                     .child(version_line),
                                             )
                                             .when_some(platform_note, |el, note| {
-                                                el.child(div().text_xs().text_color(update_muted).child(note))
+                                                el.child(
+                                                    div()
+                                                        .id("settings-platform-note")
+                                                        .role(Role::Label)
+                                                        .aria_label(note)
+                                                        .test_support()
+                                                        .text_xs()
+                                                        .text_color(update_muted)
+                                                        .child(note),
+                                                )
                                             })
                                             .when_some(update_status, |el, (text, color)| {
-                                                el.child(div().text_xs().text_color(color).child(text))
+                                                el.child(
+                                                    div()
+                                                        .id("settings-update-status")
+                                                        .role(Role::Status)
+                                                        .aria_label(text.clone())
+                                                        .test_support()
+                                                        .text_xs()
+                                                        .text_color(color)
+                                                        .child(text),
+                                                )
                                             }),
                                     )
                                     .child(

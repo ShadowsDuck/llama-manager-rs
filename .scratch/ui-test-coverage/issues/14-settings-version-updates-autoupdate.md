@@ -4,9 +4,9 @@
 
 **Blocked by:** 01 (Persistence test harness)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The running app version and platform or debug-build notes render
-- [ ] Each seeded update phase shows the correct primary action label, disabled state, and status text
-- [ ] An error phase with a release URL shows the Open release page action
-- [ ] Toggling Auto-update updates App settings and persists to the temporary Settings file
+- [x] The running app version and platform or debug-build notes render
+- [x] Each seeded update phase shows the correct primary action label, disabled state, and status text
+- [x] An error phase with a release URL shows the Open release page action
+- [x] Toggling Auto-update updates App settings and persists to the temporary Settings file
