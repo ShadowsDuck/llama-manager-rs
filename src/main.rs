@@ -2401,10 +2401,7 @@ mod ui_tests {
 
             window.click("panel-reset", cx);
             window.render_frame(cx);
-            assert_eq!(
-                app.read(cx).context_input.read(cx).value(),
-                "4096"
-            );
+            assert_eq!(app.read(cx).context_input.read(cx).value(), "4096");
             assert_eq!(window.find("panel-reset").disabled(), Some(true));
             assert_eq!(window.find("panel-save").disabled(), Some(true));
             assert_eq!(
@@ -2430,10 +2427,8 @@ mod ui_tests {
         })
         .unwrap();
 
-        let reloaded = backend::server_mgr::load_model_profiles(
-            &dirs.app_data_dir,
-            Path::new(&model_path),
-        );
+        let reloaded =
+            backend::server_mgr::load_model_profiles(&dirs.app_data_dir, Path::new(&model_path));
         assert_eq!(reloaded.active_profile().config.context_size, 16384);
     }
 
@@ -2478,8 +2473,9 @@ mod ui_tests {
             window.render_frame(cx);
 
             app.update(cx, |app, cx| {
-                app.panel_search
-                    .update(cx, |input, cx| input.set_value("zzzz-no-such-setting", window, cx));
+                app.panel_search.update(cx, |input, cx| {
+                    input.set_value("zzzz-no-such-setting", window, cx)
+                });
                 cx.notify();
             });
             window.render_frame(cx);
@@ -2528,7 +2524,10 @@ mod ui_tests {
                 .value()
                 .parse()
                 .expect("numeric fitted context");
-            assert!(fitted < 32768, "expected context lowered below 32768, got {fitted}");
+            assert!(
+                fitted < 32768,
+                "expected context lowered below 32768, got {fitted}"
+            );
 
             window.click("panel-advanced-sw", cx);
             app.update(cx, |app, cx| {
@@ -2766,9 +2765,7 @@ mod ui_tests {
     }
 
     #[gpui_kit::test]
-    fn models_delete_confirmation_cancels_and_deletes_only_selected_model(
-        cx: &mut TestAppContext,
-    ) {
+    fn models_delete_confirmation_cancels_and_deletes_only_selected_model(cx: &mut TestAppContext) {
         let dirs = TestDirs::new("models-delete");
         let alpha_path = dirs.models_dir.join("alpha.gguf");
         let beta_path = dirs.models_dir.join("beta.gguf");
@@ -2874,8 +2871,18 @@ mod ui_tests {
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(app.read(cx).installed_versions.len(), 2);
-            assert!(dirs.app_data_dir.join("backends").join("b5000-vulkan").exists());
-            assert!(dirs.app_data_dir.join("backends").join("b5001-cuda").exists());
+            assert!(
+                dirs.app_data_dir
+                    .join("backends")
+                    .join("b5000-vulkan")
+                    .exists()
+            );
+            assert!(
+                dirs.app_data_dir
+                    .join("backends")
+                    .join("b5001-cuda")
+                    .exists()
+            );
 
             window.click(("rm-ver", 0usize), cx);
         })
@@ -2925,8 +2932,20 @@ mod ui_tests {
             window.render_frame(cx);
             assert!(app.read(cx).installed_versions.is_empty());
             assert!(window.try_find("releases-installed-empty").is_some());
-            assert!(!dirs.app_data_dir.join("backends").join("b5000-vulkan").exists());
-            assert!(!dirs.app_data_dir.join("backends").join("b5001-cuda").exists());
+            assert!(
+                !dirs
+                    .app_data_dir
+                    .join("backends")
+                    .join("b5000-vulkan")
+                    .exists()
+            );
+            assert!(
+                !dirs
+                    .app_data_dir
+                    .join("backends")
+                    .join("b5001-cuda")
+                    .exists()
+            );
         })
         .unwrap();
     }
@@ -2966,10 +2985,7 @@ mod ui_tests {
                 app.app_settings.active_version = "b5000-cuda".into();
                 app.refresh_versions();
 
-                let variant_items = vec![
-                    SharedString::from("vulkan"),
-                    SharedString::from("cuda"),
-                ];
+                let variant_items = vec![SharedString::from("vulkan"), SharedString::from("cuda")];
                 let target_select = cx.new(|cx| {
                     SelectState::new(
                         gpui_kit::component::select::SearchableVec::new(variant_items),
@@ -3045,11 +3061,11 @@ mod ui_tests {
                 window.find(("rel-set-current", 1usize)).label(),
                 Some("Set Current")
             );
-            assert_eq!(window.find(("install-rel", 2usize)).label(), Some("Install"));
             assert_eq!(
-                window.find(("install-rel", 2usize)).disabled(),
-                Some(true)
+                window.find(("install-rel", 2usize)).label(),
+                Some("Install")
             );
+            assert_eq!(window.find(("install-rel", 2usize)).disabled(), Some(true));
 
             let select_entity = app.read(cx).releases[2]
                 .target_select
