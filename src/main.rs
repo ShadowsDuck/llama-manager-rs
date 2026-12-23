@@ -2437,6 +2437,116 @@ mod ui_tests {
         assert_eq!(reloaded.active_profile().config.context_size, 16384);
     }
 
+    fn write_tiny_gguf(path: &Path, context_length: u32) {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"GGUF");
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&2u64.to_le_bytes());
+        let write_str = |buf: &mut Vec<u8>, s: &str| {
+            buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
+            buf.extend_from_slice(s.as_bytes());
+        };
+        write_str(&mut bytes, "general.architecture");
+        bytes.extend_from_slice(&8u32.to_le_bytes());
+        write_str(&mut bytes, "llama");
+        write_str(&mut bytes, "llama.context_length");
+        bytes.extend_from_slice(&4u32.to_le_bytes());
+        bytes.extend_from_slice(&context_length.to_le_bytes());
+        std::fs::write(path, bytes).expect("write tiny gguf fixture");
+    }
+
+    #[gpui_kit::test]
+    fn models_panel_helpers_search_autodetect_fit_vram_and_router_shortcut(
+        cx: &mut TestAppContext,
+    ) {
+        let dirs = TestDirs::new("models-panel-helpers");
+        let model_path = dirs.models_dir.join("helper.gguf");
+        write_tiny_gguf(&model_path, 16384);
+        let model_path_str = model_path.to_string_lossy().to_string();
+
+        let (window, app) = open_test_app_with_size(cx, &dirs, size(px(1160.), px(1400.)));
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(&app, cx, &dirs.models_dir, &["helper.gguf"]);
+            window.render_frame(cx);
+            window.click(("model-row", 0usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+
+            app.update(cx, |app, cx| {
+                app.panel_search
+                    .update(cx, |input, cx| input.set_value("zzzz-no-such-setting", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert!(window.try_find("panel-no-match").is_some());
+            assert!(window.try_find("panel-flash-attn-sw").is_none());
+
+            app.update(cx, |app, cx| {
+                app.panel_search
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert!(window.try_find("panel-no-match").is_none());
+
+            window.click("panel-autodetect", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).context_input.read(cx).value(), "16384");
+            assert_eq!(
+                app.read(cx).selected_model_path.as_deref(),
+                Some(model_path_str.as_str())
+            );
+
+            app.update(cx, |app, cx| {
+                app.launcher_model_size = Some(4 * 1024 * 1024 * 1024);
+                app.gpu_devices = vec![backend::instance::GpuDevice {
+                    id: "0".into(),
+                    name: "Test GPU".into(),
+                    total_bytes: 8 * 1024 * 1024 * 1024,
+                    free_bytes: 4 * 1024 * 1024 * 1024,
+                }];
+                app.context_input
+                    .update(cx, |input, cx| input.set_value("32768", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.click("panel-fit-vram", cx);
+            window.render_frame(cx);
+            let fitted: i32 = app
+                .read(cx)
+                .context_input
+                .read(cx)
+                .value()
+                .parse()
+                .expect("numeric fitted context");
+            assert!(fitted < 32768, "expected context lowered below 32768, got {fitted}");
+
+            window.click("panel-advanced-sw", cx);
+            app.update(cx, |app, cx| {
+                app.panel_search
+                    .update(cx, |input, cx| input.set_value("router", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.click("panel-router-mode-sw", cx);
+            window.render_frame(cx);
+            assert!(app.read(cx).router_mode);
+            window.click("panel-models-dir-settings", cx);
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).active_tab, Tab::Settings);
+        })
+        .unwrap();
+    }
+
     fn open_logs_window(
         cx: &mut TestAppContext,
         dirs: &TestDirs,

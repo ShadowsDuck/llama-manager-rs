@@ -2393,6 +2393,10 @@ impl LlamaManagerApp {
                     .when(no_match, |scroll| {
                         scroll.child(
                             div()
+                                .id("panel-no-match")
+                                .role(Role::Label)
+                                .aria_label("No settings match")
+                                .test_support()
                                 .w_full()
                                 .px(px(8.))
                                 .py(px(16.))

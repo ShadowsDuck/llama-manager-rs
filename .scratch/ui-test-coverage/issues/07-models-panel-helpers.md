@@ -4,9 +4,9 @@
 
 **Blocked by:** 05 (Models browse, selection, and configuration panel)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Panel search hides non-matching settings and shows the no-match state
-- [ ] Auto detects seeded GGUF metadata and fills the context value
-- [ ] Fit to VRAM lowers context until it fits the seeded free VRAM
-- [ ] With router mode enabled, the Settings shortcut switches to the Settings page
+- [x] Panel search hides non-matching settings and shows the no-match state
+- [x] Auto detects seeded GGUF metadata and fills the context value
+- [x] Fit to VRAM lowers context until it fits the seeded free VRAM
+- [x] With router mode enabled, the Settings shortcut switches to the Settings page
