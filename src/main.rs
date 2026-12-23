@@ -1555,12 +1555,20 @@ mod ui_tests {
         cx: &mut TestAppContext,
         dirs: &TestDirs,
     ) -> (AnyWindowHandle, Entity<LlamaManagerApp>) {
+        open_test_app_with_size(cx, dirs, size(px(1160.), px(760.)))
+    }
+
+    fn open_test_app_with_size(
+        cx: &mut TestAppContext,
+        dirs: &TestDirs,
+        window_size: gpui_kit::Size<gpui_kit::Pixels>,
+    ) -> (AnyWindowHandle, Entity<LlamaManagerApp>) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             cx.set_reduce_motion(true);
         });
         let mut app_handle = None;
-        let window = cx.open_window(size(px(1160.), px(760.)), |window, cx| {
+        let window = cx.open_window(window_size, |window, cx| {
             let app = cx.new(|cx| {
                 LlamaManagerApp::with_environment(
                     window,
@@ -1741,6 +1749,119 @@ mod ui_tests {
             window.click("add-instance", cx);
             window.render_frame(cx);
             assert!(app.read(cx).show_launcher);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn overview_stats_popover_shows_seeded_values_and_closes_on_escape(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("overview-stats");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.local_models.push(tiny_model());
+                seed_instance(app, 1, "C:/ui-test/tiny.gguf", RuntimePhase::Ready);
+                app.selected_instance = Some(1);
+                app.show_launcher = false;
+                if let Some(server) = app.instances.first_mut() {
+                    server.metrics.avg_tps = Some(42.5);
+                    server.metrics.avg_prompt_tps = Some(312.0);
+                    server.metrics.prompt_tokens_total = Some(1500.0);
+                    server.metrics.predicted_tokens_total = Some(640.0);
+                    server.metrics.prompt_seconds_total = Some(4.8);
+                    server.metrics.predicted_seconds_total = Some(15.1);
+                }
+                app.focus_handle.focus(window, cx);
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert!(window.try_find("overview-stats-panel").is_none());
+
+            window.click("overview-stats-btn", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("overview-stats-panel").is_some());
+            assert_eq!(
+                window.find("stats-row-Decode").label(),
+                Some("Decode: 42.5 tok/s")
+            );
+            assert_eq!(
+                window.find("stats-row-Prompt processing").label(),
+                Some("Prompt processing: 312 tok/s")
+            );
+
+            window.dispatch_keystroke(gpui_kit::Keystroke::parse("escape").unwrap(), cx);
+            window.render_frame(cx);
+            assert!(!app.read(cx).stats_open);
+            assert!(window.try_find("overview-stats-panel").is_none());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn overview_detail_actions_edit_copy_test_request_and_console(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("overview-detail-actions");
+        let (window, app) = open_test_app_with_size(cx, &dirs, size(px(1160.), px(1400.)));
+        cx.update_window(window, |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.local_models.push(tiny_model());
+                seed_instance(app, 1, "C:/ui-test/tiny.gguf", RuntimePhase::Starting);
+                app.selected_instance = Some(1);
+                app.show_launcher = false;
+                cx.notify();
+            });
+            window.render_frame(cx);
+
+            assert_eq!(window.find(("test-request", 1usize)).disabled(), Some(true));
+            assert_eq!(
+                window.find(("test-request", 1usize)).label(),
+                Some("Send test request")
+            );
+
+            app.update(cx, |app, cx| {
+                if let Some(server) = app.instances.first_mut() {
+                    server.state = RuntimePhase::Ready;
+                    server.host = "127.0.0.1".into();
+                    server.port = 8080;
+                }
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_ne!(window.find(("test-request", 1usize)).disabled(), Some(true));
+
+            app.update(cx, |app, cx| {
+                if let Some(server) = app.instances.first_mut() {
+                    server.test_pending = true;
+                }
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_eq!(window.find(("test-request", 1usize)).disabled(), Some(true));
+            assert_eq!(
+                window.find(("test-request", 1usize)).label(),
+                Some("Testing…")
+            );
+
+            window.click(("copy-endpoint", 1usize), cx);
+            window.render_frame(cx);
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()),
+                Some("http://127.0.0.1:8080/v1".into())
+            );
+            assert_eq!(window.find_all("notification").len(), 1);
+
+            window.click("detail-edit-model", cx);
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).active_tab, Tab::Models);
+            assert_eq!(
+                app.read(cx).selected_model_path.as_deref(),
+                Some("C:/ui-test/tiny.gguf")
+            );
+
+            window.click("nav-overview", cx);
+            window.render_frame(cx);
+            window.click("open-console", cx);
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).active_tab, Tab::Logs);
         })
         .unwrap();
     }

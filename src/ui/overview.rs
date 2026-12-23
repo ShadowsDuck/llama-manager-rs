@@ -349,6 +349,9 @@ impl LlamaManagerApp {
                     .child(
                         div()
                             .id("detail-edit-model")
+                            .role(Role::Button)
+                            .aria_label("Edit in Model")
+                            .test_support()
                             .text_xs()
                             .underline()
                             .text_color(secondary)
@@ -686,6 +689,9 @@ impl LlamaManagerApp {
             let button_bounds = stats_button_bounds.clone();
             let mut column = v_flex()
                 .id("overview-stats-panel")
+                .role(Role::Dialog)
+                .aria_label("Statistics")
+                .test_support()
                 .absolute()
                 .top(px(60.))
                 .right(px(20.))
@@ -725,8 +731,15 @@ impl LlamaManagerApp {
                             .child(label.clone()),
                     );
                 } else {
+                    let display_value = value.clone().unwrap_or_else(|| "N/A".into());
                     column = column.child(
                         h_flex()
+                            .id(ElementId::Name(SharedString::from(format!(
+                                "stats-row-{label}"
+                            ))))
+                            .role(Role::Label)
+                            .aria_label(format!("{label}: {display_value}"))
+                            .test_support()
                             .w_full()
                             .h(px(26.))
                             .justify_between()
@@ -742,7 +755,7 @@ impl LlamaManagerApp {
                                     } else {
                                         muted
                                     })
-                                    .child(value.clone().unwrap_or_else(|| "N/A".into())),
+                                    .child(display_value),
                             ),
                     );
                 }

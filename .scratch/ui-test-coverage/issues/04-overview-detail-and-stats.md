@@ -4,10 +4,10 @@
 
 **Blocked by:** 03 (Overview launcher and instance switching)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Stats control opens the popover, shows seeded runtime values where constructible, and Escape closes it
-- [ ] Edit in Model opens Models with that model selected
-- [ ] Copy copies the displayed endpoint to the test clipboard and shows the copied toast
-- [ ] Send test request is disabled until the instance is ready and shows its pending label while a request is pending, with no real HTTP call
-- [ ] Open console switches to Console Logs
+- [x] Stats control opens the popover, shows seeded runtime values where constructible, and Escape closes it
+- [x] Edit in Model opens Models with that model selected
+- [x] Copy copies the displayed endpoint to the test clipboard and shows the copied toast
+- [x] Send test request is disabled until the instance is ready and shows its pending label while a request is pending, with no real HTTP call
+- [x] Open console switches to Console Logs
