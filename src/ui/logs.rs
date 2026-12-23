@@ -1,5 +1,5 @@
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::{InteractiveElementExt as _, StyledExt as _};
+use gpui_kit::base::{InteractiveElementExt as _, StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::button::{ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
 use gpui_kit::component::scroll::Scrollbar;
@@ -8,8 +8,8 @@ use gpui_kit::component::{ActiveTheme, Sizable as _, WindowExt as _, h_flex, v_f
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
-    UnderlineStyle, Window, div, px,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledText, UnderlineStyle, Window, div, px,
 };
 
 use crate::LlamaManagerApp;
@@ -344,6 +344,14 @@ impl LlamaManagerApp {
                                         .child(
                                             div()
                                                 .id(format!("logs-cmd-{seq}"))
+                                                .role(Role::Button)
+                                                .aria_label(if expanded {
+                                                    "Hide command"
+                                                } else {
+                                                    "Show command"
+                                                })
+                                                .aria_expanded(expanded)
+                                                .test_support()
                                                 .cursor_pointer()
                                                 .text_xs()
                                                 .text_color(theme.muted_foreground)
@@ -365,7 +373,13 @@ impl LlamaManagerApp {
                                 )
                                 .when(expanded, |this| {
                                     this.child(
-                                        div().text_color(theme::text_muted()).child(full.clone()),
+                                        div()
+                                            .id(format!("logs-cmd-full-{seq}"))
+                                            .role(Role::Paragraph)
+                                            .aria_label(full.clone())
+                                            .test_support()
+                                            .text_color(theme::text_muted())
+                                            .child(full.clone()),
                                     )
                                 })
                                 .into_any_element()

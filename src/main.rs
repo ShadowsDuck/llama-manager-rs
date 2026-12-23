@@ -1301,6 +1301,7 @@ fn main() {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+    use crate::backend::log_store::LogQuery;
     use gpui_kit::base::Root;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{TestAppContext, px, size};
@@ -1337,6 +1338,62 @@ mod ui_tests {
                 assert_eq!(window.find("topbar-title").label(), Some(tab.title()));
                 assert_eq!(app.read(cx).active_tab, tab);
             }
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn logs_launch_command_expands_and_collapses(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let launching = "Launching C:\\tools\\llama-server.exe --model C:\\models\\gemma-3-27b-it-Q4_K_M.gguf --host 127.0.0.1 --port 8080 --ctx-size 32768 --n-gpu-layers 99 (pid 4242)";
+        let full_command = "C:\\tools\\llama-server.exe --model C:\\models\\gemma-3-27b-it-Q4_K_M.gguf --host 127.0.0.1 --port 8080 --ctx-size 32768 --n-gpu-layers 99";
+        let mut app_handle = None;
+        let window = cx.open_window(size(px(1160.), px(760.)), |window, cx| {
+            let app = cx.new(|cx| LlamaManagerApp::new_for_test(window, cx));
+            app.update(cx, |app, _| {
+                app.log_store
+                    .lock()
+                    .expect("log store lock")
+                    .append(LogSource::App, launching);
+            });
+            app_handle = Some(app.clone());
+            Root::new(app, window, cx)
+        });
+        let app = app_handle.expect("window built the app");
+        let seq = app.read_with(cx, |app, _| {
+            app.log_store
+                .lock()
+                .expect("log store lock")
+                .query(&LogQuery::default())
+                .last()
+                .map(|line| line.seq)
+                .expect("seeded launching line")
+        });
+        let toggle_id = format!("logs-cmd-{seq}");
+        let full_id = format!("logs-cmd-full-{seq}");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.click("nav-logs", cx);
+            window.render_frame(cx);
+
+            let toggle = window.find(toggle_id.clone());
+            assert_eq!(toggle.label(), Some("Show command"));
+            assert_eq!(toggle.expanded(), Some(false));
+            assert!(window.try_find(full_id.clone()).is_none());
+
+            window.click(toggle_id.clone(), cx);
+            let toggle = window.find(toggle_id.clone());
+            assert_eq!(toggle.label(), Some("Hide command"));
+            assert_eq!(toggle.expanded(), Some(true));
+            assert_eq!(window.find(full_id.clone()).label(), Some(full_command));
+
+            window.click(toggle_id.clone(), cx);
+            let toggle = window.find(toggle_id);
+            assert_eq!(toggle.label(), Some("Show command"));
+            assert_eq!(toggle.expanded(), Some(false));
+            assert!(window.try_find(full_id).is_none());
         })
         .unwrap();
     }
