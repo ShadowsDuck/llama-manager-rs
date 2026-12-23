@@ -1,9 +1,9 @@
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::StyledExt as _;
+use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{ActiveTheme, Sizable as _, button::ButtonVariants as _, h_flex, v_flex};
 use gpui_kit::{
-    Context, IntoElement, ParentElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::LlamaManagerApp;
@@ -127,6 +127,10 @@ impl LlamaManagerApp {
                     ))
                     .child(if self.installed_versions.is_empty() {
                         div()
+                            .id("releases-installed-empty")
+                            .role(Role::Label)
+                            .aria_label("No installed versions found. Install a release below.")
+                            .test_support()
                             .w_full()
                             .p(px(16.))
                             .rounded(px(8.))
@@ -143,6 +147,14 @@ impl LlamaManagerApp {
                             .gap(px(8.))
                             .children(self.installed_versions.iter().enumerate().map(|(idx, v)| {
                                 h_flex()
+                                    .id(("installed-ver-row", idx))
+                                    .role(Role::ListItem)
+                                    .aria_label(if v.active {
+                                        format!("{} {} (Active)", v.version, v.backend)
+                                    } else {
+                                        format!("{} {}", v.version, v.backend)
+                                    })
+                                    .test_support()
                                     .w_full()
                                     .p(px(12.))
                                     .justify_between()
