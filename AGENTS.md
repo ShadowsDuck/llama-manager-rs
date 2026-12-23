@@ -28,6 +28,14 @@ cargo build --offline            # add --release only when needed
 - Windows locks the running `.exe`. Before `cargo build`, find the app with `Get-Process llama-manager-rs -ErrorAction SilentlyContinue` and stop it per Safety (exact, verified PID). If ownership can't be proven, ask first.
 - After a successful build, start `target/debug/llama-manager-rs.exe` without waiting for a request, record the new PID, and leave it open. Report the PID.
 
+### Codegraph
+
+The index lives in `.codegraph/` inside a project directory; a worktree is a separate checkout and never inherits the main repo's index.
+
+- From a worktree, query the indexed main repo by passing its path as `projectPath` (find it with `git worktree list`), but only when the worktree matches the index: same commit, no uncommitted changes.
+- Run `codegraph init` in a worktree only when its code diverges from the indexed repo. Indexing is the user's decision; never run it yourself.
+- If codegraph is unavailable, fall back to Read/Grep/Glob.
+
 ## Hard Constraints
 
 - Chat was removed; WebUI serves it. Do not recreate or port chat features (Playground, sessions, branching, edit/regenerate, attachments, model selector). If backlog or tickets list them, tell the user instead.
