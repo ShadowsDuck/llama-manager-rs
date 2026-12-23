@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A long launch command is collapsed by default and expands with Show command
-- [ ] Hide command collapses it again
+- [x] A long launch command is collapsed by default and expands with Show command
+- [x] Hide command collapses it again
