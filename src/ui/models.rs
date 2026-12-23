@@ -151,20 +151,25 @@ impl LlamaManagerApp {
                     .text_color(muted)
                     .child("Command"),
             )
-            .child(
+            .child({
+                let preview = if has_command {
+                    SharedString::from(command)
+                } else {
+                    SharedString::from("Select a model to preview the launch command.")
+                };
                 div()
+                    .id("models-command-preview")
+                    .role(Role::Paragraph)
+                    .aria_label(preview.clone())
+                    .test_support()
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .font_family("Consolas")
                     .text_xs()
                     .text_color(if has_command { text_secondary() } else { muted })
-                    .child(if has_command {
-                        SharedString::from(command)
-                    } else {
-                        SharedString::from("Select a model to preview the launch command.")
-                    }),
-            )
+                    .child(preview)
+            })
             .child(
                 crate::ui::btn_disableable("models-copy-command", !has_command || scan_disabled)
                     .small()
@@ -569,6 +574,10 @@ impl LlamaManagerApp {
                         .into_any_element()
                 }
                 Some(_) => div()
+                    .id("models-empty")
+                    .role(Role::Paragraph)
+                    .aria_label(empty_message)
+                    .test_support()
                     .flex_1()
                     .min_h_0()
                     .p(px(16.))
@@ -577,6 +586,10 @@ impl LlamaManagerApp {
                     .child(empty_message)
                     .into_any_element(),
                 None => div()
+                    .id("models-empty")
+                    .role(Role::Paragraph)
+                    .aria_label(empty_message)
+                    .test_support()
                     .flex_1()
                     .min_h_0()
                     .p(px(16.))
@@ -805,6 +818,10 @@ impl LlamaManagerApp {
                     .into_any_element()
             }
             _ => div()
+                .id("models-profiles-empty")
+                .role(Role::Paragraph)
+                .aria_label(empty_msg)
+                .test_support()
                 .flex_1()
                 .min_h_0()
                 .px(px(16.))
@@ -897,6 +914,12 @@ impl LlamaManagerApp {
             return panel
                 .child(
                     v_flex()
+                        .id("models-panel-empty")
+                        .role(Role::Paragraph)
+                        .aria_label(
+                            "Select a model to configure. Saved per-model settings open here when a row is selected.",
+                        )
+                        .test_support()
                         .flex_1()
                         .min_h_0()
                         .p(px(18.))
@@ -2275,11 +2298,20 @@ impl LlamaManagerApp {
                                     .min_w_0()
                                     .gap(px(1.))
                                     .child(div().text_xs().text_color(muted).child("Run settings"))
-                                    .child(
-                                        div().min_w_0().truncate().text_sm().font_semibold().child(
-                                            format!("{} / {}", model.filename, active_profile_name),
-                                        ),
-                                    ),
+                                    .child({
+                                        let title =
+                                            format!("{} / {}", model.filename, active_profile_name);
+                                        div()
+                                            .id("models-panel-title")
+                                            .role(Role::Heading)
+                                            .aria_label(title.clone())
+                                            .test_support()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_sm()
+                                            .font_semibold()
+                                            .child(title)
+                                    }),
                             )
                             .child(
                                 h_flex()

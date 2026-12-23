@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The Default model selector shows the seeded Default model
-- [ ] The missing-file warning appears only when the Default model is absent from the seeded Models directory
-- [ ] Configured Models directory and App data directory values are displayed
-- [ ] Browse and Explorer controls are present with the expected enabled state and are not clicked
+- [x] The Default model selector shows the seeded Default model
+- [x] The missing-file warning appears only when the Default model is absent from the seeded Models directory
+- [x] Configured Models directory and App data directory values are displayed
+- [x] Browse and Explorer controls are present with the expected enabled state and are not clicked

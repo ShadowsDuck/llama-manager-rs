@@ -4,13 +4,13 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] All, App, and Server segments switch visible Log lines and update counts and footer totals
-- [ ] Search filters Log lines case-insensitively and reports zero matches
-- [ ] Level filter narrows visible lines and updates the empty state
-- [ ] No server output, no app messages, and no filter matches show their correct message and Go to Overview action
-- [ ] Go to Overview switches tabs
-- [ ] Copy copies the currently filtered raw lines to the test clipboard
-- [ ] Copy and Clear are disabled when the current segment has no lines
-- [ ] Clear clears App and All scopes directly and asks for confirmation before clearing Server logs, with cancel and confirm both covered
+- [x] All, App, and Server segments switch visible Log lines and update counts and footer totals
+- [x] Search filters Log lines case-insensitively and reports zero matches
+- [x] Level filter narrows visible lines and updates the empty state
+- [x] No server output, no app messages, and no filter matches show their correct message and Go to Overview action
+- [x] Go to Overview switches tabs
+- [x] Copy copies the currently filtered raw lines to the test clipboard
+- [x] Copy and Clear are disabled when the current segment has no lines
+- [x] Clear clears App and All scopes directly and asks for confirmation before clearing Server logs, with cancel and confirm both covered

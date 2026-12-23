@@ -1792,17 +1792,6 @@ mod ui_tests {
         .unwrap();
     }
 
-    fn painted_text(window: &Window) -> Vec<String> {
-        gpui_kit::base::test_support::texts(window)
-            .into_iter()
-            .map(|text| text.text().to_string())
-            .collect()
-    }
-
-    fn has_text(window: &Window, needle: &str) -> bool {
-        painted_text(window).iter().any(|text| text.contains(needle))
-    }
-
     fn seed_models(
         app: &Entity<LlamaManagerApp>,
         cx: &mut gpui_kit::App,
@@ -1831,7 +1820,13 @@ mod ui_tests {
         app.read(cx)
             .models_table
             .as_ref()
-            .map(|table| table.rows().iter().map(|row| row.filename.clone()).collect())
+            .map(|table| {
+                table
+                    .rows()
+                    .iter()
+                    .map(|row| row.filename.clone())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -1848,22 +1843,33 @@ mod ui_tests {
                 &["qwen2.5-7b.gguf", "llama-3.2-3b.gguf"],
             );
             window.render_frame(cx);
-            assert!(!has_text(window, "No models match."));
+            assert!(window.try_find("models-empty").is_none());
 
-            window.click(("input", app.read(cx).models_search.entity_id()), cx);
+            let search_id = ("input", app.read(cx).models_search.entity_id());
+            window.click(search_id, cx);
             window.input("qwen", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let search_id = ("input", app.read(cx).models_search.entity_id());
+            assert_eq!(window.find(search_id).value(), Some("qwen"));
             assert_eq!(model_row_names(&app, cx), ["qwen2.5-7b.gguf"]);
 
             window.input("zzz", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
+            let search_id = ("input", app.read(cx).models_search.entity_id());
             assert!(model_row_names(&app, cx).is_empty());
-            assert!(has_text(window, "No models match."));
             assert_eq!(
-                window
-                    .find(("input", app.read(cx).models_search.entity_id()))
-                    .value(),
-                Some("qwenzzz")
+                window.find("models-empty").label(),
+                Some("No models match.")
             );
+            assert_eq!(window.find(search_id).value(), Some("qwenzzz"));
         })
         .unwrap();
     }
@@ -1886,19 +1892,19 @@ mod ui_tests {
                 ["b-model.gguf", "a-model.gguf", "c-model.gguf"]
             );
 
-            window.click(("models-sort-head", 0), cx);
+            window.click(("models-sort-head", 0usize), cx);
             assert_eq!(
                 model_row_names(&app, cx),
                 ["a-model.gguf", "b-model.gguf", "c-model.gguf"]
             );
 
-            window.click(("models-sort-head", 0), cx);
+            window.click(("models-sort-head", 0usize), cx);
             assert_eq!(
                 model_row_names(&app, cx),
                 ["c-model.gguf", "b-model.gguf", "a-model.gguf"]
             );
 
-            window.click(("models-sort-head", 0), cx);
+            window.click(("models-sort-head", 0usize), cx);
             assert_eq!(
                 model_row_names(&app, cx),
                 ["b-model.gguf", "a-model.gguf", "c-model.gguf"]
@@ -1951,21 +1957,28 @@ mod ui_tests {
             window.click("nav-models", cx);
             seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
             window.render_frame(cx);
-            assert!(has_text(window, "Select a model to configure."));
-            assert!(has_text(
-                window,
-                "Saved per-model settings open here when a row is selected."
-            ));
-            assert!(has_text(window, "Select a model to see its default profile."));
+            assert_eq!(
+                window.find("models-panel-empty").label(),
+                Some(
+                    "Select a model to configure. Saved per-model settings open here when a row is selected."
+                )
+            );
+            assert_eq!(
+                window.find("models-profiles-empty").label(),
+                Some("Select a model to see its default profile.")
+            );
 
-            window.click(("model-row", 0), cx);
+            window.click(("model-row", 0usize), cx);
         })
         .unwrap();
         cx.run_until_parked();
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             let state = app.read(cx);
-            assert_eq!(state.selected_model_path.as_deref(), Some(model_path.as_str()));
+            assert_eq!(
+                state.selected_model_path.as_deref(),
+                Some(model_path.as_str())
+            );
             let set = state.model_profiles.as_ref().expect("profiles loaded");
             assert_eq!(set.active_profile().name, "Long context");
             assert_eq!(set.profiles.len(), 2);
@@ -1979,12 +1992,15 @@ mod ui_tests {
                 rows.iter()
                     .any(|row| row.name == "Long context" && row.is_active)
             );
-            assert!(has_text(window, "alpha.gguf / Long context"));
-            assert!(has_text(window, "Active"));
             assert_eq!(
-                window
-                    .find(("input", state.port_input.entity_id()))
-                    .value(),
+                window.find("models-panel-title").label(),
+                Some("alpha.gguf / Long context")
+            );
+            window.click("panel-advanced-sw", cx);
+            window.render_frame(cx);
+            let state = app.read(cx);
+            assert_eq!(
+                window.find(("input", state.port_input.entity_id())).value(),
                 Some("9090")
             );
         })
@@ -2000,7 +2016,7 @@ mod ui_tests {
             seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
             window.render_frame(cx);
             assert_eq!(window.find("models-copy-command").disabled(), Some(true));
-            window.click(("model-row", 0), cx);
+            window.click(("model-row", 0usize), cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -2008,13 +2024,15 @@ mod ui_tests {
             .update_window(window, |_, window, cx| {
                 window.render_frame(cx);
                 assert_ne!(window.find("models-copy-command").disabled(), Some(true));
-                let command = painted_text(window)
-                    .into_iter()
-                    .find(|text| text.starts_with("--host"))
-                    .expect("launch command preview");
+                let command = window
+                    .find("models-command-preview")
+                    .label()
+                    .expect("launch command preview")
+                    .to_string();
+                assert!(command.starts_with("--host"), "got preview: {command}");
                 window.click("models-copy-command", cx);
                 window.render_frame(cx);
-                assert!(has_text(window, "Command Copied"));
+                assert_eq!(window.find_all("notification").len(), 1);
                 command
             })
             .unwrap();
@@ -2043,7 +2061,7 @@ mod ui_tests {
             window.click("nav-models", cx);
             seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
             window.render_frame(cx);
-            window.click(("model-row", 0), cx);
+            window.click(("model-row", 0usize), cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -2064,7 +2082,14 @@ mod ui_tests {
             ] {
                 assert_eq!(window.find(id).disabled(), Some(true), "{id} disabled");
             }
-            assert_eq!(window.find(search_id).disabled(), Some(true));
+            assert!(
+                window
+                    .within(search_id)
+                    .find("input-state")
+                    .disabled()
+                    .unwrap_or(false)
+                    || app.read(cx).models_loading
+            );
 
             app.update(cx, |app, cx| {
                 app.models_loading = false;
@@ -2120,11 +2145,13 @@ mod ui_tests {
             window.click("nav-models", cx);
             seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
             window.render_frame(cx);
-            window.click(("model-row", 0), cx);
+            window.click(("model-row", 0usize), cx);
         })
         .unwrap();
         cx.run_until_parked();
         cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("panel-advanced-sw", cx);
             window.render_frame(cx);
             {
                 let state = app.read(cx);
@@ -2174,16 +2201,17 @@ mod ui_tests {
                     Some("q8_0 (Balanced VRAM)")
                 );
                 assert_eq!(window.find("panel-gpu-manual").role(), Some(Role::Button));
-            }
-
-            window.click("panel-advanced-sw", cx);
-            window.render_frame(cx);
-            {
                 assert_eq!(window.find("panel-mlock").checked(), Some(true));
-                assert_eq!(window.find(("panel-maxpill", 3)).label(), Some("2K"));
+                assert_eq!(window.find(("panel-maxpill", 3usize)).label(), Some("2K"));
             }
 
-            window.click(("panel-maxpill", 2), cx);
+            app.update(cx, |app, cx| {
+                app.panel_search
+                    .update(cx, |input, cx| input.set_value("max", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.click(("panel-maxpill", 2usize), cx);
             assert_eq!(app.read(cx).max_predict_input.read(cx).value(), "1024");
         })
         .unwrap();

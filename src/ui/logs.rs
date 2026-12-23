@@ -79,6 +79,9 @@ impl LlamaManagerApp {
                               target: LogSegment| {
             div()
                 .id(id)
+                .role(Role::Button)
+                .aria_label(format!("{label} {count}"))
+                .test_support()
                 .h(px(28.))
                 .px(px(12.))
                 .rounded(px(6.))
@@ -298,6 +301,10 @@ impl LlamaManagerApp {
                 .p(px(14.))
                 .child(
                     div()
+                        .id("logs-empty")
+                        .role(Role::Paragraph)
+                        .aria_label(message)
+                        .test_support()
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .child(message),
@@ -447,6 +454,10 @@ impl LlamaManagerApp {
             .child(body)
             .child(
                 div()
+                    .id("logs-footer")
+                    .role(Role::Status)
+                    .aria_label(format!("Showing {shown} of {total} lines"))
+                    .test_support()
                     .w_full()
                     .px(px(14.))
                     .py(px(8.))
@@ -473,7 +484,7 @@ fn log_row(
     needle: Option<&str>,
     highlight_bg: gpui_kit::Hsla,
     message: AnyElement,
-) -> gpui_kit::Div {
+) -> impl IntoElement {
     let chip = match line.level {
         crate::backend::log_store::LogLevel::Warn => Some(("WARN", theme::warning())),
         crate::backend::log_store::LogLevel::Error => Some(("ERROR", theme::negative())),
@@ -500,6 +511,10 @@ fn log_row(
         None => source_div,
     };
     h_flex()
+        .id(format!("logs-row-{}", line.seq))
+        .role(Role::ListItem)
+        .aria_label(line.message.clone())
+        .test_support()
         .w_full()
         .min_w_0()
         .gap(px(12.))
