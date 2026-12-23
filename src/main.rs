@@ -1064,10 +1064,13 @@ impl Render for LlamaManagerApp {
                                             .gap(px(10.))
                                             .items_center()
                                             .when(!is_models_tab, |row| {
-                                                row.child(status_pill(
-                                                    pill_label.clone(),
-                                                    pill_active,
-                                                ))
+                                                row.child(
+                                                    status_pill(pill_label.clone(), pill_active)
+                                                        .id("topbar-status-pill")
+                                                        .role(Role::Status)
+                                                        .aria_label(pill_label)
+                                                        .test_support(),
+                                                )
                                                 .child(
                                                     btn("topbar-stop-all")
                                                         .small()
@@ -1302,9 +1305,229 @@ fn main() {
 mod ui_tests {
     use super::*;
     use crate::backend::log_store::LogQuery;
+    use crate::models::RuntimePhase;
     use gpui_kit::base::Root;
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{TestAppContext, px, size};
+    use gpui_kit::{AnyWindowHandle, TestAppContext, px, size};
+    use std::sync::atomic::Ordering;
+
+    fn open_app(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<LlamaManagerApp>) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let mut app_handle = None;
+        let window = cx.open_window(size(px(1160.), px(760.)), |window, cx| {
+            let app = cx.new(|cx| LlamaManagerApp::new_for_test(window, cx));
+            app_handle = Some(app.clone());
+            Root::new(app, window, cx)
+        });
+        (window.into(), app_handle.expect("window built the app"))
+    }
+
+    fn seed_instance(app: &mut LlamaManagerApp, id: u64, model_path: &str, state: RuntimePhase) {
+        use backend::instance::{InstanceLaunch, Profile, ServerInstance};
+        use backend::log_store::InstanceSnapshot;
+        use backend::server_mgr::{ServerConfig, ServerRuntime};
+
+        let runtime = Arc::new(ServerRuntime::new(
+            app.log_store.clone(),
+            InstanceSnapshot {
+                id,
+                name: format!("test-{id}"),
+                port: 8080 + id as u16,
+            },
+        ));
+        let mut instance = ServerInstance::new(InstanceLaunch {
+            id,
+            config: ServerConfig {
+                model_path: model_path.to_string(),
+                ..Default::default()
+            },
+            profile: Profile::Default,
+            gpu: None,
+            params: None,
+            size: None,
+            plan: Default::default(),
+            runtime,
+            gpu_pid: 0,
+            live: Arc::new(Mutex::new(backend::instance::InstanceLive::default())),
+        });
+        instance.state = state;
+        app.instances.push(instance);
+    }
+
+    #[gpui_kit::test]
+    fn topbar_idle_pill_disables_stop_all(cx: &mut TestAppContext) {
+        let (window, app) = open_app(cx);
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("topbar-status-pill").label(),
+                Some("No server running")
+            );
+            assert_eq!(window.find("topbar-stop-all").disabled(), Some(true));
+            assert!(app.read(cx).instances.is_empty());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn models_topbar_action_reflects_selection_and_runtime(cx: &mut TestAppContext) {
+        let (window, app) = open_app(cx);
+        app.update(cx, |app, cx| {
+            app.active_tab = Tab::Models;
+            cx.notify();
+        });
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("topbar-title").label(),
+                Some(Tab::Models.title())
+            );
+            assert_eq!(
+                window.find("topbar-model-start-stop").label(),
+                Some("Start")
+            );
+            assert_eq!(
+                window.find("topbar-model-start-stop").disabled(),
+                Some(true),
+                "Start needs a selected model"
+            );
+
+            app.update(cx, |app, cx| {
+                app.selected_model_path = Some("C:/models/alpha.gguf".into());
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("topbar-model-start-stop").label(),
+                Some("Start")
+            );
+            assert_ne!(
+                window.find("topbar-model-start-stop").disabled(),
+                Some(true)
+            );
+
+            app.update(cx, |app, cx| {
+                app.models_loading = true;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("topbar-model-start-stop").label(),
+                Some("Start")
+            );
+            assert_eq!(
+                window.find("topbar-model-start-stop").disabled(),
+                Some(true),
+                "Start is disabled during a Model scan"
+            );
+
+            app.update(cx, |app, cx| {
+                app.models_loading = false;
+                seed_instance(app, 1, "C:/models/alpha.gguf", RuntimePhase::Loading);
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("topbar-model-start-stop").label(),
+                Some("Loading")
+            );
+            assert_eq!(
+                window.find("topbar-model-start-stop").disabled(),
+                Some(true)
+            );
+
+            app.update(cx, |app, cx| {
+                app.instances[0].state = RuntimePhase::Ready;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_eq!(window.find("topbar-model-start-stop").label(), Some("Stop"));
+            assert_ne!(
+                window.find("topbar-model-start-stop").disabled(),
+                Some(true)
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn download_toast_cancel_sets_cancellation(cx: &mut TestAppContext) {
+        let (window, app) = open_app(cx);
+        app.update(cx, |app, cx| {
+            app.active_download = Some(backend::models_mgr::DownloadProgress {
+                filename: "Qwen3-8B-Q4_K_M.gguf".into(),
+                downloaded: 512 * 1024 * 1024,
+                total: 1024 * 1024 * 1024,
+                percentage: 50.0,
+                speed_bps: 0.0,
+                status: "Downloading".into(),
+            });
+            cx.notify();
+        });
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("cancel-download-toast").visible());
+            assert!(!app.read(cx).download_cancel.load(Ordering::SeqCst));
+
+            window.click("cancel-download-toast", cx);
+
+            assert!(app.read(cx).download_cancel.load(Ordering::SeqCst));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn staged_update_toast_not_now_dismisses_it(cx: &mut TestAppContext) {
+        let (window, app) = open_app(cx);
+        app.update(cx, |app, cx| {
+            app.update_state.phase = backend::updater::UpdatePhase::Staged {
+                version: "0.2.0".into(),
+            };
+            cx.notify();
+        });
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("dismiss-update-toast").label(), Some("Not now"));
+            assert!(!app.read(cx).update_ready_dismissed);
+
+            window.click("dismiss-update-toast", cx);
+
+            assert!(app.read(cx).update_ready_dismissed);
+            assert!(window.try_find("dismiss-update-toast").is_none());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn topbar_pill_counts_instances_and_stop_all_clears_them(cx: &mut TestAppContext) {
+        let (window, app) = open_app(cx);
+        app.update(cx, |app, cx| {
+            seed_instance(app, 1, "C:/models/ready.gguf", RuntimePhase::Ready);
+            seed_instance(app, 2, "C:/models/loading.gguf", RuntimePhase::Loading);
+            cx.notify();
+        });
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("topbar-status-pill").label(),
+                Some("2 running · 1 loading")
+            );
+            assert_ne!(window.find("topbar-stop-all").disabled(), Some(true));
+
+            window.click("topbar-stop-all", cx);
+
+            assert!(app.read(cx).instances.is_empty());
+            assert_eq!(
+                window.find("topbar-status-pill").label(),
+                Some("No server running")
+            );
+            assert_eq!(window.find("topbar-stop-all").disabled(), Some(true));
+        })
+        .unwrap();
+    }
 
     #[gpui_kit::test]
     fn sidebar_nav_switches_all_tabs(cx: &mut TestAppContext) {
