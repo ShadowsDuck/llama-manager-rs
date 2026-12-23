@@ -546,6 +546,17 @@ impl LlamaManagerApp {
         }
         let profile = self.launcher_profile(cx);
         let mut cfg = self.collect_server_config(cx);
+        let conflicting = server_mgr::conflicting_extra_flags(&cfg);
+        if !conflicting.is_empty() {
+            let msg = format!(
+                "Extra arguments contain flags the app manages: {}. Set them with the app's own controls instead.",
+                conflicting.join(", ")
+            );
+            self.push_log(format!("[error] {msg}"));
+            self.push_toast(ToastKind::Error, "Invalid Extra Arguments", msg, window, cx);
+            cx.notify();
+            return;
+        }
         if models_mgr::is_projector_file(Path::new(&cfg.model_path)) {
             let msg = "Selected file is a vision projector (mmproj), not a main model. Choose a .gguf model and put the projector in Models → Vision Projector (--mmproj).";
             self.push_log(format!("[error] {msg}"));

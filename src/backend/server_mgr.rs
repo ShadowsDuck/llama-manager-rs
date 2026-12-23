@@ -680,6 +680,47 @@ pub fn build_server_args(cfg: &ServerConfig) -> Vec<String> {
     args
 }
 
+pub fn conflicting_extra_flags(cfg: &ServerConfig) -> Vec<String> {
+    let mut owned_cfg = cfg.clone();
+    owned_cfg.extra_args.clear();
+    let owned: HashSet<String> = build_server_args(&owned_cfg)
+        .iter()
+        .filter(|arg| is_flag_token(arg))
+        .map(|arg| canonical_flag(flag_token_name(arg)).to_string())
+        .collect();
+
+    let mut conflicts: Vec<String> = Vec::new();
+    for arg in split_extra_args(&cfg.extra_args) {
+        if !is_flag_token(&arg) {
+            continue;
+        }
+        let name = flag_token_name(&arg);
+        if owned.contains(canonical_flag(name)) && !conflicts.iter().any(|seen| seen == name) {
+            conflicts.push(name.to_string());
+        }
+    }
+    conflicts
+}
+
+fn canonical_flag(name: &str) -> &str {
+    match name {
+        "--model" => "-m",
+        "--ctx-size" => "-c",
+        "--n-gpu-layers" | "--gpu-layers" => "-ngl",
+        "--batch-size" => "-b",
+        "--ubatch-size" => "-ub",
+        "--threads" => "-t",
+        "--threads-batch" => "-tb",
+        "--parallel" => "-np",
+        "--predict" | "--n-predict" => "-n",
+        "--flash-attn" => "-fa",
+        "--model-draft" => "-md",
+        "--cont-batching" => "-cb",
+        "--temperature" => "--temp",
+        other => other,
+    }
+}
+
 /// Builds an actionable message when the configured port is already taken.
 fn port_conflict_message(port: u16) -> String {
     match listener_pid(port) {
@@ -1137,6 +1178,34 @@ mod tests {
         let args = build_server_args(&cfg);
         assert!(args.windows(2).any(|w| w == ["--alias", "other model"]));
         assert!(args.contains(&"--label=a b".to_string()));
+    }
+
+    #[test]
+    fn extra_args_flags_owned_by_the_app_are_reported() {
+        let cfg = ServerConfig {
+            model_path: "models/qwen.gguf".into(),
+            extra_args: "--port=9090 --alias \"my model\" -m other.gguf --ctx-size 1 --port 1"
+                .into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            conflicting_extra_flags(&cfg),
+            vec![
+                "--port".to_string(),
+                "-m".to_string(),
+                "--ctx-size".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn extra_args_without_owned_flags_are_accepted() {
+        let cfg = ServerConfig {
+            model_path: "models/qwen.gguf".into(),
+            extra_args: "--alias \"my model\" --totally-fake-flag x".into(),
+            ..Default::default()
+        };
+        assert!(conflicting_extra_flags(&cfg).is_empty());
     }
 
     #[test]
