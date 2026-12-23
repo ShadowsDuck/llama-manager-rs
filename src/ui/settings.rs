@@ -1,11 +1,11 @@
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::StyledExt as _;
+use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, button::ButtonVariants as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    Context, IntoElement, ParentElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::LlamaManagerApp;
@@ -151,14 +151,19 @@ impl LlamaManagerApp {
                                     .child("Model automatically pre-selected when the application opens."),
                             )
                             .when(default_missing, |el| {
+                                let warning_text = format!(
+                                    "\"{}\" is missing from disk. It stays as the startup default until you choose another model.",
+                                    default_model_display_name(&default_model)
+                                );
                                 el.child(
                                     div()
+                                        .id("settings-default-model-missing")
+                                        .role(Role::Paragraph)
+                                        .aria_label(warning_text.clone())
+                                        .test_support()
                                         .text_xs()
                                         .text_color(warning())
-                                        .child(format!(
-                                            "\"{}\" is missing from disk. It stays as the startup default until you choose another model.",
-                                            default_model_display_name(&default_model)
-                                        )),
+                                        .child(warning_text),
                                 )
                             }),
                     ),

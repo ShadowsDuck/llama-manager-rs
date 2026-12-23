@@ -2549,4 +2549,108 @@ mod ui_tests {
         })
         .unwrap();
     }
+
+    fn seeded_model(dirs: &TestDirs, filename: &str) -> LocalModel {
+        LocalModel {
+            filename: filename.into(),
+            path: dirs.models_dir.join(filename).to_string_lossy().to_string(),
+            quant: "Q4_K_M".into(),
+            size: "4.0 GB".into(),
+            is_active: true,
+            is_external: false,
+        }
+    }
+
+    fn open_settings(
+        cx: &mut TestAppContext,
+        dirs: &TestDirs,
+        default_model: &str,
+        models: Vec<LocalModel>,
+    ) -> (AnyWindowHandle, Entity<LlamaManagerApp>) {
+        let (window, app) = open_test_app(cx, dirs);
+        cx.update_window(window, |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.app_settings.default_model = default_model.into();
+                app.local_models = models;
+                app.sync_select_models(window, cx);
+                cx.notify();
+            });
+        })
+        .unwrap();
+        (window, app)
+    }
+
+    #[gpui_kit::test]
+    fn settings_shows_default_model_and_directories(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("settings-default-model");
+        let models_dir = dirs.models_dir.to_string_lossy().to_string();
+        let data_dir = dirs.app_data_dir.to_string_lossy().to_string();
+        let (window, _app) = open_settings(
+            cx,
+            &dirs,
+            "seeded-model.gguf",
+            vec![seeded_model(&dirs, "seeded-model.gguf")],
+        );
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-settings", cx);
+            window.render_frame(cx);
+
+            let selects = window.find_all_by_role(Role::ComboBox);
+            assert_eq!(selects.len(), 1);
+            assert_eq!(selects[0].value(), Some("seeded-model.gguf"));
+            assert!(!selects[0].disabled().unwrap_or(false));
+
+            assert!(
+                window.try_find("settings-default-model-missing").is_none(),
+                "a default model present on disk must not warn"
+            );
+
+            let inputs = window.find_all_by_role(Role::TextInput);
+            let input_values: Vec<&str> = inputs
+                .iter()
+                .filter_map(|element| element.value())
+                .collect();
+            assert!(input_values.contains(&models_dir.as_str()));
+            assert!(input_values.contains(&data_dir.as_str()));
+
+            for id in [
+                "browse-models-dir",
+                "open-models-dir",
+                "browse-appdata-dir",
+                "open-appdata-dir",
+            ] {
+                let control = window.find(id);
+                assert_eq!(control.role(), Some(Role::Button), "{id} role");
+                assert!(!control.disabled().unwrap_or(false), "{id} is enabled");
+            }
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn settings_warns_when_default_model_is_missing(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("settings-missing-model");
+        let (window, _app) = open_settings(
+            cx,
+            &dirs,
+            "gone.gguf",
+            vec![seeded_model(&dirs, "other-model.gguf")],
+        );
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-settings", cx);
+            window.render_frame(cx);
+
+            let selects = window.find_all_by_role(Role::ComboBox);
+            assert_eq!(selects.len(), 1);
+            assert_eq!(selects[0].value(), Some("gone.gguf (missing)"));
+
+            assert_eq!(
+                window.find("settings-default-model-missing").label(),
+                Some(
+                    "\"gone.gguf\" is missing from disk. It stays as the startup default until you choose another model."
+                )
+            );
+        })
+        .unwrap();
+    }
 }
