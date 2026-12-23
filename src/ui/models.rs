@@ -2419,6 +2419,14 @@ impl LlamaManagerApp {
                             .gap(px(8.))
                             .child(
                                 div()
+                                    .id("panel-dirty-indicator")
+                                    .role(Role::Label)
+                                    .aria_label(if dirty {
+                                        "Unsaved changes"
+                                    } else {
+                                        "All changes saved"
+                                    })
+                                    .test_support()
                                     .text_xs()
                                     .when(dirty, |d| d.font_semibold())
                                     .text_color(if dirty { text_primary() } else { muted })

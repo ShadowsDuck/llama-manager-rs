@@ -4,9 +4,9 @@
 
 **Blocked by:** 01 (Persistence test harness), 05 (Models browse, selection, and configuration panel)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Reset and Save are disabled while the form matches the saved values and enabled once it is dirty
-- [ ] Reset restores the saved per-model profile values
-- [ ] Save writes the Per-model profile under the temporary App data directory
-- [ ] Saved indicator and toast update after Save, and the form becomes clean again
+- [x] Reset and Save are disabled while the form matches the saved values and enabled once it is dirty
+- [x] Reset restores the saved per-model profile values
+- [x] Save writes the Per-model profile under the temporary App data directory
+- [x] Saved indicator and toast update after Save, and the form becomes clean again

@@ -2338,6 +2338,105 @@ mod ui_tests {
         .unwrap();
     }
 
+    #[gpui_kit::test]
+    fn models_dirty_tracking_reset_and_save_persist_profile(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("models-dirty-save");
+        let model_path = dirs
+            .models_dir
+            .join("alpha.gguf")
+            .to_string_lossy()
+            .to_string();
+        let initial_config = backend::server_mgr::ServerConfig {
+            model_path: model_path.clone(),
+            context_size: 4096,
+            port: 8080,
+            ..Default::default()
+        };
+        let profiles = backend::server_mgr::ModelProfiles {
+            active_id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
+            profiles: vec![backend::server_mgr::ModelProfile {
+                id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
+                name: backend::server_mgr::DEFAULT_PROFILE_NAME.into(),
+                is_default: true,
+                config: initial_config,
+            }],
+        };
+        backend::server_mgr::save_model_profiles(
+            &dirs.app_data_dir,
+            Path::new(&model_path),
+            &profiles,
+        )
+        .expect("seed profile in temporary app data dir");
+
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
+            window.render_frame(cx);
+            window.click(("model-row", 0usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("panel-reset").disabled(), Some(true));
+            assert_eq!(window.find("panel-save").disabled(), Some(true));
+            assert_eq!(
+                window.find("panel-dirty-indicator").label(),
+                Some("All changes saved")
+            );
+
+            app.update(cx, |app, cx| {
+                app.context_input
+                    .update(cx, |input, cx| input.set_value("16384", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_ne!(window.find("panel-reset").disabled(), Some(true));
+            assert_ne!(window.find("panel-save").disabled(), Some(true));
+            assert_eq!(
+                window.find("panel-dirty-indicator").label(),
+                Some("Unsaved changes")
+            );
+
+            window.click("panel-reset", cx);
+            window.render_frame(cx);
+            assert_eq!(
+                app.read(cx).context_input.read(cx).value(),
+                "4096"
+            );
+            assert_eq!(window.find("panel-reset").disabled(), Some(true));
+            assert_eq!(window.find("panel-save").disabled(), Some(true));
+            assert_eq!(
+                window.find("panel-dirty-indicator").label(),
+                Some("All changes saved")
+            );
+
+            app.update(cx, |app, cx| {
+                app.context_input
+                    .update(cx, |input, cx| input.set_value("16384", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.click("panel-save", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find("panel-reset").disabled(), Some(true));
+            assert_eq!(window.find("panel-save").disabled(), Some(true));
+            assert_eq!(
+                window.find("panel-dirty-indicator").label(),
+                Some("All changes saved")
+            );
+            assert_eq!(window.find_all("notification").len(), 1);
+        })
+        .unwrap();
+
+        let reloaded = backend::server_mgr::load_model_profiles(
+            &dirs.app_data_dir,
+            Path::new(&model_path),
+        );
+        assert_eq!(reloaded.active_profile().config.context_size, 16384);
+    }
+
     fn open_logs_window(
         cx: &mut TestAppContext,
         dirs: &TestDirs,
