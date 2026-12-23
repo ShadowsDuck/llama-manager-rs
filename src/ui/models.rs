@@ -712,6 +712,13 @@ impl LlamaManagerApp {
                                             TableCell::new().px(px(0.)).py(px(0.)).child(
                                                 h_flex()
                                                     .id(("profile-row", row_ix * 4))
+                                                    .role(Role::Button)
+                                                    .aria_label(if row.is_active {
+                                                        format!("{} (Active)", row.name)
+                                                    } else {
+                                                        row.name.clone()
+                                                    })
+                                                    .test_support()
                                                     .w_full()
                                                     .h_full()
                                                     .px(px(8.))

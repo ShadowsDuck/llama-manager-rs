@@ -2547,6 +2547,224 @@ mod ui_tests {
         .unwrap();
     }
 
+    #[gpui_kit::test]
+    fn models_profiles_switch_create_rename_and_delete(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("models-profiles");
+        let model_path = dirs
+            .models_dir
+            .join("alpha.gguf")
+            .to_string_lossy()
+            .to_string();
+        let profiles = backend::server_mgr::ModelProfiles {
+            active_id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
+            profiles: vec![
+                backend::server_mgr::ModelProfile {
+                    id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
+                    name: backend::server_mgr::DEFAULT_PROFILE_NAME.into(),
+                    is_default: true,
+                    config: backend::server_mgr::ServerConfig {
+                        model_path: model_path.clone(),
+                        context_size: 4096,
+                        ..Default::default()
+                    },
+                },
+                backend::server_mgr::ModelProfile {
+                    id: "fast".into(),
+                    name: "Fast".into(),
+                    is_default: false,
+                    config: backend::server_mgr::ServerConfig {
+                        model_path: model_path.clone(),
+                        context_size: 8192,
+                        ..Default::default()
+                    },
+                },
+            ],
+        };
+        backend::server_mgr::save_model_profiles(
+            &dirs.app_data_dir,
+            Path::new(&model_path),
+            &profiles,
+        )
+        .expect("seed profiles in temp app data dir");
+
+        let (window, app) = open_test_app_with_size(cx, &dirs, size(px(1400.), px(1200.)));
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
+            window.render_frame(cx);
+            window.click(("model-row", 0usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window.find(("profile-row", 0usize)).label(),
+                Some("Default (Active)")
+            );
+            assert_eq!(window.find(("profile-row", 4usize)).label(), Some("Fast"));
+
+            window.click(("profile-row", 4usize), cx);
+            window.render_frame(cx);
+            assert_eq!(
+                app.read(cx)
+                    .model_profiles
+                    .as_ref()
+                    .map(|p| p.active_id.as_str()),
+                Some("fast")
+            );
+            assert_eq!(app.read(cx).context_input.read(cx).value(), "8192");
+
+            window.click("panel-profile-save-foot", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            window.within("dialog").click("profile-create-ok", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                app.read(cx)
+                    .model_profiles
+                    .as_ref()
+                    .map(|p| p.profiles.len()),
+                Some(2)
+            );
+            app.update(cx, |app, cx| {
+                app.profile_name_input
+                    .update(cx, |input, cx| input.set_value("Long", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.within("dialog").click("profile-create-ok", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                app.read(cx)
+                    .model_profiles
+                    .as_ref()
+                    .map(|p| p.profiles.len()),
+                Some(3)
+            );
+            assert_eq!(
+                app.read(cx)
+                    .model_profiles
+                    .as_ref()
+                    .map(|p| p.active_profile().name.as_str()),
+                Some("Long")
+            );
+
+            let fast_ix = app
+                .read(cx)
+                .profiles_table
+                .as_ref()
+                .and_then(|t| t.rows().iter().position(|r| r.id == "fast"))
+                .expect("fast profile row index");
+            window.click(("profile-rename", fast_ix), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            app.update(cx, |app, cx| {
+                app.profile_name_input
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.within("dialog").click("profile-rename-ok", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                app.read(cx)
+                    .model_profiles
+                    .as_ref()
+                    .is_some_and(|p| p.profiles.iter().any(|x| x.name == "Fast"))
+            );
+            app.update(cx, |app, cx| {
+                app.profile_name_input
+                    .update(cx, |input, cx| input.set_value("Turbo", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.within("dialog").click("profile-rename-ok", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                app.read(cx)
+                    .model_profiles
+                    .as_ref()
+                    .is_some_and(|p| p.profiles.iter().any(|x| x.name == "Turbo"))
+            );
+
+            let turbo_ix = app
+                .read(cx)
+                .profiles_table
+                .as_ref()
+                .and_then(|t| t.rows().iter().position(|r| r.name == "Turbo"))
+                .expect("turbo profile row index");
+            window.click(("profile-delete", turbo_ix), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            window.within("dialog").click("close", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                app.read(cx)
+                    .model_profiles
+                    .as_ref()
+                    .map(|p| p.profiles.len()),
+                Some(3)
+            );
+            let turbo_ix = app
+                .read(cx)
+                .profiles_table
+                .as_ref()
+                .and_then(|t| t.rows().iter().position(|r| r.name == "Turbo"))
+                .expect("turbo profile row index");
+            window.click(("profile-delete", turbo_ix), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            window.within("dialog").click("profile-delete-confirm", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let profiles = app.read(cx).model_profiles.as_ref().expect("profiles");
+            assert_eq!(profiles.profiles.len(), 2);
+            assert!(profiles.profiles.iter().any(|p| p.name == "Long"));
+            assert!(!profiles.profiles.iter().any(|p| p.name == "Turbo"));
+        })
+        .unwrap();
+    }
+
     fn open_logs_window(
         cx: &mut TestAppContext,
         dirs: &TestDirs,

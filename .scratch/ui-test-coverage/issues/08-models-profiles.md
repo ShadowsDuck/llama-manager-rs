@@ -4,9 +4,9 @@
 
 **Blocked by:** 01 (Persistence test harness), 05 (Models browse, selection, and configuration panel)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Seeded profiles are listed with the active one marked, and clicking another activates it
-- [ ] Save as new profile opens a dialog, rejects an invalid name, and creates a profile from the current form values as active
-- [ ] Rename dialog saves a valid new name and rejects an invalid one
-- [ ] Delete confirmation cancels safely and deletes only the confirmed profile
+- [x] Seeded profiles are listed with the active one marked, and clicking another activates it
+- [x] Save as new profile opens a dialog, rejects an invalid name, and creates a profile from the current form values as active
+- [x] Rename dialog saves a valid new name and rejects an invalid one
+- [x] Delete confirmation cancels safely and deletes only the confirmed profile
