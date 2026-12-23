@@ -58,7 +58,6 @@ pub struct LlamaManagerApp {
     pub next_instance_id: u64,
     pub show_launcher: bool,
     pub stats_open: bool,
-    pub launcher_gpu: Option<usize>,
     pub gpu_devices: Vec<backend::instance::GpuDevice>,
     pub gpu_devices_loading: bool,
     pub launcher_model_size: Option<u64>,
@@ -155,7 +154,6 @@ pub struct LlamaManagerApp {
 
     // Select states
     pub model_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub gpu_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub cache_k_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub cache_v_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub rope_scaling_select: Entity<SelectState<SearchableVec<SharedString>>>,
@@ -194,7 +192,6 @@ impl LlamaManagerApp {
         ];
         let profile_options: Vec<SharedString> =
             vec!["Default".into(), "Long context".into(), "Fast".into()];
-        let gpu_options: Vec<SharedString> = vec!["Auto".into()];
         let reasoning_efforts: Vec<SharedString> = vec![
             "Default".into(),
             "Off".into(),
@@ -302,7 +299,6 @@ impl LlamaManagerApp {
             next_instance_id: 1,
             show_launcher: true,
             stats_open: false,
-            launcher_gpu: None,
             gpu_devices: Vec::new(),
             gpu_devices_loading: true,
             launcher_model_size: None,
@@ -418,14 +414,6 @@ impl LlamaManagerApp {
             model_select: cx.new(|cx| {
                 SelectState::new(
                     SearchableVec::new(model_names.clone()),
-                    Some(IndexPath::default()),
-                    window,
-                    cx,
-                )
-            }),
-            gpu_select: cx.new(|cx| {
-                SelectState::new(
-                    SearchableVec::new(gpu_options),
                     Some(IndexPath::default()),
                     window,
                     cx,
@@ -547,16 +535,6 @@ impl LlamaManagerApp {
         );
         app._subscriptions.push(sub_model);
         app._subscriptions.push(sub_default_model);
-        let sub_gpu = cx.subscribe(
-            &app.gpu_select,
-            |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
-                if let SelectEvent::Confirm(Some(label)) = event {
-                    this.launcher_gpu = this.gpu_index_from_label(label);
-                    cx.notify();
-                }
-            },
-        );
-        app._subscriptions.push(sub_gpu);
         // Re-render on text/select edits so the Models search filter and the
         // settings dirty state stay current while typing.
         let notify_inputs = [

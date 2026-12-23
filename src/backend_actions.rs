@@ -203,23 +203,11 @@ impl LlamaManagerApp {
         if self.gpu_devices.len() <= 1 {
             return None;
         }
-        if let Some(index) = self.launcher_gpu {
-            return Some(index.min(self.gpu_devices.len() - 1));
-        }
         self.gpu_devices
             .iter()
             .enumerate()
             .max_by_key(|(_, device)| device.free_bytes)
             .map(|(index, _)| index)
-    }
-
-    pub fn gpu_index_from_label(&self, label: &str) -> Option<usize> {
-        if label.trim().eq_ignore_ascii_case("auto") {
-            return None;
-        }
-        self.gpu_devices
-            .iter()
-            .position(|device| label.contains(&device.name))
     }
 
     pub fn free_vram_for(&self, gpu: Option<usize>) -> Option<u64> {
@@ -502,32 +490,16 @@ impl LlamaManagerApp {
                 .background_executor()
                 .spawn(async move { instance::list_devices(&bin_dir) })
                 .await;
-            let _ = this.update_in(cx, |app, window, cx| {
-                app.apply_gpu_devices(devices, window, cx);
+            let _ = this.update_in(cx, |app, _, cx| {
+                app.apply_gpu_devices(devices, cx);
             });
         })
         .detach();
     }
 
-    fn apply_gpu_devices(
-        &mut self,
-        devices: Vec<instance::GpuDevice>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_gpu_devices(&mut self, devices: Vec<instance::GpuDevice>, cx: &mut Context<Self>) {
         self.gpu_devices = devices;
         self.gpu_devices_loading = false;
-        if self.gpu_devices.len() <= 1 {
-            self.launcher_gpu = None;
-        }
-        let mut labels: Vec<SharedString> = vec!["Auto".into()];
-        for (index, device) in self.gpu_devices.iter().enumerate() {
-            labels.push(format!("GPU {index} · {}", device.name).into());
-        }
-        self.gpu_select.update(cx, |select, cx| {
-            select.set_items(SearchableVec::new(labels), window, cx);
-            select.set_selected_index(Some(IndexPath::default()), window, cx);
-        });
         self.push_log(format!(
             "[gpu] Detected {} device(s){}",
             self.gpu_devices.len(),

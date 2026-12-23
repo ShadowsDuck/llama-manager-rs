@@ -192,20 +192,6 @@ impl LlamaManagerApp {
                                 cx,
                             )),
                     )
-                    .when(multi, |el| {
-                        el.child(
-                            v_flex()
-                                .w(px(220.))
-                                .gap(px(4.))
-                                .child(field_label("GPU", muted))
-                                .child(crate::ui::clean_select(
-                                    &self.gpu_select,
-                                    false,
-                                    window,
-                                    cx,
-                                )),
-                        )
-                    })
                     .child(
                         crate::ui::btn("launcher-start")
                             .primary()
@@ -225,7 +211,7 @@ impl LlamaManagerApp {
                     .items_center()
                     .child(chip("Context", format_context(plan.context_size)))
                     .child(chip("KV cache", plan.kv_type.clone()))
-                    .when(multi, |el| el.child(chip("Runs on", gpu_label)))
+                    .when(multi, |el| el.child(chip("Estimate on", gpu_label)))
                     .child(chip("Port", plan.port.to_string()))
                     .child(
                         div()
@@ -267,8 +253,6 @@ impl LlamaManagerApp {
         let context = server.context;
         let layers = server.layers;
         let kv = server.kv_type.clone();
-        let gpu = server.gpu;
-        let multi = self.gpu_devices.len() > 1;
         let test_pending = server.test_pending;
         let muted = theme::text_muted();
         let secondary = theme::text_secondary();
@@ -352,13 +336,6 @@ impl LlamaManagerApp {
                     .child(chip("Port", port.to_string()))
                     .child(chip("Layers", layers.to_string()))
                     .child(chip("KV", kv))
-                    .when(multi, |el| {
-                        el.child(chip(
-                            "Runs on",
-                            gpu.map(|index| format!("GPU {index}"))
-                                .unwrap_or_else(|| "Auto".to_string()),
-                        ))
-                    })
                     .child(
                         div()
                             .id("detail-edit-model")
