@@ -913,6 +913,11 @@ impl LlamaManagerApp {
         };
 
         let dirty = self.is_config_dirty(cx);
+        let active_profile_name = self
+            .model_profiles
+            .as_ref()
+            .map(|set| set.active_profile().name.clone())
+            .unwrap_or_else(|| "Default".to_string());
         let is_running = self.instances.iter().any(|i| i.model_path == model.path);
         let lan_host =
             crate::backend::server_mgr::is_lan_bind_host(&self.host_input.read(cx).value());
@@ -2263,12 +2268,9 @@ impl LlamaManagerApp {
                                     .gap(px(1.))
                                     .child(div().text_xs().text_color(muted).child("Run settings"))
                                     .child(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_sm()
-                                            .font_semibold()
-                                            .child(format!("{} / Default", model.filename)),
+                                        div().min_w_0().truncate().text_sm().font_semibold().child(
+                                            format!("{} / {}", model.filename, active_profile_name),
+                                        ),
                                     ),
                             )
                             .child(

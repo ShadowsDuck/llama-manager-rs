@@ -2091,6 +2091,91 @@ impl LlamaManagerApp {
         cx.notify();
     }
 
+    pub fn confirm_uninstall_backend(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let weak = cx.weak_entity();
+        let dialog_id = id.to_string();
+        let description = format!(
+            "Uninstall backend {id}? A running server using it will be stopped. This cannot be undone."
+        );
+        let margin_top = px(((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.));
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let weak = weak.clone();
+            let dialog_id = dialog_id.clone();
+            alert
+                .margin_top(margin_top)
+                .title("Uninstall backend")
+                .description(description.clone())
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new()
+                                .trigger(|button| button.cursor_pointer().label("Cancel")),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("backend-uninstall-confirm")
+                                    .label("Uninstall")
+                                    .cursor_pointer()
+                                    .with_variant(ButtonVariant::Danger),
+                            ),
+                        ),
+                )
+                .on_ok(move |_, window, cx| {
+                    if let Some(entity) = weak.upgrade() {
+                        entity.update(cx, |this, cx| {
+                            this.uninstall_backend_version(&dialog_id, window, cx);
+                        });
+                    }
+                    true
+                })
+        });
+    }
+
+    pub fn confirm_uninstall_all_backends(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.installed_versions.is_empty() {
+            return;
+        }
+        let count = self.installed_versions.len();
+        let weak = cx.weak_entity();
+        let description = format!(
+            "Uninstall all {count} backend(s)? Running servers will be stopped. This cannot be undone."
+        );
+        let margin_top = px(((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.));
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let weak = weak.clone();
+            alert
+                .margin_top(margin_top)
+                .title("Uninstall all backends")
+                .description(description.clone())
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new()
+                                .trigger(|button| button.cursor_pointer().label("Cancel")),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("backend-uninstall-all-confirm")
+                                    .label("Uninstall All")
+                                    .cursor_pointer()
+                                    .with_variant(ButtonVariant::Danger),
+                            ),
+                        ),
+                )
+                .on_ok(move |_, window, cx| {
+                    if let Some(entity) = weak.upgrade() {
+                        entity.update(cx, |this, cx| this.uninstall_all_backends(window, cx));
+                    }
+                    true
+                })
+        });
+    }
+
     pub fn auto_detect_active_gguf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(model_path) = self.active_model_path(cx) else {
             cx.notify();

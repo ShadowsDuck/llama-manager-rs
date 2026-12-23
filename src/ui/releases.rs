@@ -118,7 +118,7 @@ impl LlamaManagerApp {
                                         .label("Uninstall All")
                                         .icon(LucideIcon::Trash)
                                         .on_click(cx.listener(|this, _, window, cx| {
-                                            this.uninstall_all_backends(window, cx);
+                                            this.confirm_uninstall_all_backends(window, cx);
                                         })),
                                 )
                                 .into_any_element(),
@@ -201,7 +201,7 @@ impl LlamaManagerApp {
                                                             .get(idx)
                                                             .map(|v| v.id.clone())
                                                         {
-                                                            this.uninstall_backend_version(&id, window, cx);
+                                                            this.confirm_uninstall_backend(&id, window, cx);
                                                         }
                                                     })),
                                             ),

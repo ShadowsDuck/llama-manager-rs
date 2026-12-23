@@ -112,7 +112,7 @@ impl LlamaManagerApp {
                                 h_flex()
                                     .w_full()
                                     .gap(px(8.))
-                                    .child(div().flex_1().min_w_0().child(crate::ui::clean_input(&self.models_dir_input, window, cx)))
+                                    .child(div().flex_1().min_w_0().child(crate::ui::clean_input_disableable(&self.models_dir_input, window, cx, true)))
                                     .child(
                                         crate::ui::btn("browse-models-dir")
                                             .label("Browse...")
@@ -181,7 +181,7 @@ impl LlamaManagerApp {
                                 h_flex()
                                     .w_full()
                                     .gap(px(8.))
-                                    .child(div().flex_1().min_w_0().child(crate::ui::clean_input(&self.appdata_dir_input, window, cx)))
+                                    .child(div().flex_1().min_w_0().child(crate::ui::clean_input_disableable(&self.appdata_dir_input, window, cx, true)))
                                     .child(
                                         crate::ui::btn("browse-appdata-dir")
                                             .label("Browse...")
