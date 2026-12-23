@@ -2931,6 +2931,169 @@ mod ui_tests {
         .unwrap();
     }
 
+    #[gpui_kit::test]
+    fn releases_available_table_states_variants_and_activation_persistence(
+        cx: &mut TestAppContext,
+    ) {
+        let dirs = TestDirs::new("releases-available");
+        seed_backend_dir(&dirs.app_data_dir, "b5000-cuda");
+        seed_backend_dir(&dirs.app_data_dir, "b5001-vulkan");
+
+        let (window, app) = open_test_app_with_size(cx, &dirs, size(px(1280.), px(1200.)));
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-releases", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("releases-empty-guidance").is_some());
+            assert_eq!(
+                window.find("check-releases-btn").label(),
+                Some("Check Releases")
+            );
+            assert_ne!(window.find("check-releases-btn").disabled(), Some(true));
+
+            app.update(cx, |app, cx| {
+                app.releases_loading = true;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("check-releases-btn").label(),
+                Some("Checking...")
+            );
+            assert_eq!(window.find("check-releases-btn").disabled(), Some(true));
+
+            app.update(cx, |app, cx| {
+                app.releases_loading = false;
+                app.app_settings.active_version = "b5000-cuda".into();
+                app.refresh_versions();
+
+                let variant_items = vec![
+                    SharedString::from("vulkan"),
+                    SharedString::from("cuda"),
+                ];
+                let target_select = cx.new(|cx| {
+                    SelectState::new(
+                        gpui_kit::component::select::SearchableVec::new(variant_items),
+                        Some(IndexPath::default().row(0)),
+                        window,
+                        cx,
+                    )
+                });
+                let sub = cx.subscribe(&target_select, |this, _, event: &SelectEvent<_>, cx| {
+                    if let SelectEvent::Confirm(Some(val)) = event
+                        && let Some(entry) = this.releases.get_mut(2)
+                    {
+                        entry.selected_variant = val.to_string();
+                        cx.notify();
+                    }
+                });
+                app._subscriptions.push(sub);
+
+                app.releases = vec![
+                    ReleaseEntry {
+                        tag: "b5000".into(),
+                        title: "Release 5000".into(),
+                        date: "2026-01-01".into(),
+                        target: "cuda".into(),
+                        installed: true,
+                        raw: None,
+                        target_select: None,
+                        selected_variant: "cuda".into(),
+                    },
+                    ReleaseEntry {
+                        tag: "b5001".into(),
+                        title: "Release 5001".into(),
+                        date: "2026-01-02".into(),
+                        target: "vulkan".into(),
+                        installed: true,
+                        raw: None,
+                        target_select: None,
+                        selected_variant: "vulkan".into(),
+                    },
+                    ReleaseEntry {
+                        tag: "b5002".into(),
+                        title: "Release 5002".into(),
+                        date: "2026-01-03".into(),
+                        target: "vulkan".into(),
+                        installed: false,
+                        raw: None,
+                        target_select: Some(target_select),
+                        selected_variant: "vulkan".into(),
+                    },
+                ];
+                app.active_download = Some(backend::models_mgr::DownloadProgress {
+                    filename: "b5002 (vulkan)".into(),
+                    downloaded: 10,
+                    total: 100,
+                    percentage: 10.0,
+                    speed_bps: 1.0,
+                    status: "Downloading".into(),
+                });
+                cx.notify();
+            });
+            window.render_frame(cx);
+
+            assert!(window.try_find("releases-empty-guidance").is_none());
+            assert_eq!(
+                window.find(("release-row", 0usize)).label(),
+                Some("b5000 Release 5000 2026-01-01 cuda")
+            );
+            assert_eq!(
+                window.find(("rel-current-badge", 0usize)).label(),
+                Some("Current")
+            );
+            assert_eq!(
+                window.find(("rel-set-current", 1usize)).label(),
+                Some("Set Current")
+            );
+            assert_eq!(window.find(("install-rel", 2usize)).label(), Some("Install"));
+            assert_eq!(
+                window.find(("install-rel", 2usize)).disabled(),
+                Some(true)
+            );
+
+            let select_entity = app.read(cx).releases[2]
+                .target_select
+                .clone()
+                .expect("target select");
+            select_entity.update(cx, |sel, cx| {
+                sel.set_selected_index(Some(IndexPath::default().row(1)), window, cx);
+                cx.emit(SelectEvent::Confirm(Some(SharedString::from("cuda"))));
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).releases[2].selected_variant, "cuda");
+            assert_eq!(
+                window.find(("release-row", 2usize)).label(),
+                Some("b5002 Release 5002 2026-01-03 cuda")
+            );
+
+            window.click(("rel-set-current", 1usize), cx);
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).app_settings.active_version, "b5001-vulkan");
+            let saved = backend::settings::load_settings(&dirs.bootstrap_dir);
+            assert_eq!(saved.settings.active_version, "b5001-vulkan");
+
+            let (inactive_ix, inactive_id) = app
+                .read(cx)
+                .installed_versions
+                .iter()
+                .enumerate()
+                .find(|(_, v)| !v.active)
+                .map(|(idx, v)| (idx, v.id.clone()))
+                .expect("inactive installed version");
+            window.click(("set-ver-active", inactive_ix), cx);
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).app_settings.active_version, inactive_id);
+            let saved_again = backend::settings::load_settings(&dirs.bootstrap_dir);
+            assert_eq!(saved_again.settings.active_version, inactive_id);
+        })
+        .unwrap();
+    }
+
     fn open_logs_window(
         cx: &mut TestAppContext,
         dirs: &TestDirs,

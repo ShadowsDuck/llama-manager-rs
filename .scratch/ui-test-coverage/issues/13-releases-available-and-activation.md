@@ -4,11 +4,11 @@
 
 **Blocked by:** 01 (Persistence test harness), 12 (Releases installed versions)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Seeded release rows show tags, titles, dates, variants, and the Install, Set Current, or Current action matching installed state
-- [ ] Switching a release's target acceleration variant persists in the row state
-- [ ] With no loaded releases, the Check Releases guidance message shows
-- [ ] A seeded checking state shows Checking and disables the control appropriately
-- [ ] Install is disabled when that row already has an active download
-- [ ] Set Current and Set Active update the active backend in App settings under the temporary Bootstrap directory
+- [x] Seeded release rows show tags, titles, dates, variants, and the Install, Set Current, or Current action matching installed state
+- [x] Switching a release's target acceleration variant persists in the row state
+- [x] With no loaded releases, the Check Releases guidance message shows
+- [x] A seeded checking state shows Checking and disables the control appropriately
+- [x] Install is disabled when that row already has an active download
+- [x] Set Current and Set Active update the active backend in App settings under the temporary Bootstrap directory

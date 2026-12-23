@@ -230,7 +230,7 @@ impl LlamaManagerApp {
                         "Releases from ggml-org/llama.cpp. Select variant and click install.",
                         LucideIcon::Boxes,
                         Some(
-                            crate::ui::btn("check-releases-btn")
+                            crate::ui::btn_disableable("check-releases-btn", self.releases_loading)
                                 .small()
                                 .label(if self.releases_loading { "Checking..." } else { "Check Releases" })
                                 .icon(LucideIcon::RefreshCw)
@@ -261,6 +261,13 @@ impl LlamaManagerApp {
                                     .any(|iv| iv.id == row_version_id);
 
                                 table_row(idx + 1 == rel_len, cx)
+                                    .id(("release-row", idx))
+                                    .role(Role::ListItem)
+                                    .aria_label(format!(
+                                        "{} {} {} {}",
+                                        r.tag, r.title, r.date, row_variant
+                                    ))
+                                    .test_support()
                                     .child(
                                         h_flex()
                                             .w(px(86.))
@@ -295,7 +302,13 @@ impl LlamaManagerApp {
                                                     .gap(px(6.))
                                                     .items_center()
                                                     .child(if is_active_ver {
-                                                        success_badge("Current").into_any_element()
+                                                        div()
+                                                            .id(("rel-current-badge", idx))
+                                                            .role(Role::Status)
+                                                            .aria_label("Current")
+                                                            .test_support()
+                                                            .child(success_badge("Current"))
+                                                            .into_any_element()
                                                     } else {
                                                         let vid = row_version_id.clone();
                                                         crate::ui::btn(("rel-set-current", idx))
@@ -343,6 +356,10 @@ impl LlamaManagerApp {
                             .when(rel_len == 0, |tbl| {
                                 tbl.child(
                                     div()
+                                        .id("releases-empty-guidance")
+                                        .role(Role::Label)
+                                        .aria_label("Click 'Check Releases' to load available llama.cpp releases from GitHub.")
+                                        .test_support()
                                         .w_full()
                                         .p(px(18.))
                                         .text_xs()
