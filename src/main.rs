@@ -1276,7 +1276,7 @@ mod ui_tests {
     use crate::models::RuntimePhase;
     use gpui_kit::base::Root;
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AnyWindowHandle, TestAppContext, px, size};
+    use gpui_kit::{AnyWindowHandle, Role, TestAppContext, px, size};
     use std::path::Path;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1788,6 +1788,403 @@ mod ui_tests {
             assert_eq!(toggle.label(), Some("Show command"));
             assert_eq!(toggle.expanded(), Some(false));
             assert!(window.try_find(full_id).is_none());
+        })
+        .unwrap();
+    }
+
+    fn painted_text(window: &Window) -> Vec<String> {
+        gpui_kit::base::test_support::texts(window)
+            .into_iter()
+            .map(|text| text.text().to_string())
+            .collect()
+    }
+
+    fn has_text(window: &Window, needle: &str) -> bool {
+        painted_text(window).iter().any(|text| text.contains(needle))
+    }
+
+    fn seed_models(
+        app: &Entity<LlamaManagerApp>,
+        cx: &mut gpui_kit::App,
+        dir: &Path,
+        names: &[&str],
+    ) {
+        let models: Vec<LocalModel> = names
+            .iter()
+            .map(|name| LocalModel {
+                filename: (*name).into(),
+                path: dir.join(name).to_string_lossy().to_string(),
+                quant: "Q4_K_M".into(),
+                size: "4.0 GB".into(),
+                is_active: false,
+                is_external: false,
+            })
+            .collect();
+        app.update(cx, |app, cx| {
+            app.local_models = models;
+            app.sync_models_table(cx);
+            cx.notify();
+        });
+    }
+
+    fn model_row_names(app: &Entity<LlamaManagerApp>, cx: &gpui_kit::App) -> Vec<String> {
+        app.read(cx)
+            .models_table
+            .as_ref()
+            .map(|table| table.rows().iter().map(|row| row.filename.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    #[gpui_kit::test]
+    fn models_search_filters_rows_and_shows_no_match(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("models-search");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(
+                &app,
+                cx,
+                &dirs.models_dir,
+                &["qwen2.5-7b.gguf", "llama-3.2-3b.gguf"],
+            );
+            window.render_frame(cx);
+            assert!(!has_text(window, "No models match."));
+
+            window.click(("input", app.read(cx).models_search.entity_id()), cx);
+            window.input("qwen", cx);
+            assert_eq!(model_row_names(&app, cx), ["qwen2.5-7b.gguf"]);
+
+            window.input("zzz", cx);
+            window.render_frame(cx);
+            assert!(model_row_names(&app, cx).is_empty());
+            assert!(has_text(window, "No models match."));
+            assert_eq!(
+                window
+                    .find(("input", app.read(cx).models_search.entity_id()))
+                    .value(),
+                Some("qwenzzz")
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn models_sort_heads_cycle_default_ascending_descending(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("models-sort");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(
+                &app,
+                cx,
+                &dirs.models_dir,
+                &["b-model.gguf", "a-model.gguf", "c-model.gguf"],
+            );
+            window.render_frame(cx);
+            assert_eq!(
+                model_row_names(&app, cx),
+                ["b-model.gguf", "a-model.gguf", "c-model.gguf"]
+            );
+
+            window.click(("models-sort-head", 0), cx);
+            assert_eq!(
+                model_row_names(&app, cx),
+                ["a-model.gguf", "b-model.gguf", "c-model.gguf"]
+            );
+
+            window.click(("models-sort-head", 0), cx);
+            assert_eq!(
+                model_row_names(&app, cx),
+                ["c-model.gguf", "b-model.gguf", "a-model.gguf"]
+            );
+
+            window.click(("models-sort-head", 0), cx);
+            assert_eq!(
+                model_row_names(&app, cx),
+                ["b-model.gguf", "a-model.gguf", "c-model.gguf"]
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn models_row_selection_opens_panel_and_loads_profiles(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("models-select");
+        let model_path = dirs
+            .models_dir
+            .join("alpha.gguf")
+            .to_string_lossy()
+            .to_string();
+        let profiles = backend::server_mgr::ModelProfiles {
+            active_id: "profile-1".into(),
+            profiles: vec![
+                backend::server_mgr::ModelProfile {
+                    id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
+                    name: backend::server_mgr::DEFAULT_PROFILE_NAME.into(),
+                    is_default: true,
+                    config: backend::server_mgr::ServerConfig {
+                        model_path: model_path.clone(),
+                        ..Default::default()
+                    },
+                },
+                backend::server_mgr::ModelProfile {
+                    id: "profile-1".into(),
+                    name: "Long context".into(),
+                    is_default: false,
+                    config: backend::server_mgr::ServerConfig {
+                        model_path: model_path.clone(),
+                        port: 9090,
+                        context_size: 8192,
+                        ..Default::default()
+                    },
+                },
+            ],
+        };
+        backend::server_mgr::save_model_profiles(
+            &dirs.app_data_dir,
+            Path::new(&model_path),
+            &profiles,
+        )
+        .expect("seed profiles in temporary app data dir");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
+            window.render_frame(cx);
+            assert!(has_text(window, "Select a model to configure."));
+            assert!(has_text(
+                window,
+                "Saved per-model settings open here when a row is selected."
+            ));
+            assert!(has_text(window, "Select a model to see its default profile."));
+
+            window.click(("model-row", 0), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let state = app.read(cx);
+            assert_eq!(state.selected_model_path.as_deref(), Some(model_path.as_str()));
+            let set = state.model_profiles.as_ref().expect("profiles loaded");
+            assert_eq!(set.active_profile().name, "Long context");
+            assert_eq!(set.profiles.len(), 2);
+            let rows = state
+                .profiles_table
+                .as_ref()
+                .expect("profiles table")
+                .rows();
+            assert_eq!(rows.len(), 2);
+            assert!(
+                rows.iter()
+                    .any(|row| row.name == "Long context" && row.is_active)
+            );
+            assert!(has_text(window, "alpha.gguf / Long context"));
+            assert!(has_text(window, "Active"));
+            assert_eq!(
+                window
+                    .find(("input", state.port_input.entity_id()))
+                    .value(),
+                Some("9090")
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn models_copy_command_uses_preview_and_shows_toast(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("models-copy");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
+            window.render_frame(cx);
+            assert_eq!(window.find("models-copy-command").disabled(), Some(true));
+            window.click(("model-row", 0), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let command = cx
+            .update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                assert_ne!(window.find("models-copy-command").disabled(), Some(true));
+                let command = painted_text(window)
+                    .into_iter()
+                    .find(|text| text.starts_with("--host"))
+                    .expect("launch command preview");
+                window.click("models-copy-command", cx);
+                window.render_frame(cx);
+                assert!(has_text(window, "Command Copied"));
+                command
+            })
+            .unwrap();
+        cx.update(|cx| {
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()),
+                Some(command)
+            );
+        });
+        cx.update_window(window, |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.models_loading = true;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_eq!(window.find("models-copy-command").disabled(), Some(true));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn models_scan_disables_browse_controls(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("models-scan");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
+            window.render_frame(cx);
+            window.click(("model-row", 0), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.models_loading = true;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            let search_id = ("input", app.read(cx).models_search.entity_id());
+            for id in [
+                "models-dir-settings",
+                "import-gguf-models",
+                "models-refresh",
+                "panel-fit-vram",
+                "panel-autodetect",
+                "models-copy-command",
+            ] {
+                assert_eq!(window.find(id).disabled(), Some(true), "{id} disabled");
+            }
+            assert_eq!(window.find(search_id).disabled(), Some(true));
+
+            app.update(cx, |app, cx| {
+                app.models_loading = false;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert_ne!(window.find("models-refresh").disabled(), Some(true));
+            assert_ne!(window.find(search_id).disabled(), Some(true));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn models_panel_renders_seeded_configuration(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("models-panel");
+        let model_path = dirs
+            .models_dir
+            .join("alpha.gguf")
+            .to_string_lossy()
+            .to_string();
+        let config = backend::server_mgr::ServerConfig {
+            model_path: model_path.clone(),
+            execution_mode: "custom".into(),
+            host: "192.168.1.20".into(),
+            port: 9090,
+            gpu_layers: 12,
+            context_size: 8192,
+            flash_attention: false,
+            cache_type_k: "q8_0".into(),
+            max_predict: 2048,
+            mlock: true,
+            parallel_slots: 3,
+            temperature: 0.5,
+            ..Default::default()
+        };
+        let profiles = backend::server_mgr::ModelProfiles {
+            active_id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
+            profiles: vec![backend::server_mgr::ModelProfile {
+                id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
+                name: backend::server_mgr::DEFAULT_PROFILE_NAME.into(),
+                is_default: true,
+                config,
+            }],
+        };
+        backend::server_mgr::save_model_profiles(
+            &dirs.app_data_dir,
+            Path::new(&model_path),
+            &profiles,
+        )
+        .expect("seed profile in temporary app data dir");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf"]);
+            window.render_frame(cx);
+            window.click(("model-row", 0), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            {
+                let state = app.read(cx);
+                assert_eq!(state.exec_mode, ExecMode::Custom);
+                assert_eq!(state.gpu_layers, 12);
+                assert_eq!(
+                    window
+                        .find(("input", state.context_input.entity_id()))
+                        .value(),
+                    Some("8192")
+                );
+                assert_eq!(
+                    window.find(("input", state.port_input.entity_id())).value(),
+                    Some("9090")
+                );
+                assert_eq!(
+                    window.find(("input", state.host_input.entity_id())).value(),
+                    Some("192.168.1.20")
+                );
+                assert_eq!(
+                    window
+                        .find(("input", state.parallel_slots_input.entity_id()))
+                        .value(),
+                    Some("3")
+                );
+                assert_eq!(
+                    window.find(("input", state.temp_input.entity_id())).value(),
+                    Some("0.50")
+                );
+                assert_eq!(
+                    window
+                        .find(("slider", state.ctx_slider.entity_id()))
+                        .numeric_value(),
+                    Some(6.0)
+                );
+                assert_eq!(
+                    window
+                        .find(("slider", state.ngl_slider.entity_id()))
+                        .numeric_value(),
+                    Some(12.0)
+                );
+                assert_eq!(window.find("panel-flash-attn-sw").checked(), Some(false));
+                assert_eq!(
+                    window
+                        .find(("select", state.cache_k_select.entity_id()))
+                        .value(),
+                    Some("q8_0 (Balanced VRAM)")
+                );
+                assert_eq!(window.find("panel-gpu-manual").role(), Some(Role::Button));
+            }
+
+            window.click("panel-advanced-sw", cx);
+            window.render_frame(cx);
+            {
+                assert_eq!(window.find("panel-mlock").checked(), Some(true));
+                assert_eq!(window.find(("panel-maxpill", 3)).label(), Some("2K"));
+            }
+
+            window.click(("panel-maxpill", 2), cx);
+            assert_eq!(app.read(cx).max_predict_input.read(cx).value(), "1024");
         })
         .unwrap();
     }

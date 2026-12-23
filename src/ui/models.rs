@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::StyledExt as _;
+use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonGroup, ButtonVariants as _},
@@ -15,7 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, AnyView, App, Context, ExternalPaths, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, Window, div, prelude::FluentBuilder as _, px, relative,
 };
 
@@ -404,6 +404,11 @@ impl LlamaManagerApp {
                                                 TableCell::new().px(px(0.)).py(px(0.)).child(
                                                     h_flex()
                                                         .id(("model-row", row_ix * 4))
+                                                        .role(Role::Button)
+                                                        .aria_label(SharedString::from(
+                                                            row.filename.clone(),
+                                                        ))
+                                                        .test_support()
                                                         .w_full()
                                                         .h_full()
                                                         .px(px(8.))
@@ -1932,6 +1937,9 @@ impl LlamaManagerApp {
                                             scan_disabled,
                                             cx,
                                         )
+                                        .role(Role::Button)
+                                        .aria_label(label)
+                                        .test_support()
                                         .on_click(
                                             cx.listener(move |this, _, window, cx| {
                                                 if this.models_loading {
@@ -2503,6 +2511,9 @@ impl LlamaManagerApp {
                         SortTarget::Models => ("models-sort-head", col),
                         SortTarget::Profiles => ("profiles-sort-head", col),
                     })
+                    .role(Role::Button)
+                    .aria_label(format!("Sort by {label}"))
+                    .test_support()
                     .w_full()
                     .h_full()
                     .px(px(8.))
