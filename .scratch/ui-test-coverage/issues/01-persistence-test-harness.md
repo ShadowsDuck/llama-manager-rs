@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Helper constructs the app without reading real settings, starting hardware or background tasks, or touching user directories
-- [ ] Each test gets a fresh unique temporary directory under build output, removed when the test ends
-- [ ] Sidebar navigation test still asserts topbar title and active tab for every tab
-- [ ] No real model scan, network request, or process launch runs from the helper
+- [x] Helper constructs the app without reading real settings, starting hardware or background tasks, or touching user directories
+- [x] Each test gets a fresh unique temporary directory under build output, removed when the test ends
+- [x] Sidebar navigation test still asserts topbar title and active tab for every tab
+- [x] No real model scan, network request, or process launch runs from the helper

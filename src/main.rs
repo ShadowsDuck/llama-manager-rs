@@ -730,38 +730,6 @@ impl LlamaManagerApp {
         self.init_update_runtime(window, cx);
     }
 
-    #[cfg(test)]
-    fn new_for_test(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let hw_info = backend::hardware::fast_hardware_placeholder();
-        let llama_pids = Arc::new(Mutex::new(Vec::new()));
-        let hw_live = Arc::new(Mutex::new(
-            backend::hardware_monitor::HardwareLive::default(),
-        ));
-        let bootstrap_dir = PathBuf::from("ui-test-bootstrap");
-        let app_data_dir = bootstrap_dir.join("data");
-        let app_settings = backend::settings::AppSettings {
-            models_dir: app_data_dir.join("models").to_string_lossy().to_string(),
-            app_data_dir: app_data_dir.to_string_lossy().to_string(),
-            active_backend: hw_info.recommended_backend.clone(),
-            active_version: String::new(),
-            default_model: String::new(),
-            auto_update: false,
-        };
-        Self::with_environment(
-            window,
-            cx,
-            AppEnvironment {
-                bootstrap_dir,
-                app_settings,
-                app_data_dir,
-                data_dir_fallback: false,
-                hw_info,
-                hw_live,
-                llama_pids,
-            },
-        )
-    }
-
     pub fn push_toast(
         &mut self,
         kind: ToastKind,
@@ -1303,21 +1271,137 @@ mod ui_tests {
     use super::*;
     use gpui_kit::base::Root;
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{TestAppContext, px, size};
+    use gpui_kit::{AnyWindowHandle, TestAppContext, px, size};
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
-    #[gpui_kit::test]
-    fn sidebar_nav_switches_all_tabs(cx: &mut TestAppContext) {
+    static NEXT_TEST_DIR: AtomicU64 = AtomicU64::new(0);
+
+    struct TestDirs {
+        root: PathBuf,
+        bootstrap_dir: PathBuf,
+        app_data_dir: PathBuf,
+        models_dir: PathBuf,
+    }
+
+    impl TestDirs {
+        fn new(name: &str) -> Self {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("target")
+                .join("ui-test")
+                .join(format!(
+                    "{name}-{}-{}",
+                    std::process::id(),
+                    NEXT_TEST_DIR.fetch_add(1, Ordering::Relaxed)
+                ));
+            let _ = std::fs::remove_dir_all(&root);
+            let bootstrap_dir = root.join("bootstrap");
+            let app_data_dir = root.join("data");
+            let models_dir = app_data_dir.join("models");
+            std::fs::create_dir_all(&bootstrap_dir).expect("create test bootstrap dir");
+            std::fs::create_dir_all(&models_dir).expect("create test models dir");
+            Self {
+                root,
+                bootstrap_dir,
+                app_data_dir,
+                models_dir,
+            }
+        }
+
+        fn app_settings(&self) -> backend::settings::AppSettings {
+            backend::settings::AppSettings {
+                models_dir: self.models_dir.to_string_lossy().to_string(),
+                app_data_dir: self.app_data_dir.to_string_lossy().to_string(),
+                active_backend: backend::hardware::fast_hardware_placeholder().recommended_backend,
+                active_version: String::new(),
+                default_model: String::new(),
+                auto_update: false,
+            }
+        }
+    }
+
+    impl Drop for TestDirs {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn open_test_app(
+        cx: &mut TestAppContext,
+        dirs: &TestDirs,
+    ) -> (AnyWindowHandle, Entity<LlamaManagerApp>) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             cx.set_reduce_motion(true);
         });
         let mut app_handle = None;
         let window = cx.open_window(size(px(1160.), px(760.)), |window, cx| {
-            let app = cx.new(|cx| LlamaManagerApp::new_for_test(window, cx));
+            let app = cx.new(|cx| {
+                LlamaManagerApp::with_environment(
+                    window,
+                    cx,
+                    AppEnvironment {
+                        bootstrap_dir: dirs.bootstrap_dir.clone(),
+                        app_settings: dirs.app_settings(),
+                        app_data_dir: dirs.app_data_dir.clone(),
+                        data_dir_fallback: false,
+                        hw_info: backend::hardware::fast_hardware_placeholder(),
+                        hw_live: Arc::new(Mutex::new(
+                            backend::hardware_monitor::HardwareLive::default(),
+                        )),
+                        llama_pids: Arc::new(Mutex::new(Vec::new())),
+                    },
+                )
+            });
             app_handle = Some(app.clone());
             Root::new(app, window, cx)
         });
-        let app = app_handle.expect("window built the app");
+        (window.into(), app_handle.expect("window built the app"))
+    }
+
+    #[test]
+    fn test_dirs_are_unique_under_build_output_and_removed_on_drop() {
+        let first = TestDirs::new("dirs-lifecycle");
+        let second = TestDirs::new("dirs-lifecycle");
+        assert_ne!(first.root, second.root);
+        assert!(
+            first
+                .root
+                .starts_with(Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
+        );
+        assert!(first.bootstrap_dir.is_dir());
+        assert!(first.models_dir.is_dir());
+        let root = first.root.clone();
+        drop(first);
+        assert!(!root.exists());
+        assert!(second.root.is_dir());
+    }
+
+    #[gpui_kit::test]
+    fn app_uses_temporary_directories_without_background_work(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("app-env");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let app = app.read(cx);
+            assert_eq!(app.bootstrap_dir, dirs.bootstrap_dir);
+            assert_eq!(app.app_data_dir, dirs.app_data_dir);
+            assert_eq!(PathBuf::from(&app.app_settings.models_dir), dirs.models_dir);
+            assert_eq!(
+                PathBuf::from(&app.app_settings.app_data_dir),
+                dirs.app_data_dir
+            );
+            assert!(app.instances.is_empty());
+            assert!(!app.models_loading);
+            assert!(!app.releases_loading);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn sidebar_nav_switches_all_tabs(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("sidebar-nav");
+        let (window, app) = open_test_app(cx, &dirs);
         let tabs = [
             ("nav-overview", Tab::Overview),
             ("nav-models", Tab::Models),
@@ -1325,7 +1409,7 @@ mod ui_tests {
             ("nav-releases", Tab::Releases),
             ("nav-settings", Tab::Settings),
         ];
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(
                 window.find("topbar-title").label(),

@@ -65,7 +65,7 @@ Headless UI integration tests use `gpui_kit::test` through the `test-support` de
 - **Required for UI changes:** When adding or changing UI interaction behavior, add or update headless UI tests for the affected flow before asking the user to verify. Do not wait for the user to ask for tests.
 - Only flows that cross a manual boundary (native dialogs, browser or folder opening, real server start/stop, network, OS drag-drop, pixels or layout) may skip headless tests; name those manual checks in the report or ticket.
 - Tests live in `#[cfg(test)] mod ui_tests` in `src/main.rs`. Run them with `cargo test --offline ui_tests`.
-- Build the app with `LlamaManagerApp::new_for_test(window, cx)` in tests. Never call `new` from a test: it reads real settings, starts the hardware monitor thread, and launches disk and network tasks.
+- Build the app through the `ui_tests` harness (`TestDirs` + `open_test_app`) in tests. Never call `new` from a test: it reads real settings, starts the hardware monitor thread, and launches disk and network tasks.
 - Open a test window with `TestAppContext::open_window`, wrap the app in `gpui_kit::base::Root`, and call `gpui_kit::init(cx)` and `cx.set_reduce_motion(true)` first.
 - Custom elements need `.id(...)`, `.role(...)`, `.aria_label(...)`, and `.test_support()` to be queryable. Place `.test_support()` before `.track_focus(...)`. GPUI Kit components already expose these.
 - Add only the hooks the test uses; never add test-only state or props. Assert native accessibility properties and the app result.
