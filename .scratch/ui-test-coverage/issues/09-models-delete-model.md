@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Persistence test harness), 05 (Models browse, selection, and configuration panel)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Delete action shows a confirmation dialog and cancel keeps the model file
-- [ ] Confirming removes only the selected model file from the temporary Models directory and refreshes the list
+- [x] Delete action shows a confirmation dialog and cancel keeps the model file
+- [x] Confirming removes only the selected model file from the temporary Models directory and refreshes the list

@@ -2765,6 +2765,64 @@ mod ui_tests {
         .unwrap();
     }
 
+    #[gpui_kit::test]
+    fn models_delete_confirmation_cancels_and_deletes_only_selected_model(
+        cx: &mut TestAppContext,
+    ) {
+        let dirs = TestDirs::new("models-delete");
+        let alpha_path = dirs.models_dir.join("alpha.gguf");
+        let beta_path = dirs.models_dir.join("beta.gguf");
+        let payload = vec![0u8; 1024 * 1024];
+        std::fs::write(&alpha_path, &payload).expect("write alpha fixture");
+        std::fs::write(&beta_path, &payload).expect("write beta fixture");
+
+        let (window, app) = open_test_app_with_size(cx, &dirs, size(px(1400.), px(1200.)));
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf", "beta.gguf"]);
+            window.render_frame(cx);
+            window.click(("row-delete", 0usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            assert!(window.try_find("model-delete-confirm").is_some());
+            window.within("dialog").click("close", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(alpha_path.exists());
+            assert!(beta_path.exists());
+            window.click(("row-delete", 0usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            window.within("dialog").click("model-delete-confirm", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(!alpha_path.exists());
+            assert!(beta_path.exists());
+            let names: Vec<String> = app
+                .read(cx)
+                .local_models
+                .iter()
+                .map(|m| m.filename.to_string())
+                .collect();
+            assert_eq!(names, vec!["beta.gguf"]);
+        })
+        .unwrap();
+    }
+
     fn open_logs_window(
         cx: &mut TestAppContext,
         dirs: &TestDirs,
