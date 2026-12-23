@@ -1305,6 +1305,17 @@ mod ui_tests {
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{TestAppContext, px, size};
 
+    fn tiny_model() -> LocalModel {
+        LocalModel {
+            filename: "tiny.gguf".into(),
+            path: "C:/ui-test/tiny.gguf".into(),
+            quant: "Q4".into(),
+            size: "1 MB".into(),
+            is_active: true,
+            is_external: false,
+        }
+    }
+
     #[gpui_kit::test]
     fn sidebar_nav_switches_all_tabs(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1337,6 +1348,93 @@ mod ui_tests {
                 assert_eq!(window.find("topbar-title").label(), Some(tab.title()));
                 assert_eq!(app.read(cx).active_tab, tab);
             }
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn overview_start_without_model_warns_and_does_not_launch(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let mut app_handle = None;
+        let window = cx.open_window(size(px(1160.), px(760.)), |window, cx| {
+            let app = cx.new(|cx| LlamaManagerApp::new_for_test(window, cx));
+            app_handle = Some(app.clone());
+            Root::new(app, window, cx)
+        });
+        let app = app_handle.expect("window built the app");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find_all("notification").is_empty());
+            window.click("launcher-start", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find_all("notification").len(), 1);
+            assert!(app.read(cx).instances.is_empty());
+            assert!(!app.read(cx).lan_start_pending);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn overview_start_with_lan_host_warns_before_launching(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let mut app_handle = None;
+        let window = cx.open_window(size(px(1160.), px(760.)), |window, cx| {
+            let app = cx.new(|cx| LlamaManagerApp::new_for_test(window, cx));
+            app_handle = Some(app.clone());
+            Root::new(app, window, cx)
+        });
+        let app = app_handle.expect("window built the app");
+        cx.update_window(window.into(), |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.local_models.push(tiny_model());
+                app.selected_model_path = Some("C:/ui-test/tiny.gguf".into());
+                app.host_input
+                    .update(cx, |input, cx| input.set_value("0.0.0.0", window, cx));
+            });
+            window.render_frame(cx);
+            assert!(window.find_all("notification").is_empty());
+            window.click("launcher-start", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find_all("notification").len(), 1);
+            assert!(app.read(cx).lan_start_pending);
+            assert!(app.read(cx).instances.is_empty());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn overview_launcher_chips_follow_selected_model_config(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let mut app_handle = None;
+        let window = cx.open_window(size(px(1160.), px(760.)), |window, cx| {
+            let app = cx.new(|cx| LlamaManagerApp::new_for_test(window, cx));
+            app_handle = Some(app.clone());
+            Root::new(app, window, cx)
+        });
+        let app = app_handle.expect("window built the app");
+        cx.update_window(window.into(), |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.local_models.push(tiny_model());
+                app.selected_model_path = Some("C:/ui-test/tiny.gguf".into());
+                app.context_input
+                    .update(cx, |input, cx| input.set_value("8192", window, cx));
+                app.cache_k_select.update(cx, |select, cx| {
+                    select.set_selected_index(Some(IndexPath::default().row(1)), window, cx)
+                });
+            });
+            window.render_frame(cx);
+            assert_eq!(window.find("Context").label(), Some("Context: 8K"));
+            assert_eq!(window.find("KV cache").label(), Some("KV cache: q8_0"));
+            assert_eq!(window.find("Port").label(), Some("Port: 8080"));
         })
         .unwrap();
     }

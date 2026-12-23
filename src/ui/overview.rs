@@ -1,14 +1,15 @@
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::StyledExt as _;
+use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable as _, ThemeStyled as _, button::ButtonVariants as _,
     chart::LineChart, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Element, GlobalElementId, InspectorElementId,
+    AnyElement, App, Bounds, Context, Element, ElementId, GlobalElementId, InspectorElementId,
     InteractiveElement as _, IntoElement, LayoutId, MouseDownEvent, ParentElement as _, Pixels,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, relative,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    relative,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -63,6 +64,9 @@ impl LlamaManagerApp {
             row = row.child(
                 v_flex()
                     .id(("inst-tab", id as usize))
+                    .role(Role::Button)
+                    .aria_label(format!("{short} :{port}"))
+                    .test_support()
                     .w(px(240.))
                     .p(px(12.))
                     .gap(px(4.))
@@ -106,6 +110,9 @@ impl LlamaManagerApp {
         row.child(
             div()
                 .id("add-instance")
+                .role(Role::Button)
+                .aria_label("+ Add model")
+                .test_support()
                 .h(px(70.))
                 .px(px(20.))
                 .flex()
@@ -216,6 +223,9 @@ impl LlamaManagerApp {
                     .child(
                         div()
                             .id("launcher-edit-model")
+                            .role(Role::Button)
+                            .aria_label("Edit in Model")
+                            .test_support()
                             .text_xs()
                             .underline()
                             .text_color(secondary)
@@ -1278,8 +1288,13 @@ fn short_cpu_name(name: &str) -> String {
     parts.join(" ")
 }
 
-fn chip(label: &str, value: impl Into<SharedString>) -> gpui_kit::Div {
+fn chip(label: &str, value: impl Into<SharedString>) -> impl IntoElement {
+    let value = value.into();
     h_flex()
+        .id(ElementId::Name(SharedString::from(label)))
+        .role(Role::Label)
+        .aria_label(format!("{label}: {value}"))
+        .test_support()
         .h(px(24.))
         .px(px(8.))
         .gap(px(4.))
@@ -1293,7 +1308,7 @@ fn chip(label: &str, value: impl Into<SharedString>) -> gpui_kit::Div {
             div()
                 .font_family("Consolas")
                 .text_color(theme::text_secondary())
-                .child(value.into()),
+                .child(value),
         )
 }
 
