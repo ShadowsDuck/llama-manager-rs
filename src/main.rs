@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::StyledExt as _;
+use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, IndexPath, Sizable as _, WindowExt as _,
     button::ButtonVariants as _,
@@ -24,9 +24,9 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TaskExt as _, TitlebarOptions,
-    Window, WindowBounds, WindowOptions, canvas, div, img, px, size,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TaskExt as _,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, canvas, div, img, px, size,
 };
 
 use backend::log_store::{LevelFilter, LogSegment, LogSource, LogStore};
@@ -166,16 +166,50 @@ pub struct LlamaManagerApp {
     _subscriptions: Vec<Subscription>,
 }
 
+struct AppEnvironment {
+    bootstrap_dir: PathBuf,
+    app_settings: backend::settings::AppSettings,
+    app_data_dir: PathBuf,
+    data_dir_fallback: bool,
+    hw_info: backend::hardware::HardwareInfo,
+    hw_live: Arc<Mutex<backend::hardware_monitor::HardwareLive>>,
+    llama_pids: Arc<Mutex<Vec<u32>>>,
+}
+
 impl LlamaManagerApp {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let bootstrap_dir = backend::settings::get_bootstrap_dir();
         let loaded_settings = backend::settings::load_settings(&bootstrap_dir);
-        let app_settings = loaded_settings.settings;
-        let app_data_dir = loaded_settings.data_dir;
-        let data_dir_fallback = loaded_settings.data_dir_fallback;
         let hw_info = backend::hardware::fast_hardware_placeholder();
         let llama_pids = Arc::new(Mutex::new(Vec::new()));
         let hw_live = backend::hardware_monitor::start(llama_pids.clone());
+        let mut app = Self::with_environment(
+            window,
+            cx,
+            AppEnvironment {
+                bootstrap_dir,
+                app_settings: loaded_settings.settings,
+                app_data_dir: loaded_settings.data_dir,
+                data_dir_fallback: loaded_settings.data_dir_fallback,
+                hw_info,
+                hw_live,
+                llama_pids,
+            },
+        );
+        app.start_background_tasks(window, cx);
+        app
+    }
+
+    fn with_environment(window: &mut Window, cx: &mut Context<Self>, env: AppEnvironment) -> Self {
+        let AppEnvironment {
+            bootstrap_dir,
+            app_settings,
+            app_data_dir,
+            data_dir_fallback,
+            hw_info,
+            hw_live,
+            llama_pids,
+        } = env;
         let local_models = default_local_models();
         let model_names: Vec<SharedString> = vec!["No models installed".into()];
         let kv_options: Vec<SharedString> = vec![
@@ -679,18 +713,53 @@ impl LlamaManagerApp {
             .detach();
         }
 
-        app.refresh_models_from_disk_async(
+        app
+    }
+
+    fn start_background_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_models_from_disk_async(
             window,
             cx,
             backend_actions::ModelsScanCompletion::LoadActiveConfig,
         );
-        app.refresh_versions();
-        app.detect_hardware_async(cx);
-        app.load_gpu_devices_async(window, cx);
-        app.spawn_ui_poller(cx);
-        app.fetch_releases_async(window, cx);
-        app.init_update_runtime(window, cx);
-        app
+        self.refresh_versions();
+        self.detect_hardware_async(cx);
+        self.load_gpu_devices_async(window, cx);
+        self.spawn_ui_poller(cx);
+        self.fetch_releases_async(window, cx);
+        self.init_update_runtime(window, cx);
+    }
+
+    #[cfg(test)]
+    fn new_for_test(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let hw_info = backend::hardware::fast_hardware_placeholder();
+        let llama_pids = Arc::new(Mutex::new(Vec::new()));
+        let hw_live = Arc::new(Mutex::new(
+            backend::hardware_monitor::HardwareLive::default(),
+        ));
+        let bootstrap_dir = PathBuf::from("ui-test-bootstrap");
+        let app_data_dir = bootstrap_dir.join("data");
+        let app_settings = backend::settings::AppSettings {
+            models_dir: app_data_dir.join("models").to_string_lossy().to_string(),
+            app_data_dir: app_data_dir.to_string_lossy().to_string(),
+            active_backend: hw_info.recommended_backend.clone(),
+            active_version: String::new(),
+            default_model: String::new(),
+            auto_update: false,
+        };
+        Self::with_environment(
+            window,
+            cx,
+            AppEnvironment {
+                bootstrap_dir,
+                app_settings,
+                app_data_dir,
+                data_dir_fallback: false,
+                hw_info,
+                hw_live,
+                llama_pids,
+            },
+        )
     }
 
     pub fn push_toast(
@@ -752,6 +821,9 @@ impl LlamaManagerApp {
 
         let item = h_flex()
             .id(id)
+            .role(Role::Button)
+            .aria_label(tab.title())
+            .test_support()
             .w_full()
             .px(px(10.))
             .py(px(6.))
@@ -978,6 +1050,10 @@ impl Render for LlamaManagerApp {
                                     .border_color(border_subtle())
                                     .child(
                                         div()
+                                            .id("topbar-title")
+                                            .role(Role::Heading)
+                                            .aria_label(active_title)
+                                            .test_support()
                                             .text_base()
                                             .font_semibold()
                                             .truncate()
@@ -1220,4 +1296,48 @@ fn main() {
         )
         .detach_and_log_err(cx);
     });
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use gpui_kit::base::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{TestAppContext, px, size};
+
+    #[gpui_kit::test]
+    fn sidebar_nav_switches_all_tabs(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let mut app_handle = None;
+        let window = cx.open_window(size(px(1160.), px(760.)), |window, cx| {
+            let app = cx.new(|cx| LlamaManagerApp::new_for_test(window, cx));
+            app_handle = Some(app.clone());
+            Root::new(app, window, cx)
+        });
+        let app = app_handle.expect("window built the app");
+        let tabs = [
+            ("nav-overview", Tab::Overview),
+            ("nav-models", Tab::Models),
+            ("nav-logs", Tab::Logs),
+            ("nav-releases", Tab::Releases),
+            ("nav-settings", Tab::Settings),
+        ];
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("topbar-title").label(),
+                Some(Tab::Overview.title())
+            );
+            assert_eq!(app.read(cx).active_tab, Tab::Overview);
+            for (nav_id, tab) in tabs {
+                window.click(nav_id, cx);
+                assert_eq!(window.find("topbar-title").label(), Some(tab.title()));
+                assert_eq!(app.read(cx).active_tab, tab);
+            }
+        })
+        .unwrap();
+    }
 }
