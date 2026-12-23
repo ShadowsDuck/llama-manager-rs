@@ -1428,25 +1428,16 @@ mod ui_tests {
 
     #[gpui_kit::test]
     fn logs_launch_command_expands_and_collapses(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            gpui_kit::init(cx);
-            cx.set_reduce_motion(true);
-        });
+        let dirs = TestDirs::new("logs-command");
+        let (window, app) = open_test_app(cx, &dirs);
         let launching = "Launching C:\\tools\\llama-server.exe --model C:\\models\\gemma-3-27b-it-Q4_K_M.gguf --host 127.0.0.1 --port 8080 --ctx-size 32768 --n-gpu-layers 99 (pid 4242)";
         let full_command = "C:\\tools\\llama-server.exe --model C:\\models\\gemma-3-27b-it-Q4_K_M.gguf --host 127.0.0.1 --port 8080 --ctx-size 32768 --n-gpu-layers 99";
-        let mut app_handle = None;
-        let window = cx.open_window(size(px(1160.), px(760.)), |window, cx| {
-            let app = cx.new(|cx| LlamaManagerApp::new_for_test(window, cx));
-            app.update(cx, |app, _| {
-                app.log_store
-                    .lock()
-                    .expect("log store lock")
-                    .append(LogSource::App, launching);
-            });
-            app_handle = Some(app.clone());
-            Root::new(app, window, cx)
+        app.update(cx, |app, _| {
+            app.log_store
+                .lock()
+                .expect("log store lock")
+                .append(LogSource::App, launching);
         });
-        let app = app_handle.expect("window built the app");
         let seq = app.read_with(cx, |app, _| {
             app.log_store
                 .lock()
@@ -1458,7 +1449,7 @@ mod ui_tests {
         });
         let toggle_id = format!("logs-cmd-{seq}");
         let full_id = format!("logs-cmd-full-{seq}");
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             window.click("nav-logs", cx);
             window.render_frame(cx);
 
