@@ -1312,6 +1312,17 @@ mod ui_tests {
         app.instances.push(instance);
     }
 
+    fn tiny_model() -> LocalModel {
+        LocalModel {
+            filename: "tiny.gguf".into(),
+            path: "C:/ui-test/tiny.gguf".into(),
+            quant: "Q4".into(),
+            size: "1 MB".into(),
+            is_active: true,
+            is_external: false,
+        }
+    }
+
     #[gpui_kit::test]
     fn topbar_idle_pill_disables_stop_all(cx: &mut TestAppContext) {
         let dirs = TestDirs::new("topbar-idle");
@@ -1635,6 +1646,101 @@ mod ui_tests {
                 assert_eq!(window.find("topbar-title").label(), Some(tab.title()));
                 assert_eq!(app.read(cx).active_tab, tab);
             }
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn overview_start_without_model_warns_and_does_not_launch(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("overview-no-model");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find_all("notification").is_empty());
+            window.click("launcher-start", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find_all("notification").len(), 1);
+            assert!(app.read(cx).instances.is_empty());
+            assert!(!app.read(cx).lan_start_pending);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn overview_start_with_lan_host_warns_before_launching(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("overview-lan-warn");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.local_models.push(tiny_model());
+                app.selected_model_path = Some("C:/ui-test/tiny.gguf".into());
+                app.host_input
+                    .update(cx, |input, cx| input.set_value("0.0.0.0", window, cx));
+            });
+            window.render_frame(cx);
+            assert!(window.find_all("notification").is_empty());
+            window.click("launcher-start", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find_all("notification").len(), 1);
+            assert!(app.read(cx).lan_start_pending);
+            assert!(app.read(cx).instances.is_empty());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn overview_launcher_chips_follow_selected_model_config(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("overview-chips");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.local_models.push(tiny_model());
+                app.selected_model_path = Some("C:/ui-test/tiny.gguf".into());
+                app.context_input
+                    .update(cx, |input, cx| input.set_value("8192", window, cx));
+                app.cache_k_select.update(cx, |select, cx| {
+                    select.set_selected_index(Some(IndexPath::default().row(1)), window, cx)
+                });
+            });
+            window.render_frame(cx);
+            assert_eq!(window.find("Context").label(), Some("Context: 8K"));
+            assert_eq!(window.find("KV cache").label(), Some("KV cache: q8_0"));
+            assert_eq!(window.find("Port").label(), Some("Port: 8080"));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn overview_edit_model_and_instance_switching(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("overview-switching");
+        let (window, app) = open_test_app(cx, &dirs);
+        cx.update_window(window, |_, window, cx| {
+            app.update(cx, |app, cx| {
+                app.local_models.push(tiny_model());
+                app.selected_model_path = Some("C:/ui-test/tiny.gguf".into());
+                seed_instance(app, 1, "C:/ui-test/tiny.gguf", RuntimePhase::Ready);
+                app.show_launcher = true;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.click("launcher-edit-model", cx);
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).active_tab, Tab::Models);
+            assert_eq!(
+                app.read(cx).selected_model_path.as_deref(),
+                Some("C:/ui-test/tiny.gguf")
+            );
+
+            window.click("nav-overview", cx);
+            window.render_frame(cx);
+            window.click(("inst-tab", 1usize), cx);
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).selected_instance, Some(1));
+            assert!(!app.read(cx).show_launcher);
+
+            window.click("add-instance", cx);
+            window.render_frame(cx);
+            assert!(app.read(cx).show_launcher);
         })
         .unwrap();
     }
