@@ -84,7 +84,7 @@ pub struct LlamaManagerApp {
     /// Last loaded/saved config for the selected model. Dirty = collected
     /// config differs from this snapshot.
     pub loaded_config_snapshot: Option<backend::server_mgr::ServerConfig>,
-    pub model_profiles: Option<backend::server_mgr::ModelProfiles>,
+    pub model_profiles: Option<backend::profiles::ModelProfiles>,
     pub profile_name_input: Entity<InputState>,
     /// One-shot confirmation for LAN-bound starts (H-13): first Start with
     /// a 0.0.0.0-style host warns, second Start proceeds.
@@ -2042,19 +2042,19 @@ mod ui_tests {
             .join("alpha.gguf")
             .to_string_lossy()
             .to_string();
-        let profiles = backend::server_mgr::ModelProfiles {
+        let profiles = backend::profiles::ModelProfiles {
             active_id: "profile-1".into(),
             profiles: vec![
-                backend::server_mgr::ModelProfile {
-                    id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
-                    name: backend::server_mgr::DEFAULT_PROFILE_NAME.into(),
+                backend::profiles::ModelProfile {
+                    id: backend::profiles::DEFAULT_PROFILE_ID.into(),
+                    name: backend::profiles::DEFAULT_PROFILE_NAME.into(),
                     is_default: true,
                     config: backend::server_mgr::ServerConfig {
                         model_path: model_path.clone(),
                         ..Default::default()
                     },
                 },
-                backend::server_mgr::ModelProfile {
+                backend::profiles::ModelProfile {
                     id: "profile-1".into(),
                     name: "Long context".into(),
                     is_default: false,
@@ -2067,7 +2067,7 @@ mod ui_tests {
                 },
             ],
         };
-        backend::server_mgr::save_model_profiles(
+        backend::profiles::save_model_profiles(
             &dirs.app_data_dir,
             Path::new(&model_path),
             &profiles,
@@ -2246,16 +2246,16 @@ mod ui_tests {
             temperature: 0.5,
             ..Default::default()
         };
-        let profiles = backend::server_mgr::ModelProfiles {
-            active_id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
-            profiles: vec![backend::server_mgr::ModelProfile {
-                id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
-                name: backend::server_mgr::DEFAULT_PROFILE_NAME.into(),
+        let profiles = backend::profiles::ModelProfiles {
+            active_id: backend::profiles::DEFAULT_PROFILE_ID.into(),
+            profiles: vec![backend::profiles::ModelProfile {
+                id: backend::profiles::DEFAULT_PROFILE_ID.into(),
+                name: backend::profiles::DEFAULT_PROFILE_NAME.into(),
                 is_default: true,
                 config,
             }],
         };
-        backend::server_mgr::save_model_profiles(
+        backend::profiles::save_model_profiles(
             &dirs.app_data_dir,
             Path::new(&model_path),
             &profiles,
@@ -2352,16 +2352,16 @@ mod ui_tests {
             port: 8080,
             ..Default::default()
         };
-        let profiles = backend::server_mgr::ModelProfiles {
-            active_id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
-            profiles: vec![backend::server_mgr::ModelProfile {
-                id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
-                name: backend::server_mgr::DEFAULT_PROFILE_NAME.into(),
+        let profiles = backend::profiles::ModelProfiles {
+            active_id: backend::profiles::DEFAULT_PROFILE_ID.into(),
+            profiles: vec![backend::profiles::ModelProfile {
+                id: backend::profiles::DEFAULT_PROFILE_ID.into(),
+                name: backend::profiles::DEFAULT_PROFILE_NAME.into(),
                 is_default: true,
                 config: initial_config,
             }],
         };
-        backend::server_mgr::save_model_profiles(
+        backend::profiles::save_model_profiles(
             &dirs.app_data_dir,
             Path::new(&model_path),
             &profiles,
@@ -2428,7 +2428,7 @@ mod ui_tests {
         .unwrap();
 
         let reloaded =
-            backend::server_mgr::load_model_profiles(&dirs.app_data_dir, Path::new(&model_path));
+            backend::profiles::load_model_profiles(&dirs.app_data_dir, Path::new(&model_path));
         assert_eq!(reloaded.active_profile().config.context_size, 16384);
     }
 
@@ -2554,12 +2554,12 @@ mod ui_tests {
             .join("alpha.gguf")
             .to_string_lossy()
             .to_string();
-        let profiles = backend::server_mgr::ModelProfiles {
-            active_id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
+        let profiles = backend::profiles::ModelProfiles {
+            active_id: backend::profiles::DEFAULT_PROFILE_ID.into(),
             profiles: vec![
-                backend::server_mgr::ModelProfile {
-                    id: backend::server_mgr::DEFAULT_PROFILE_ID.into(),
-                    name: backend::server_mgr::DEFAULT_PROFILE_NAME.into(),
+                backend::profiles::ModelProfile {
+                    id: backend::profiles::DEFAULT_PROFILE_ID.into(),
+                    name: backend::profiles::DEFAULT_PROFILE_NAME.into(),
                     is_default: true,
                     config: backend::server_mgr::ServerConfig {
                         model_path: model_path.clone(),
@@ -2567,7 +2567,7 @@ mod ui_tests {
                         ..Default::default()
                     },
                 },
-                backend::server_mgr::ModelProfile {
+                backend::profiles::ModelProfile {
                     id: "fast".into(),
                     name: "Fast".into(),
                     is_default: false,
@@ -2579,7 +2579,7 @@ mod ui_tests {
                 },
             ],
         };
-        backend::server_mgr::save_model_profiles(
+        backend::profiles::save_model_profiles(
             &dirs.app_data_dir,
             Path::new(&model_path),
             &profiles,
