@@ -14,6 +14,13 @@
       "source": "longbridge/gpui-kit",
       "sourceType": "github"
     },
+    "pr": {
+      "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+      "computedHash": "a66195583d0f9323004cdd4da169f93449071f29023671f3e31a916e740f6861",
+      "skillPath": "skills/engineering/pr/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
     "setup-matt-pocock-skills": {
       "commit": "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e",
       "computedHash": "753a3b872e236163943fee66ca797cd74cd98539904da1db5e544c8c25a57f07",
