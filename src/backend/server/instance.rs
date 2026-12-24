@@ -3,12 +3,15 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::cmd_exec::{hidden_command, port_available};
-use super::gguf_parser::DetectedModelParams;
-use super::log_parse::{LogMemory, MemoryPlan, ModelMemory};
-use super::runtime_metrics::{HealthState, RuntimeSnapshot};
-use super::server_mgr::{ServerConfig, ServerRuntime};
+use crate::backend::cmd_exec::{hidden_command, port_available};
+use crate::backend::gguf_parser::DetectedModelParams;
+use crate::backend::log_parse::{LogMemory, MemoryPlan, ModelMemory};
+use crate::backend::release::server_exe_name;
 use crate::models::RuntimePhase;
+
+use super::launch_args::ServerConfig;
+use super::metrics::{HealthState, RuntimeSnapshot};
+use super::runtime::ServerRuntime;
 
 /// Values written by the per-instance HTTP polling thread.
 pub struct InstanceLive {
@@ -38,7 +41,7 @@ pub struct GpuDevice {
 }
 
 pub fn list_devices(bin_dir: &Path) -> Vec<GpuDevice> {
-    let exe = bin_dir.join(super::release_mgr::server_exe_name());
+    let exe = bin_dir.join(server_exe_name());
     if !exe.exists() {
         return Vec::new();
     }
@@ -304,7 +307,7 @@ impl ServerInstance {
     }
 
     pub fn refresh_memory(&mut self) {
-        self.model_memory = super::log_parse::build_model_memory(
+        self.model_memory = crate::backend::log_parse::build_model_memory(
             self.model_size,
             self.model_params.as_ref(),
             &self.config,
@@ -388,6 +391,17 @@ mod tests {
             short_model_name("C:/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"),
             "Llama-3.2-3B-Instruct"
         );
+    }
+
+    #[test]
+    fn connect_host_normalizes_wildcard_bind_hosts() {
+        assert_eq!(connect_host("127.0.0.1"), "127.0.0.1");
+        assert_eq!(connect_host("0.0.0.0"), "127.0.0.1");
+        assert_eq!(connect_host(" 0.0.0.0 "), "127.0.0.1");
+        assert_eq!(connect_host("::"), "127.0.0.1");
+        assert_eq!(connect_host(""), "127.0.0.1");
+        assert_eq!(connect_host(" 10.0.0.5 "), "10.0.0.5");
+        assert_eq!(connect_host("localhost"), "localhost");
     }
 
     #[test]

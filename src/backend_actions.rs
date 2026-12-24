@@ -14,10 +14,9 @@ use gpui_kit::{
 };
 
 use crate::LlamaManagerApp;
+use crate::backend::server::ServerConfig;
 use crate::backend::{
-    download, gguf_parser, hardware, instance, log_parse, log_store, models_mgr, profiles, release,
-    runtime_metrics,
-    server_mgr::{self, ServerConfig},
+    download, gguf_parser, hardware, log_parse, log_store, models_mgr, profiles, release, server,
     settings, updater,
 };
 use gpui_kit::component::{
@@ -182,19 +181,19 @@ impl LlamaManagerApp {
         self.local_models.iter().find(|m| m.path == path)
     }
 
-    pub fn instance(&self, id: u64) -> Option<&instance::ServerInstance> {
+    pub fn instance(&self, id: u64) -> Option<&server::ServerInstance> {
         self.instances.iter().find(|i| i.id == id)
     }
 
-    pub fn instance_mut(&mut self, id: u64) -> Option<&mut instance::ServerInstance> {
+    pub fn instance_mut(&mut self, id: u64) -> Option<&mut server::ServerInstance> {
         self.instances.iter_mut().find(|i| i.id == id)
     }
 
-    pub fn selected(&self) -> Option<&instance::ServerInstance> {
+    pub fn selected(&self) -> Option<&server::ServerInstance> {
         self.selected_instance.and_then(|id| self.instance(id))
     }
 
-    pub fn selected_mut(&mut self) -> Option<&mut instance::ServerInstance> {
+    pub fn selected_mut(&mut self) -> Option<&mut server::ServerInstance> {
         self.selected_instance
             .and_then(move |id| self.instance_mut(id))
     }
@@ -203,8 +202,8 @@ impl LlamaManagerApp {
         self.instances.iter().map(|i| i.port).collect()
     }
 
-    pub fn launcher_profile(&self, cx: &App) -> instance::Profile {
-        instance::Profile::from_label(
+    pub fn launcher_profile(&self, cx: &App) -> server::Profile {
+        server::Profile::from_label(
             self.profile_select
                 .read(cx)
                 .selected_value()
@@ -242,7 +241,7 @@ impl LlamaManagerApp {
     }
 
     /// Pre-start preview used by the launcher chips and the GPU memory card.
-    pub fn launcher_plan(&self, cx: &App) -> instance::LauncherPlan {
+    pub fn launcher_plan(&self, cx: &App) -> server::LauncherPlan {
         let profile = self.launcher_profile(cx);
         let cfg = self.collect_server_config(cx);
         let gpu = self.pick_gpu();
@@ -256,12 +255,12 @@ impl LlamaManagerApp {
             (Some(total), Some(free)) => Some(total <= free),
             _ => None,
         };
-        instance::LauncherPlan {
+        server::LauncherPlan {
             profile,
             context_size: cfg.context_size.max(1) as u32,
             kv_type: cfg.cache_type_k.clone(),
             gpu,
-            port: instance::next_port_candidate(cfg.port, &self.used_ports()),
+            port: server::next_port_candidate(cfg.port, &self.used_ports()),
             estimate,
             free,
             fits,
@@ -358,15 +357,15 @@ impl LlamaManagerApp {
                 }
                 let elapsed = inst.uptime().as_secs();
                 let next = match live.health {
-                    runtime_metrics::HealthState::Ready => crate::models::RuntimePhase::Ready,
-                    runtime_metrics::HealthState::Loading => crate::models::RuntimePhase::Loading,
-                    runtime_metrics::HealthState::Unreachable if elapsed < 12 => {
+                    server::HealthState::Ready => crate::models::RuntimePhase::Ready,
+                    server::HealthState::Loading => crate::models::RuntimePhase::Loading,
+                    server::HealthState::Unreachable if elapsed < 12 => {
                         crate::models::RuntimePhase::Starting
                     }
-                    runtime_metrics::HealthState::Unreachable if alive => {
+                    server::HealthState::Unreachable if alive => {
                         crate::models::RuntimePhase::Loading
                     }
-                    runtime_metrics::HealthState::Unreachable => crate::models::RuntimePhase::Error,
+                    server::HealthState::Unreachable => crate::models::RuntimePhase::Error,
                 };
                 if next != inst.state {
                     inst.state = next;
@@ -461,8 +460,8 @@ impl LlamaManagerApp {
         &self,
         host: String,
         port: u16,
-        runtime: Arc<server_mgr::ServerRuntime>,
-        live: Arc<Mutex<instance::InstanceLive>>,
+        runtime: Arc<server::ServerRuntime>,
+        live: Arc<Mutex<server::InstanceLive>>,
     ) {
         if runtime.polling.swap(true, Ordering::SeqCst) {
             return;
@@ -474,9 +473,9 @@ impl LlamaManagerApp {
                 if !runtime.poll_alive() {
                     break;
                 }
-                let health = runtime_metrics::fetch_health(&host, port);
-                if health == runtime_metrics::HealthState::Ready && tick.is_multiple_of(4) {
-                    let snapshot = runtime_metrics::sample(&host, port);
+                let health = server::fetch_health(&host, port);
+                if health == server::HealthState::Ready && tick.is_multiple_of(4) {
+                    let snapshot = server::sample(&host, port);
                     if let Ok(mut slot) = live.lock() {
                         slot.snapshot = snapshot;
                         slot.seq = slot.seq.wrapping_add(1);
@@ -504,7 +503,7 @@ impl LlamaManagerApp {
         cx.spawn_in(window, async move |this, cx| {
             let devices = cx
                 .background_executor()
-                .spawn(async move { instance::list_devices(&bin_dir) })
+                .spawn(async move { server::list_devices(&bin_dir) })
                 .await;
             let _ = this.update_in(cx, |app, _, cx| {
                 app.apply_gpu_devices(devices, cx);
@@ -513,7 +512,7 @@ impl LlamaManagerApp {
         .detach();
     }
 
-    fn apply_gpu_devices(&mut self, devices: Vec<instance::GpuDevice>, cx: &mut Context<Self>) {
+    fn apply_gpu_devices(&mut self, devices: Vec<server::GpuDevice>, cx: &mut Context<Self>) {
         self.gpu_devices = devices;
         self.gpu_devices_loading = false;
         self.push_log(format!(
@@ -534,7 +533,7 @@ impl LlamaManagerApp {
         }
         let profile = self.launcher_profile(cx);
         let mut cfg = self.collect_server_config(cx);
-        let conflicting = server_mgr::conflicting_extra_flags(&cfg);
+        let conflicting = server::conflicting_extra_flags(&cfg, &|path| Path::new(path).exists());
         if !conflicting.is_empty() {
             let msg = format!(
                 "Extra arguments contain flags the app manages: {}. Set them with the app's own controls instead.",
@@ -570,7 +569,7 @@ impl LlamaManagerApp {
             return;
         }
         // H-13: warn and require a second Start click before binding all interfaces.
-        if server_mgr::is_lan_bind_host(&cfg.host) && !self.lan_start_pending {
+        if server::is_lan_bind_host(&cfg.host) && !self.lan_start_pending {
             self.lan_start_pending = true;
             let msg = format!(
                 "Host {} exposes the API on all network interfaces. Press Start again to confirm.",
@@ -592,7 +591,7 @@ impl LlamaManagerApp {
         // Per-model config is authoritative: no launch preset or launcher
         // GPU selection overrides its context, KV cache, device, or main GPU.
         let gpu = self.pick_gpu();
-        cfg.port = instance::reserve_port(&cfg.host, cfg.port, &self.used_ports());
+        cfg.port = server::reserve_port(&cfg.host, cfg.port, &self.used_ports());
 
         let model_size = self.launcher_model_size;
         let params = self.launcher_model_params.clone();
@@ -620,19 +619,19 @@ impl LlamaManagerApp {
         );
         let id = self.next_instance_id;
         self.next_instance_id += 1;
-        let runtime = Arc::new(server_mgr::ServerRuntime::new(
+        let runtime = Arc::new(server::ServerRuntime::new(
             self.log_store.clone(),
             log_store::InstanceSnapshot {
                 id,
-                name: instance::short_model_name(&cfg.model_path),
+                name: server::short_model_name(&cfg.model_path),
                 port: cfg.port,
             },
         ));
         match runtime.start(&bin_dir, &cfg) {
             Ok(()) => {
                 let pid = runtime.pid().unwrap_or(0);
-                let live = Arc::new(Mutex::new(instance::InstanceLive::default()));
-                let server = instance::ServerInstance::new(instance::InstanceLaunch {
+                let live = Arc::new(Mutex::new(server::InstanceLive::default()));
+                let server = server::ServerInstance::new(server::InstanceLaunch {
                     id,
                     config: cfg.clone(),
                     profile,
@@ -737,7 +736,7 @@ impl LlamaManagerApp {
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { runtime_metrics::test_request(&host, port) })
+                .spawn(async move { server::test_request(&host, port) })
                 .await;
             let _ = this.update_in(cx, |app, window, cx| {
                 if let Some(server) = app.instance_mut(id) {
@@ -1175,7 +1174,7 @@ impl LlamaManagerApp {
             "custom" => ExecMode::Custom,
             _ => ExecMode::GpuOnly,
         };
-        self.gpu_layers = cfg.gpu_layers.clamp(0, server_mgr::GPU_LAYERS_MAX) as u32;
+        self.gpu_layers = cfg.gpu_layers.clamp(0, server::GPU_LAYERS_MAX) as u32;
         let threads_max = self.hw_info.threads.max(1) as u32;
         let threads_val = if cfg.threads > 0 {
             cfg.threads as u32
@@ -1434,7 +1433,7 @@ impl LlamaManagerApp {
 
     /// Running state of one model, derived from live instances by path.
     pub fn model_status_label(&self, path: &str) -> String {
-        let matching: Vec<&instance::ServerInstance> = self
+        let matching: Vec<&server::ServerInstance> = self
             .instances
             .iter()
             .filter(|i| i.model_path == path)
@@ -2209,7 +2208,7 @@ impl LlamaManagerApp {
                     Ok(params) => {
                         if params.block_count > 0 {
                             let ngl = (params.block_count as f32)
-                                .clamp(0.0, server_mgr::GPU_LAYERS_MAX as f32);
+                                .clamp(0.0, server::GPU_LAYERS_MAX as f32);
                             app.gpu_layers = ngl as u32;
                             app.ngl_slider
                                 .update(cx, |s, cx| s.set_value(ngl, window, cx));
@@ -3103,7 +3102,7 @@ impl LlamaManagerApp {
             );
             return;
         };
-        let host = instance::connect_host(&server.host).to_string();
+        let host = server::connect_host(&server.host).to_string();
         let port = server.port;
         let url = format!("http://{host}:{port}");
 

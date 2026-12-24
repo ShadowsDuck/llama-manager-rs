@@ -4,7 +4,7 @@ use super::store::{
     ModelProfile, ModelProfiles, create_profile, delete_profile, load_model_profiles,
     rename_profile, save_model_profiles, set_active_profile,
 };
-use crate::backend::server_mgr::{GPU_LAYERS_MAX, ServerConfig};
+use crate::backend::server::{GPU_LAYERS_MAX, ServerConfig};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NormalizeOptions {

@@ -126,7 +126,10 @@ impl LlamaManagerApp {
         let muted = cx.theme().muted_foreground;
         let scan_disabled = self.models_loading;
         let command = if self.selected_model().is_some() {
-            crate::backend::server_mgr::build_server_args(&self.collect_server_config(cx)).join(" ")
+            crate::backend::server::build_server_args(&self.collect_server_config(cx), &|path| {
+                Path::new(path).exists()
+            })
+            .join(" ")
         } else {
             String::new()
         };
@@ -953,8 +956,7 @@ impl LlamaManagerApp {
             .map(|set| set.active_profile().name.clone())
             .unwrap_or_else(|| "Default".to_string());
         let is_running = self.instances.iter().any(|i| i.model_path == model.path);
-        let lan_host =
-            crate::backend::server_mgr::is_lan_bind_host(&self.host_input.read(cx).value());
+        let lan_host = crate::backend::server::is_lan_bind_host(&self.host_input.read(cx).value());
         let same_filename = {
             let file_name = Path::new(&model.path)
                 .file_name()
@@ -1248,11 +1250,11 @@ impl LlamaManagerApp {
                                         if indices.contains(&0) {
                                             this.exec_mode = ExecMode::GpuOnly;
                                             this.gpu_layers =
-                                                crate::backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD
+                                                crate::backend::server::GPU_LAYERS_ALL_THRESHOLD
                                                     as u32;
                                             this.ngl_slider.update(cx, |slider, cx| {
                                                 slider.set_value(
-                                                    crate::backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD as f32,
+                                                    crate::backend::server::GPU_LAYERS_ALL_THRESHOLD as f32,
                                                     window,
                                                     cx,
                                                 );
@@ -2925,8 +2927,7 @@ impl LlamaManagerApp {
                         gpu: if cfg.execution_mode == "cpu" || cfg.gpu_layers <= 0 {
                             "CPU only".to_string()
                         } else if cfg.execution_mode == "gpu"
-                            && cfg.gpu_layers
-                                >= crate::backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD
+                            && cfg.gpu_layers >= crate::backend::server::GPU_LAYERS_ALL_THRESHOLD
                         {
                             "Auto".to_string()
                         } else {

@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::backend::atomic_write::write_atomic;
-use crate::backend::server_mgr::ServerConfig;
+use crate::backend::server::ServerConfig;
 
 pub const DEFAULT_PROFILE_ID: &str = "default";
 pub const DEFAULT_PROFILE_NAME: &str = "Default";
@@ -278,7 +278,7 @@ pub fn save_model_config(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::server_mgr::LoraAdapterConfig;
+    use crate::backend::server::LoraAdapterConfig;
 
     fn profiles_test_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

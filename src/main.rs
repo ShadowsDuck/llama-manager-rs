@@ -53,12 +53,12 @@ pub struct LlamaManagerApp {
 
     pub focus_handle: FocusHandle,
     pub active_tab: Tab,
-    pub instances: Vec<backend::instance::ServerInstance>,
+    pub instances: Vec<backend::server::ServerInstance>,
     pub selected_instance: Option<u64>,
     pub next_instance_id: u64,
     pub show_launcher: bool,
     pub stats_open: bool,
-    pub gpu_devices: Vec<backend::instance::GpuDevice>,
+    pub gpu_devices: Vec<backend::server::GpuDevice>,
     pub gpu_devices_loading: bool,
     pub launcher_model_size: Option<u64>,
     pub launcher_model_params: Option<backend::gguf_parser::DetectedModelParams>,
@@ -233,9 +233,9 @@ impl LlamaManagerApp {
         let ngl_slider = cx.new(|_| {
             SliderState::new()
                 .min(0.0)
-                .max(backend::server_mgr::GPU_LAYERS_MAX as f32)
+                .max(backend::server::GPU_LAYERS_MAX as f32)
                 .step(1.0)
-                .default_value(backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD as f32)
+                .default_value(backend::server::GPU_LAYERS_ALL_THRESHOLD as f32)
         });
         let threads_slider = cx.new(|_| {
             SliderState::new()
@@ -266,10 +266,10 @@ impl LlamaManagerApp {
 
         let sub_ngl = cx.subscribe(&ngl_slider, |this, _, event: &SliderEvent, cx| {
             let (SliderEvent::Change(val) | SliderEvent::Release(val)) = event;
-            let layers =
-                val.start()
-                    .round()
-                    .clamp(0.0, backend::server_mgr::GPU_LAYERS_MAX as f32) as u32;
+            let layers = val
+                .start()
+                .round()
+                .clamp(0.0, backend::server::GPU_LAYERS_MAX as f32) as u32;
             this.gpu_layers = layers;
             this.exec_mode = ExecMode::Custom;
             cx.notify();
@@ -334,7 +334,7 @@ impl LlamaManagerApp {
             llama_pids,
             backend_installed: false,
             exec_mode: ExecMode::GpuOnly,
-            gpu_layers: backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD as u32,
+            gpu_layers: backend::server::GPU_LAYERS_ALL_THRESHOLD as u32,
             cpu_threads: default_threads as u32,
             flash_attention: true,
             router_mode: false,
@@ -1273,9 +1273,9 @@ mod ui_tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     fn seed_instance(app: &mut LlamaManagerApp, id: u64, model_path: &str, state: RuntimePhase) {
-        use backend::instance::{InstanceLaunch, Profile, ServerInstance};
         use backend::log_store::InstanceSnapshot;
-        use backend::server_mgr::{ServerConfig, ServerRuntime};
+        use backend::server::{InstanceLaunch, Profile, ServerInstance};
+        use backend::server::{ServerConfig, ServerRuntime};
 
         let runtime = Arc::new(ServerRuntime::new(
             app.log_store.clone(),
@@ -1298,7 +1298,7 @@ mod ui_tests {
             plan: Default::default(),
             runtime,
             gpu_pid: 0,
-            live: Arc::new(Mutex::new(backend::instance::InstanceLive::default())),
+            live: Arc::new(Mutex::new(backend::server::InstanceLive::default())),
         });
         instance.state = state;
         app.instances.push(instance);
@@ -2045,7 +2045,7 @@ mod ui_tests {
                     id: backend::profiles::DEFAULT_PROFILE_ID.into(),
                     name: backend::profiles::DEFAULT_PROFILE_NAME.into(),
                     is_default: true,
-                    config: backend::server_mgr::ServerConfig {
+                    config: backend::server::ServerConfig {
                         model_path: model_path.clone(),
                         ..Default::default()
                     },
@@ -2054,7 +2054,7 @@ mod ui_tests {
                     id: "profile-1".into(),
                     name: "Long context".into(),
                     is_default: false,
-                    config: backend::server_mgr::ServerConfig {
+                    config: backend::server::ServerConfig {
                         model_path: model_path.clone(),
                         port: 9090,
                         context_size: 8192,
@@ -2224,7 +2224,7 @@ mod ui_tests {
             .join("alpha.gguf")
             .to_string_lossy()
             .to_string();
-        let config = backend::server_mgr::ServerConfig {
+        let config = backend::server::ServerConfig {
             model_path: model_path.clone(),
             execution_mode: "custom".into(),
             host: "192.168.1.20".into(),
@@ -2339,7 +2339,7 @@ mod ui_tests {
             .join("alpha.gguf")
             .to_string_lossy()
             .to_string();
-        let initial_config = backend::server_mgr::ServerConfig {
+        let initial_config = backend::server::ServerConfig {
             model_path: model_path.clone(),
             context_size: 4096,
             port: 8080,
@@ -2529,7 +2529,7 @@ mod ui_tests {
 
             app.update(cx, |app, cx| {
                 app.launcher_model_size = Some(4 * 1024 * 1024 * 1024);
-                app.gpu_devices = vec![backend::instance::GpuDevice {
+                app.gpu_devices = vec![backend::server::GpuDevice {
                     id: "0".into(),
                     name: "Test GPU".into(),
                     total_bytes: 8 * 1024 * 1024 * 1024,
@@ -2586,7 +2586,7 @@ mod ui_tests {
                     id: backend::profiles::DEFAULT_PROFILE_ID.into(),
                     name: backend::profiles::DEFAULT_PROFILE_NAME.into(),
                     is_default: true,
-                    config: backend::server_mgr::ServerConfig {
+                    config: backend::server::ServerConfig {
                         model_path: model_path.clone(),
                         context_size: 4096,
                         ..Default::default()
@@ -2596,7 +2596,7 @@ mod ui_tests {
                     id: "fast".into(),
                     name: "Fast".into(),
                     is_default: false,
-                    config: backend::server_mgr::ServerConfig {
+                    config: backend::server::ServerConfig {
                         model_path: model_path.clone(),
                         context_size: 8192,
                         ..Default::default()

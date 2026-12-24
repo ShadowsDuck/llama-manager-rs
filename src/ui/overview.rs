@@ -14,8 +14,8 @@ use gpui_kit::{
 use std::{cell::Cell, rc::Rc};
 
 use crate::LlamaManagerApp;
-use crate::backend::instance::{self, ServerInstance};
 use crate::backend::log_parse::{self, format_bytes};
+use crate::backend::server::{self, ServerInstance};
 use crate::ui::theme;
 
 impl LlamaManagerApp {
@@ -256,7 +256,7 @@ impl LlamaManagerApp {
         let uptime = format_duration(server.uptime());
         let endpoint = format!(
             "http://{}:{}/v1",
-            instance::connect_host(&server.host),
+            server::connect_host(&server.host),
             server.port
         );
         let port = server.port;
@@ -866,7 +866,7 @@ impl LlamaManagerApp {
 
     fn render_memory_card(
         &mut self,
-        plan: instance::LauncherPlan,
+        plan: server::LauncherPlan,
         _cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         let devices = self.gpu_devices.clone();
