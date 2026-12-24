@@ -6,7 +6,7 @@
 
 **Spec:** [spec.md](../spec.md)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Preflight and launch planning return structured results/warnings instead of directly emitting UI toasts
 - [x] Fleet state, start, stop, polling ticks, and PID tracking transition exclusively through the supervisor interface
@@ -16,4 +16,4 @@
 - [x] Stopping a server instance leaves its retained log lines intact in the central `LogStore` (ADR 0002)
 - [x] In-module tests exercise preflight, start, stop, tick, and PID lifecycle transitions using the fake runtime adapter with no real `llama-server` process
 - [x] Existing headless UI tests for Overview, launcher, and server actions remain green; `cargo test --offline`, `cargo clippy --offline --all-targets`, and `cargo fmt --check` show no regressions vs baseline
-- [ ] Real server Start/Stop/logs GUI verification (pending user verify)
+- [x] Real server Start/Stop/logs GUI verification (reported by user)

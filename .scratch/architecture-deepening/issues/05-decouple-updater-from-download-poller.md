@@ -6,7 +6,7 @@
 
 **Spec:** [spec.md](../spec.md)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Download polling writes progress only to its caller-supplied target/sink; installing a backend release never mutates app self-update state
 - [x] `UpdateState` owns update phase transitions and exposes a single status summary projection covering normal states and digest warnings

@@ -6,7 +6,7 @@
 
 **Spec:** [spec.md](../spec.md)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] A thin `release` entry point declares submodules and re-exports the public interface without holding implementation logic
 - [x] Archive extraction (tar/zip parsing) is isolated inside `archive` behind an internal `extract_archive` seam

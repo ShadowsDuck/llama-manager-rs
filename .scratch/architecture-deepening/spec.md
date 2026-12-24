@@ -1,6 +1,6 @@
 # Architecture deepening roadmap (C01–C07)
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
@@ -74,9 +74,15 @@ src/
 │   ├── settings.rs              # [C03] Reads UpdateState status summary directly
 │   └── theme.rs
 │
-└── ui_tests/                    # [C06] Optional final move (update AGENTS.md first)
-    ├── mod.rs                   #   UI wiring & interaction tests only
-    └── harness.rs               #   TestDirs + open_test_app
+└── ui_tests/                    # [C06] Feature-split UI tests (AGENTS.md updated)
+    ├── mod.rs                   #   Thin module declarations only
+    ├── harness.rs               #   TestDirs + open_test_app
+    ├── logs.rs                  #   Console Logs interaction tests
+    ├── models.rs                #   Models panel & profile interaction tests
+    ├── overview.rs              #   Overview launcher & stats tests
+    ├── releases.rs              #   Releases table & install tests
+    ├── settings.rs              #   Settings & updater tests
+    └── shell.rs                 #   Navigation, topbar & toast tests
 ```
 
 ### Agreed Migration Order
@@ -122,7 +128,7 @@ src/
 21. As a maintainer running tests, I want non-visual domain rules tested directly at each deep module's interface without opening a desktop window, so that tests are fast, deterministic, and easy to pinpoint when broken.
 22. As a maintainer modifying UI interactions, I want `ui_tests` focused strictly on UI wiring and real user flows, so that `main.rs` stays readable and test intent stays clear.
 
-### C07 — LogStore single-lock view snapshot (deferred)
+### C07 — LogStore single-lock view snapshot
 23. As a user reading Console Logs once the phase-2 instance filter ships, I want counts, filtered lines, and clearability read from one consistent lock snapshot, so that rendered counts and rows can never momentarily disagree.
 
 ### Cross-cutting architecture stories

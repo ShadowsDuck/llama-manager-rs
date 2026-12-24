@@ -6,7 +6,7 @@
 
 **Spec:** [spec.md](../spec.md)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] A thin `profiles` entry point declares submodules and re-exports the public interface without holding implementation logic
 - [x] The `profiles` module has no GPUI dependency
