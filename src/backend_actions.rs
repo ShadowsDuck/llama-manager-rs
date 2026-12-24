@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use crate::LlamaManagerApp;
 use crate::backend::{
-    download, gguf_parser, hardware, instance, log_parse, log_store, models_mgr, release_mgr,
+    download, gguf_parser, hardware, instance, log_parse, log_store, models_mgr, release,
     runtime_metrics,
     server_mgr::{self, ServerConfig},
     settings, updater,
@@ -479,7 +479,7 @@ impl LlamaManagerApp {
     }
 
     pub fn load_gpu_devices_async(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let bin_dir = release_mgr::resolve_active_bin_dir(
+        let bin_dir = release::resolve_active_bin_dir(
             &self.app_data_dir,
             &self.app_settings.active_version,
             &self.app_settings.active_backend,
@@ -593,7 +593,7 @@ impl LlamaManagerApp {
             );
         }
 
-        let bin_dir = release_mgr::resolve_active_bin_dir(
+        let bin_dir = release::resolve_active_bin_dir(
             &self.app_data_dir,
             &self.app_settings.active_version,
             &self.app_settings.active_backend,
@@ -850,11 +850,7 @@ impl LlamaManagerApp {
         });
     }
 
-    pub fn refresh_versions(&mut self) {
-        let versions = release_mgr::get_installed_versions(
-            &self.app_data_dir,
-            &self.app_settings.active_version,
-        );
+    fn apply_installed_versions(&mut self, versions: &[release::InstalledVersionInfo]) {
         self.backend_installed = !versions.is_empty();
         self.installed_versions = versions
             .iter()
@@ -867,41 +863,60 @@ impl LlamaManagerApp {
                 active: v.is_active,
             })
             .collect();
+        self.sync_release_installed_flags(versions);
+    }
+
+    pub fn refresh_versions(&mut self) {
+        if let Ok(outcome) = release::reconcile_releases(
+            &self.app_data_dir,
+            &self.bootstrap_dir,
+            &mut self.app_settings,
+            release::ReconcileRequest::Refresh,
+        ) {
+            self.apply_installed_versions(&outcome.installed);
+        }
     }
 
     pub fn activate_version(&mut self, id: &str) -> bool {
-        let versions = release_mgr::get_installed_versions(
+        match release::reconcile_releases(
             &self.app_data_dir,
-            &self.app_settings.active_version,
-        );
-        let previous_version = self.app_settings.active_version.clone();
-        let previous_backend = self.app_settings.active_backend.clone();
-        if !self.app_settings.activate_version(id, &versions) {
-            return false;
+            &self.bootstrap_dir,
+            &mut self.app_settings,
+            release::ReconcileRequest::Activate { id },
+        ) {
+            Ok(outcome) => {
+                self.apply_installed_versions(&outcome.installed);
+                self.push_log(format!("[release] Active backend set to {id}"));
+                true
+            }
+            Err(e) => {
+                self.push_log(format!("[error] Failed to save active backend {id}: {e}"));
+                false
+            }
         }
-        if let Err(e) = settings::save_settings(&self.bootstrap_dir, &self.app_settings) {
-            self.app_settings.active_version = previous_version;
-            self.app_settings.active_backend = previous_backend;
-            self.push_log(format!("[error] Failed to save active backend {id}: {e}"));
-            return false;
-        }
-        self.refresh_versions();
-        self.push_log(format!("[release] Active backend set to {id}"));
-        true
     }
 
     fn repair_active_pointer(&mut self) -> Vec<String> {
-        let lines = release_mgr::repair_active_backend(
+        match release::reconcile_releases(
             &self.app_data_dir,
+            &self.bootstrap_dir,
             &mut self.app_settings,
-            &self.hw_info.recommended_backend,
-            std::env::consts::OS,
-        );
-        if !lines.is_empty() {
-            let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
+            release::ReconcileRequest::Repair {
+                recommended: &self.hw_info.recommended_backend,
+                os: std::env::consts::OS,
+            },
+        ) {
+            Ok(outcome) => {
+                self.apply_installed_versions(&outcome.installed);
+                outcome.log_lines
+            }
+            Err(e) => {
+                self.refresh_versions();
+                vec![format!(
+                    "[error] Failed to save repaired backend settings: {e}"
+                )]
+            }
         }
-        self.refresh_versions();
-        lines
     }
 
     pub fn collect_server_config(&self, cx: &App) -> ServerConfig {
@@ -1968,7 +1983,7 @@ impl LlamaManagerApp {
             return same_dir(&bin_dir, target_dir);
         }
         if !self.instances.is_empty() {
-            let resolved = release_mgr::resolve_active_bin_dir(
+            let resolved = release::resolve_active_bin_dir(
                 &self.app_data_dir,
                 &self.app_settings.active_version,
                 &self.app_settings.active_backend,
@@ -1978,13 +1993,10 @@ impl LlamaManagerApp {
         false
     }
 
-    /// Recomputes the "installed" flag of the GitHub release rows.
-    fn sync_release_installed_flags(&mut self) {
+    fn sync_release_installed_flags(&mut self, installed: &[release::InstalledVersionInfo]) {
         for entry in &mut self.releases {
-            entry.installed = self
-                .installed_versions
-                .iter()
-                .any(|iv| iv.version == entry.tag && iv.variant == entry.selected_variant);
+            entry.installed =
+                release::is_release_installed(installed, &entry.tag, &entry.selected_variant);
         }
     }
 
@@ -2004,14 +2016,12 @@ impl LlamaManagerApp {
             self.stop_all_instances(window, cx);
         }
 
-        match release_mgr::uninstall_version(&self.app_data_dir, id) {
+        match release::uninstall_version(&self.app_data_dir, id) {
             Ok(()) => {
                 let repair_lines = self.repair_active_pointer();
                 for line in &repair_lines {
                     self.push_log(line.clone());
                 }
-                self.refresh_versions();
-                self.sync_release_installed_flags();
                 self.push_log(format!("[release] Uninstalled {id}"));
                 self.push_toast(
                     ToastKind::Success,
@@ -2055,7 +2065,7 @@ impl LlamaManagerApp {
             .collect();
         let mut failed: Vec<String> = Vec::new();
         for id in &ids {
-            if let Err(e) = release_mgr::uninstall_version(&self.app_data_dir, id) {
+            if let Err(e) = release::uninstall_version(&self.app_data_dir, id) {
                 failed.push(format!("{id}: {e}"));
             }
         }
@@ -2063,8 +2073,6 @@ impl LlamaManagerApp {
         for line in &repair_lines {
             self.push_log(line.clone());
         }
-        self.refresh_versions();
-        self.sync_release_installed_flags();
         if failed.is_empty() {
             self.push_log(format!(
                 "[release] Uninstalled all {} backend(s)",
@@ -2468,7 +2476,7 @@ impl LlamaManagerApp {
         cx.spawn_in(window, async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { release_mgr::fetch_github_releases(&active_tag) })
+                .spawn(async move { release::fetch_github_releases(&active_tag) })
                 .await;
 
             let _ = this.update_in(cx, |app, window, cx| {
@@ -2480,7 +2488,7 @@ impl LlamaManagerApp {
                         let mut new_subs = Vec::with_capacity(list.len());
 
                         for r in list.into_iter() {
-                            let variants = release_mgr::available_variants_for_release(&r);
+                            let variants = release::available_variants_for_release(&r);
                             let default_pos =
                                 variants.iter().position(|v| v == &preferred).unwrap_or(0);
                             let selected_variant = variants
@@ -2489,7 +2497,7 @@ impl LlamaManagerApp {
                                 .unwrap_or_else(|| "cpu".into());
                             let labels: Vec<SharedString> = variants
                                 .iter()
-                                .map(|v| release_mgr::variant_dropdown_label(v).into())
+                                .map(|v| release::variant_dropdown_label(v).into())
                                 .collect();
 
                             let sel = cx.new(|cx| {
@@ -2508,7 +2516,7 @@ impl LlamaManagerApp {
                                       ev: &SelectEvent<SearchableVec<SharedString>>,
                                       cx| {
                                     if let SelectEvent::Confirm(Some(lbl)) = ev {
-                                        let v = release_mgr::variant_from_dropdown_label(lbl);
+                                        let v = release::variant_from_dropdown_label(lbl);
                                         if let Some(entry) =
                                             this.releases.iter_mut().find(|e| e.tag == row_tag)
                                         {
@@ -2566,7 +2574,7 @@ impl LlamaManagerApp {
 
     pub fn install_release_async(
         &mut self,
-        release: release_mgr::ReleaseInfo,
+        release: release::ReleaseInfo,
         variant: String,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -2604,7 +2612,7 @@ impl LlamaManagerApp {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    release_mgr::download_and_install_release(
+                    release::download_and_install_release(
                         &app_data_dir,
                         &release,
                         &v_clone,
@@ -2625,26 +2633,41 @@ impl LlamaManagerApp {
             let _ = this.update_in(cx, |app, window, cx| {
                 app.active_download = None;
                 match res {
-                    Ok(info) => {
-                        app.app_settings.active_version = info.id.clone();
-                        app.app_settings.active_backend = variant;
-                        let _ = settings::save_settings(&app.bootstrap_dir, &app.app_settings);
-                        app.refresh_versions();
-                        for r in &mut app.releases {
-                            r.installed = app
-                                .installed_versions
-                                .iter()
-                                .any(|iv| iv.version == r.tag && iv.variant == r.selected_variant);
+                    Ok(info) => match release::reconcile_releases(
+                        &app.app_data_dir,
+                        &app.bootstrap_dir,
+                        &mut app.app_settings,
+                        release::ReconcileRequest::Activate { id: &info.id },
+                    ) {
+                        Ok(outcome) => {
+                            app.apply_installed_versions(&outcome.installed);
+                            app.push_log(format!("[releases] Installed {}", info.id));
+                            app.push_toast(
+                                ToastKind::Success,
+                                "Runtime Installed",
+                                format!("{} is installed and active.", info.id),
+                                window,
+                                cx,
+                            );
                         }
-                        app.push_log(format!("[releases] Installed {}", info.id));
-                        app.push_toast(
-                            ToastKind::Success,
-                            "Runtime Installed",
-                            format!("{} is installed and active.", info.id),
-                            window,
-                            cx,
-                        );
-                    }
+                        Err(e) => {
+                            app.refresh_versions();
+                            app.push_log(format!(
+                                "[error] Installed {} but failed to save settings: {e}",
+                                info.id
+                            ));
+                            app.push_toast(
+                                ToastKind::Error,
+                                "Install Settings Not Saved",
+                                format!(
+                                    "{} was extracted, but saving active backend failed: {e}",
+                                    info.id
+                                ),
+                                window,
+                                cx,
+                            );
+                        }
+                    },
                     Err(e) => {
                         app.push_log(format!("[error] Release install: {e}"));
                         if e == download::DOWNLOAD_CANCELLED {
