@@ -49,8 +49,11 @@ Always build before handing the user a manual check; otherwise build only when t
 
 The index lives in `.codegraph/`; a worktree is a separate checkout and never inherits the main repo's index.
 
+- Before investigating cross-file symbol usage, dependencies, call relationships, or architectural impact, use the `codegraph_explore` MCP tool first when available.
+- Use Read/Grep/Glob for exact source inspection, implementation details, and verification. Fall back to them when CodeGraph is unavailable, its index is missing or outdated, or its results are insufficient.
+- Never claim CodeGraph was used unless `codegraph_explore` was actually invoked successfully.
 - From a worktree, query the main repo by passing its path as `projectPath` (find it with `git worktree list`), only when both checkouts are clean and on the same commit.
-- Never run `codegraph init` or index yourself; indexing is the user's decision. If codegraph is unavailable or doesn't match, use Read/Grep/Glob.
+- Never run `codegraph init` or index yourself; indexing is the user's decision.
 
 ## Code Comments (source code only, not docs)
 
