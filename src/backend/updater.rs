@@ -438,6 +438,21 @@ impl UpdatePhase {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateStatusTone {
+    Muted,
+    Foreground,
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateStatusSummary {
+    pub text: String,
+    pub tone: UpdateStatusTone,
+}
+
 #[derive(Clone, Debug)]
 pub struct UpdateState {
     pub phase: UpdatePhase,
@@ -548,6 +563,59 @@ impl UpdateState {
             message: message.into(),
             release_url,
         };
+    }
+
+    pub fn cancel_download(&mut self, update: AvailableUpdate) {
+        if self.phase.is_staged() {
+            return;
+        }
+        self.phase = UpdatePhase::Available(update);
+    }
+
+    pub fn status_summary(&self) -> Option<UpdateStatusSummary> {
+        match &self.phase {
+            UpdatePhase::UpToDate => Some(UpdateStatusSummary {
+                text: "You are up to date.".to_string(),
+                tone: UpdateStatusTone::Muted,
+            }),
+            UpdatePhase::Available(update) => {
+                let label = update.version_label();
+                let (text, tone) = if update.asset.digest.is_none() {
+                    (
+                        format!(
+                            "Update {label} is available. This release publishes no SHA-256 digest, so the download cannot be verified."
+                        ),
+                        UpdateStatusTone::Warning,
+                    )
+                } else if !update.has_usable_digest() {
+                    (
+                        format!(
+                            "Update {label} is available. The published SHA-256 digest is malformed, so installation will be rejected."
+                        ),
+                        UpdateStatusTone::Warning,
+                    )
+                } else {
+                    (
+                        format!("Update {label} is available."),
+                        UpdateStatusTone::Info,
+                    )
+                };
+                Some(UpdateStatusSummary { text, tone })
+            }
+            UpdatePhase::Downloading { version, percent } => Some(UpdateStatusSummary {
+                text: format!("Downloading {version} ({percent}%)…"),
+                tone: UpdateStatusTone::Muted,
+            }),
+            UpdatePhase::Staged { version } => Some(UpdateStatusSummary {
+                text: format!("Update {version} is ready. Restart to apply it."),
+                tone: UpdateStatusTone::Foreground,
+            }),
+            UpdatePhase::Error { message, .. } => Some(UpdateStatusSummary {
+                text: message.clone(),
+                tone: UpdateStatusTone::Error,
+            }),
+            UpdatePhase::Idle | UpdatePhase::Checking => None,
+        }
     }
 }
 
@@ -1057,6 +1125,104 @@ mod tests {
         assert!(available_update("v0.2.0", Some(HELLO_DIGEST)).has_usable_digest());
         assert!(!available_update("v0.2.0", None).has_usable_digest());
         assert!(!available_update("v0.2.0", Some("sha256:bad")).has_usable_digest());
+    }
+
+    #[test]
+    fn status_summary_covers_every_phase_and_digest_warning() {
+        let mut state = UpdateState::new();
+        assert_eq!(state.status_summary(), None);
+
+        state.begin_check().unwrap();
+        assert_eq!(state.status_summary(), None);
+
+        state.apply_check_result(Ok(CheckOutcome::UpToDate));
+        assert_eq!(
+            state.status_summary(),
+            Some(UpdateStatusSummary {
+                text: "You are up to date.".to_string(),
+                tone: UpdateStatusTone::Muted,
+            })
+        );
+
+        let valid = available_update("v0.2.0", Some(HELLO_DIGEST));
+        state.phase = UpdatePhase::Available(valid);
+        assert_eq!(
+            state.status_summary(),
+            Some(UpdateStatusSummary {
+                text: "Update v0.2.0 is available.".to_string(),
+                tone: UpdateStatusTone::Info,
+            })
+        );
+
+        let missing_digest = available_update("v0.2.0", None);
+        state.phase = UpdatePhase::Available(missing_digest);
+        assert_eq!(
+            state.status_summary(),
+            Some(UpdateStatusSummary {
+                text: "Update v0.2.0 is available. This release publishes no SHA-256 digest, so the download cannot be verified.".to_string(),
+                tone: UpdateStatusTone::Warning,
+            })
+        );
+
+        let bad_digest = available_update("v0.2.0", Some("sha256:bad"));
+        state.phase = UpdatePhase::Available(bad_digest);
+        assert_eq!(
+            state.status_summary(),
+            Some(UpdateStatusSummary {
+                text: "Update v0.2.0 is available. The published SHA-256 digest is malformed, so installation will be rejected.".to_string(),
+                tone: UpdateStatusTone::Warning,
+            })
+        );
+
+        state.phase = UpdatePhase::Downloading {
+            version: "v0.2.0".to_string(),
+            percent: 37,
+        };
+        assert_eq!(
+            state.status_summary(),
+            Some(UpdateStatusSummary {
+                text: "Downloading v0.2.0 (37%)…".to_string(),
+                tone: UpdateStatusTone::Muted,
+            })
+        );
+
+        state.mark_staged("v0.2.0");
+        assert_eq!(
+            state.status_summary(),
+            Some(UpdateStatusSummary {
+                text: "Update v0.2.0 is ready. Restart to apply it.".to_string(),
+                tone: UpdateStatusTone::Foreground,
+            })
+        );
+
+        state.phase = UpdatePhase::Error {
+            message: "Network offline".to_string(),
+            release_url: None,
+        };
+        assert_eq!(
+            state.status_summary(),
+            Some(UpdateStatusSummary {
+                text: "Network offline".to_string(),
+                tone: UpdateStatusTone::Error,
+            })
+        );
+    }
+
+    #[test]
+    fn cancel_download_restores_available_and_preserves_staged() {
+        let mut state = update_state_available(Some(HELLO_DIGEST));
+        let update = state.begin_download().unwrap();
+        state.cancel_download(update.clone());
+        assert_eq!(state.phase, UpdatePhase::Available(update.clone()));
+
+        state.mark_staged("v0.2.0");
+        state.cancel_download(update);
+        assert_eq!(
+            state.phase,
+            UpdatePhase::Staged {
+                version: "v0.2.0".to_string(),
+            }
+        );
     }
 
     fn read_request_header(stream: &mut TcpStream) -> String {
