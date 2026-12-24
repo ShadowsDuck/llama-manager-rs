@@ -14,11 +14,10 @@ use gpui_kit::{
 };
 
 use crate::LlamaManagerApp;
+use crate::backend::server::ServerConfig;
 use crate::backend::{
-    download, gguf_parser, hardware, instance, log_parse, log_store, models_mgr, release_mgr,
-    runtime_metrics,
-    server_mgr::{self, ServerConfig},
-    settings, updater,
+    download, gguf_parser, hardware, log_parse, models_mgr, profiles, release, server, settings,
+    updater,
 };
 use gpui_kit::component::{
     Sizable as _, WindowExt as _,
@@ -137,11 +136,27 @@ fn scan_selection(previous: Option<&str>, models: &[LocalModel]) -> ScanSelectio
 }
 
 impl LlamaManagerApp {
+    pub fn selected_model_path(&self) -> Option<&str> {
+        self.profile_session.model_path()
+    }
+
+    pub fn model_profiles(&self) -> Option<&profiles::ModelProfiles> {
+        self.profile_session.profiles()
+    }
+
+    fn profile_normalize_options(&self, cx: &App) -> profiles::NormalizeOptions {
+        profiles::NormalizeOptions {
+            models_dir: self.models_dir_input.read(cx).value().to_string(),
+            cores: self.hw_info.cores,
+            max_threads: self.hw_info.threads,
+        }
+    }
+
     pub fn active_model_path(&self, cx: &App) -> Option<String> {
-        if let Some(path) = &self.selected_model_path
-            && self.local_models.iter().any(|m| &m.path == path)
+        if let Some(path) = self.profile_session.model_path()
+            && self.local_models.iter().any(|m| m.path == path)
         {
-            return Some(path.clone());
+            return Some(path.to_string());
         }
         let default_model = &self.app_settings.default_model;
         if !default_model.is_empty()
@@ -162,33 +177,24 @@ impl LlamaManagerApp {
     }
 
     pub fn selected_model(&self) -> Option<&LocalModel> {
-        let path = self.selected_model_path.as_ref()?;
-        self.local_models.iter().find(|m| &m.path == path)
+        let path = self.profile_session.model_path()?;
+        self.local_models.iter().find(|m| m.path == path)
     }
 
-    pub fn instance(&self, id: u64) -> Option<&instance::ServerInstance> {
-        self.instances.iter().find(|i| i.id == id)
+    pub fn instance(&self, id: u64) -> Option<&server::ServerInstance> {
+        self.supervisor.instance(id)
     }
 
-    pub fn instance_mut(&mut self, id: u64) -> Option<&mut instance::ServerInstance> {
-        self.instances.iter_mut().find(|i| i.id == id)
-    }
-
-    pub fn selected(&self) -> Option<&instance::ServerInstance> {
+    pub fn selected(&self) -> Option<&server::ServerInstance> {
         self.selected_instance.and_then(|id| self.instance(id))
     }
 
-    pub fn selected_mut(&mut self) -> Option<&mut instance::ServerInstance> {
-        self.selected_instance
-            .and_then(move |id| self.instance_mut(id))
-    }
-
     pub fn used_ports(&self) -> Vec<u16> {
-        self.instances.iter().map(|i| i.port).collect()
+        self.supervisor.used_ports()
     }
 
-    pub fn launcher_profile(&self, cx: &App) -> instance::Profile {
-        instance::Profile::from_label(
+    pub fn launcher_profile(&self, cx: &App) -> server::Profile {
+        server::Profile::from_label(
             self.profile_select
                 .read(cx)
                 .selected_value()
@@ -226,7 +232,7 @@ impl LlamaManagerApp {
     }
 
     /// Pre-start preview used by the launcher chips and the GPU memory card.
-    pub fn launcher_plan(&self, cx: &App) -> instance::LauncherPlan {
+    pub fn launcher_plan(&self, cx: &App) -> server::LauncherPlan {
         let profile = self.launcher_profile(cx);
         let cfg = self.collect_server_config(cx);
         let gpu = self.pick_gpu();
@@ -240,12 +246,12 @@ impl LlamaManagerApp {
             (Some(total), Some(free)) => Some(total <= free),
             _ => None,
         };
-        instance::LauncherPlan {
+        server::LauncherPlan {
             profile,
             context_size: cfg.context_size.max(1) as u32,
             kv_type: cfg.cache_type_k.clone(),
             gpu,
-            port: instance::next_port_candidate(cfg.port, &self.used_ports()),
+            port: server::next_port_candidate(cfg.port, &self.used_ports()),
             estimate,
             free,
             fits,
@@ -255,162 +261,16 @@ impl LlamaManagerApp {
     /// Pushes the current llama-server PIDs to the hardware sampler so PDH can
     /// attribute dedicated VRAM to this app only.
     fn sync_instance_pids(&self) {
-        let pids: Vec<u32> = self
-            .instances
-            .iter()
-            .filter_map(|i| i.runtime.pid())
-            .collect();
         if let Ok(mut slot) = self.llama_pids.lock() {
-            *slot = pids;
+            *slot = self.supervisor.pids();
         }
-    }
-
-    fn last_meaningful_error(lines: &[String]) -> String {
-        const KEYWORDS: &[&str] = &[
-            "error",
-            "failed",
-            "cudamalloc",
-            "out of memory",
-            "cannot open",
-            "exception",
-            "invalid",
-            "dyld",
-            "library not loaded",
-            "shared libraries",
-            "permission denied",
-            "segmentation fault",
-            "illegal instruction",
-            "abort",
-            "killed",
-        ];
-        let shorten = |line: &str| {
-            if line.chars().count() > 160 {
-                format!("{}...", line.chars().take(157).collect::<String>())
-            } else {
-                line.to_string()
-            }
-        };
-        let usable = |line: &String| {
-            let line = line.trim();
-            !line.is_empty() && !line.starts_with("[System]")
-        };
-        for line in lines.iter().rev().filter(|line| usable(line)) {
-            let lower = line.to_lowercase();
-            if KEYWORDS.iter().any(|keyword| lower.contains(keyword)) {
-                return shorten(line.trim());
-            }
-        }
-        lines
-            .iter()
-            .rev()
-            .find(|line| usable(line))
-            .map(|line| shorten(line.trim()))
-            .unwrap_or_default()
     }
 
     /// UI-thread tick: refreshes logs, parsed memory, health phase, metrics and
     /// chart history for every instance.
     pub fn sync_instances(&mut self) -> bool {
-        let mut changed = false;
-        let mut pids = Vec::new();
-        for inst in &mut self.instances {
-            let alive = inst.runtime.poll_alive();
-            if let Some(pid) = inst.runtime.pid() {
-                inst.gpu_pid = pid;
-                pids.push(pid);
-            }
-            if let Ok(store) = self.log_store.lock() {
-                let version = store.instance_version(inst.id);
-                if version != inst.log_version_seen {
-                    inst.log_version_seen = version;
-                    changed = true;
-                    let lines = store.raw_lines(inst.id);
-                    inst.log_memory = log_parse::parse_logs(&lines);
-                    inst.refresh_memory();
-                }
-            }
-            if let Ok(live) = inst.live.lock() {
-                if live.seq != inst.sample_seq {
-                    inst.sample_seq = live.seq;
-                    inst.metrics = live.snapshot.clone();
-                    let value = inst.metrics.predicted_tps.unwrap_or(0.0);
-                    inst.history.push_back(value);
-                    if inst.history.len() > 60 {
-                        inst.history.pop_front();
-                    }
-                    changed = true;
-                }
-                let elapsed = inst.uptime().as_secs();
-                let next = match live.health {
-                    runtime_metrics::HealthState::Ready => crate::models::RuntimePhase::Ready,
-                    runtime_metrics::HealthState::Loading => crate::models::RuntimePhase::Loading,
-                    runtime_metrics::HealthState::Unreachable if elapsed < 12 => {
-                        crate::models::RuntimePhase::Starting
-                    }
-                    runtime_metrics::HealthState::Unreachable if alive => {
-                        crate::models::RuntimePhase::Loading
-                    }
-                    runtime_metrics::HealthState::Unreachable => crate::models::RuntimePhase::Error,
-                };
-                if next != inst.state {
-                    inst.state = next;
-                    changed = true;
-                }
-                if inst.state == crate::models::RuntimePhase::Ready && !inst.ready_logged {
-                    inst.ready_logged = true;
-                    changed = true;
-                    inst.runtime.append_log(format!(
-                        "[runtime] {} is ready on port {}",
-                        inst.short_name, inst.port
-                    ));
-                }
-            }
-            if !alive
-                && matches!(
-                    inst.state,
-                    crate::models::RuntimePhase::Starting
-                        | crate::models::RuntimePhase::Loading
-                        | crate::models::RuntimePhase::Ready
-                )
-            {
-                inst.state = crate::models::RuntimePhase::Error;
-                changed = true;
-                if !inst.exit_logged {
-                    inst.exit_logged = true;
-                    let snippet = self
-                        .log_store
-                        .lock()
-                        .map(|store| Self::last_meaningful_error(&store.raw_lines(inst.id)))
-                        .unwrap_or_default();
-                    if snippet.is_empty() {
-                        inst.runtime
-                            .append_log(format!("[error] {} exited unexpectedly", inst.short_name));
-                    } else {
-                        inst.runtime.append_log(format!(
-                            "[error] {} exited unexpectedly: {snippet}",
-                            inst.short_name
-                        ));
-                    }
-                }
-            }
-            if !inst.loading_warned
-                && matches!(
-                    inst.state,
-                    crate::models::RuntimePhase::Starting | crate::models::RuntimePhase::Loading
-                )
-                && inst.uptime() >= std::time::Duration::from_secs(60)
-            {
-                inst.loading_warned = true;
-                changed = true;
-                inst.runtime.append_log(format!(
-                    "[warn] {} is still loading after 60s; waiting for server health",
-                    inst.short_name
-                ));
-            }
-        }
-        if let Ok(mut slot) = self.llama_pids.lock() {
-            *slot = pids;
-        }
+        let changed = self.supervisor.tick(&self.log_store);
+        self.sync_instance_pids();
         changed
     }
 
@@ -432,7 +292,7 @@ impl LlamaManagerApp {
                     // Row status is part of the table snapshot, so refresh it
                     // when a server starts, loads or stops.
                     app.sync_models_table(cx);
-                    if logs_changed || (changed && !app.instances.is_empty()) {
+                    if logs_changed || (changed && !app.supervisor.is_empty()) {
                         cx.notify();
                     }
                 });
@@ -441,45 +301,8 @@ impl LlamaManagerApp {
         .detach();
     }
 
-    fn spawn_instance_poller(
-        &self,
-        host: String,
-        port: u16,
-        runtime: Arc<server_mgr::ServerRuntime>,
-        live: Arc<Mutex<instance::InstanceLive>>,
-    ) {
-        if runtime.polling.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        std::thread::spawn(move || {
-            let mut tick = 0u32;
-            loop {
-                runtime.wait_for_tick(Duration::from_millis(500));
-                if !runtime.poll_alive() {
-                    break;
-                }
-                let health = runtime_metrics::fetch_health(&host, port);
-                if health == runtime_metrics::HealthState::Ready && tick.is_multiple_of(4) {
-                    let snapshot = runtime_metrics::sample(&host, port);
-                    if let Ok(mut slot) = live.lock() {
-                        slot.snapshot = snapshot;
-                        slot.seq = slot.seq.wrapping_add(1);
-                    }
-                }
-                if let Ok(mut slot) = live.lock() {
-                    slot.health = health;
-                }
-                tick = tick.wrapping_add(1);
-                if tick > 172_800 {
-                    break;
-                }
-            }
-            runtime.polling.store(false, Ordering::SeqCst);
-        });
-    }
-
     pub fn load_gpu_devices_async(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let bin_dir = release_mgr::resolve_active_bin_dir(
+        let bin_dir = release::resolve_active_bin_dir(
             &self.app_data_dir,
             &self.app_settings.active_version,
             &self.app_settings.active_backend,
@@ -488,7 +311,7 @@ impl LlamaManagerApp {
         cx.spawn_in(window, async move |this, cx| {
             let devices = cx
                 .background_executor()
-                .spawn(async move { instance::list_devices(&bin_dir) })
+                .spawn(async move { server::list_devices(&bin_dir) })
                 .await;
             let _ = this.update_in(cx, |app, _, cx| {
                 app.apply_gpu_devices(devices, cx);
@@ -497,7 +320,7 @@ impl LlamaManagerApp {
         .detach();
     }
 
-    fn apply_gpu_devices(&mut self, devices: Vec<instance::GpuDevice>, cx: &mut Context<Self>) {
+    fn apply_gpu_devices(&mut self, devices: Vec<server::GpuDevice>, cx: &mut Context<Self>) {
         self.gpu_devices = devices;
         self.gpu_devices_loading = false;
         self.push_log(format!(
@@ -517,134 +340,94 @@ impl LlamaManagerApp {
             return;
         }
         let profile = self.launcher_profile(cx);
-        let mut cfg = self.collect_server_config(cx);
-        let conflicting = server_mgr::conflicting_extra_flags(&cfg);
-        if !conflicting.is_empty() {
-            let msg = format!(
-                "Extra arguments contain flags the app manages: {}. Set them with the app's own controls instead.",
-                conflicting.join(", ")
-            );
-            self.push_log(format!("[error] {msg}"));
-            self.push_toast(ToastKind::Error, "Invalid Extra Arguments", msg, window, cx);
-            cx.notify();
-            return;
-        }
-        if models_mgr::is_projector_file(Path::new(&cfg.model_path)) {
-            let msg = "Selected file is a vision projector (mmproj), not a main model. Choose a .gguf model and put the projector in Models → Vision Projector (--mmproj).";
-            self.push_log(format!("[error] {msg}"));
-            self.push_toast(
-                ToastKind::Error,
-                "Invalid Model",
-                msg.to_string(),
-                window,
-                cx,
-            );
-            cx.notify();
-            return;
-        }
-        if cfg.model_path.is_empty() {
-            self.push_toast(
-                ToastKind::Warning,
-                "No Model Selected",
-                "Choose a model before starting a server.",
-                window,
-                cx,
-            );
-            cx.notify();
-            return;
-        }
-        // H-13: warn and require a second Start click before binding all interfaces.
-        if server_mgr::is_lan_bind_host(&cfg.host) && !self.lan_start_pending {
-            self.lan_start_pending = true;
-            let msg = format!(
-                "Host {} exposes the API on all network interfaces. Press Start again to confirm.",
-                cfg.host
-            );
-            self.push_log(format!("[warn] {msg}"));
-            self.push_toast(ToastKind::Warning, "LAN Binding", msg, window, cx);
-            cx.notify();
-            return;
+        let cfg = self.collect_server_config(cx);
+        match server::Supervisor::preflight(&cfg, self.lan_start_pending) {
+            server::PreflightOutcome::Blocked {
+                title,
+                message,
+                log,
+                warning,
+            } => {
+                if let Some(line) = log {
+                    self.push_log(line);
+                }
+                let kind = if warning {
+                    ToastKind::Warning
+                } else {
+                    ToastKind::Error
+                };
+                self.push_toast(kind, title, message, window, cx);
+                cx.notify();
+                return;
+            }
+            server::PreflightOutcome::LanConfirmationRequired { message } => {
+                self.lan_start_pending = true;
+                self.push_log(format!("[warn] {message}"));
+                self.push_toast(ToastKind::Warning, "LAN Binding", message, window, cx);
+                cx.notify();
+                return;
+            }
+            server::PreflightOutcome::Ready => {}
         }
         self.lan_start_pending = false;
-        let _ = server_mgr::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg);
-        self.sync_active_profile_snapshot(&cfg);
-
-        // Per-model config is authoritative: no launch preset or launcher
-        // GPU selection overrides its context, KV cache, device, or main GPU.
-        let gpu = self.pick_gpu();
-        cfg.port = instance::reserve_port(&cfg.host, cfg.port, &self.used_ports());
-
-        let model_size = self.launcher_model_size;
-        let params = self.launcher_model_params.clone();
-        let plan = log_parse::estimate_memory(model_size, params.as_ref(), &cfg);
-        if let (Some(total), Some(free)) = (plan.total, self.free_vram_for(gpu))
-            && total > free
-        {
-            self.push_toast(
-                ToastKind::Warning,
-                "VRAM Estimate Exceeds Free Memory",
-                format!(
-                    "Needs about {} but only {} free. The server will still start.",
-                    log_parse::format_bytes(total),
-                    log_parse::format_bytes(free)
-                ),
-                window,
-                cx,
-            );
+        if let Err(e) = self.profile_session.save(&cfg) {
+            self.push_log(format!("[error] Save config failed: {e}"));
+            self.push_toast(ToastKind::Error, "Save Failed", e.to_string(), window, cx);
+            cx.notify();
+            return;
         }
 
-        let bin_dir = release_mgr::resolve_active_bin_dir(
+        let gpu = self.pick_gpu();
+        let bin_dir = release::resolve_active_bin_dir(
             &self.app_data_dir,
             &self.app_settings.active_version,
             &self.app_settings.active_backend,
         );
-        let id = self.next_instance_id;
-        self.next_instance_id += 1;
-        let runtime = Arc::new(server_mgr::ServerRuntime::new(
-            self.log_store.clone(),
-            log_store::InstanceSnapshot {
-                id,
-                name: instance::short_model_name(&cfg.model_path),
-                port: cfg.port,
+        let outcome = self.supervisor.start(
+            &self.log_store,
+            server::StartRequest {
+                bin_dir,
+                config: cfg.clone(),
+                profile,
+                gpu,
+                params: self.launcher_model_params.clone(),
+                size: self.launcher_model_size,
+                free_vram: self.free_vram_for(gpu),
             },
-        ));
-        match runtime.start(&bin_dir, &cfg) {
-            Ok(()) => {
-                let pid = runtime.pid().unwrap_or(0);
-                let live = Arc::new(Mutex::new(instance::InstanceLive::default()));
-                let server = instance::ServerInstance::new(instance::InstanceLaunch {
-                    id,
-                    config: cfg.clone(),
-                    profile,
-                    gpu,
-                    params,
-                    size: model_size,
-                    plan,
-                    runtime: runtime.clone(),
-                    gpu_pid: pid,
-                    live: live.clone(),
-                });
+        );
+        match outcome {
+            server::StartOutcome::Started(started) => {
+                for warning in &started.warnings {
+                    let server::LaunchWarning::VramExceeds { needed, free } = warning;
+                    self.push_toast(
+                        ToastKind::Warning,
+                        "VRAM Estimate Exceeds Free Memory",
+                        format!(
+                            "Needs about {} but only {} free. The server will still start.",
+                            log_parse::format_bytes(*needed),
+                            log_parse::format_bytes(*free)
+                        ),
+                        window,
+                        cx,
+                    );
+                }
                 self.push_log(format!(
                     "[runtime] Started {} on {}:{}",
-                    server.short_name, cfg.host, cfg.port
+                    started.short_name, cfg.host, started.port
                 ));
-                self.instances.push(server);
-                self.selected_instance = Some(id);
+                self.selected_instance = Some(started.id);
                 self.show_launcher = false;
-                self.spawn_instance_poller(cfg.host.clone(), cfg.port, runtime, live);
+                self.supervisor.spawn_poller(started.id);
                 self.sync_instance_pids();
                 self.push_toast(
                     ToastKind::Success,
                     "Server Starting",
-                    format!("Loading model on port {}.", cfg.port),
+                    format!("Loading model on port {}.", started.port),
                     window,
                     cx,
                 );
             }
-            Err(e) => {
-                if let Ok(mut store) = self.log_store.lock() {
-                    store.clear_instance(id);
-                }
+            server::StartOutcome::Failed(e) => {
                 self.push_log(format!("[error] {e}"));
                 self.push_toast(ToastKind::Error, "Start Server Failed", e, window, cx);
             }
@@ -653,19 +436,17 @@ impl LlamaManagerApp {
     }
 
     pub fn stop_instance(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pos) = self.instances.iter().position(|i| i.id == id) else {
+        let Some(stopped) = self.supervisor.stop(id) else {
             return;
         };
-        let server = self.instances.remove(pos);
-        server.runtime.stop();
         self.push_log(format!(
             "[runtime] Stopped {} (port {})",
-            server.short_name, server.port
+            stopped.short_name, stopped.port
         ));
         if self.selected_instance == Some(id) {
-            self.selected_instance = self.instances.last().map(|i| i.id);
+            self.selected_instance = self.supervisor.instances().last().map(|i| i.id);
         }
-        if self.instances.is_empty() {
+        if self.supervisor.is_empty() {
             self.selected_instance = None;
             self.show_launcher = true;
         }
@@ -673,7 +454,7 @@ impl LlamaManagerApp {
         self.push_toast(
             ToastKind::Info,
             "Server Stopped",
-            format!("{} stopped.", server.short_name),
+            format!("{} stopped.", stopped.short_name),
             window,
             cx,
         );
@@ -681,10 +462,7 @@ impl LlamaManagerApp {
     }
 
     pub fn stop_all_instances(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.instances.len();
-        for server in self.instances.drain(..) {
-            server.runtime.stop();
-        }
+        let count = self.supervisor.stop_all();
         self.selected_instance = None;
         self.show_launcher = true;
         self.sync_instance_pids();
@@ -707,30 +485,15 @@ impl LlamaManagerApp {
         };
         let host = server.host.clone();
         let port = server.port;
-        if let Some(server) = self.instance_mut(id) {
-            server.test_pending = true;
-            server
-                .runtime
-                .append_log("[runtime] Sending test request".into());
-        }
+        self.supervisor.mark_test_pending(id);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { runtime_metrics::test_request(&host, port) })
+                .spawn(async move { server::test_request(&host, port) })
                 .await;
             let _ = this.update_in(cx, |app, window, cx| {
-                if let Some(server) = app.instance_mut(id) {
-                    server.test_pending = false;
-                    match &result {
-                        Ok(text) => server
-                            .runtime
-                            .append_log(format!("[runtime] Test response: {text}")),
-                        Err(error) => server
-                            .runtime
-                            .append_log(format!("[error] Test request failed: {error}")),
-                    }
-                }
+                app.supervisor.complete_test_request(id, &result);
                 match result {
                     Ok(text) => app.push_toast(
                         ToastKind::Success,
@@ -774,7 +537,7 @@ impl LlamaManagerApp {
                 }
                 app.models_loading = false;
                 let default_model = app.app_settings.default_model.clone();
-                let selected_path = app.selected_model_path.clone();
+                let selected_path = app.profile_session.model_path().map(str::to_string);
                 app.local_models =
                     build_local_models(disk_models, &default_model, selected_path.as_deref());
                 app.sync_models_table(cx);
@@ -783,13 +546,11 @@ impl LlamaManagerApp {
                 let reload = match selection {
                     ScanSelection::Keep => false,
                     ScanSelection::Fallback(path) => {
-                        app.selected_model_path = Some(path);
-                        app.loaded_config_snapshot = None;
+                        app.profile_session.select_path(Some(path));
                         true
                     }
                     ScanSelection::Clear => {
-                        app.selected_model_path = None;
-                        app.loaded_config_snapshot = None;
+                        app.profile_session.select_path(None);
                         false
                     }
                 };
@@ -850,11 +611,7 @@ impl LlamaManagerApp {
         });
     }
 
-    pub fn refresh_versions(&mut self) {
-        let versions = release_mgr::get_installed_versions(
-            &self.app_data_dir,
-            &self.app_settings.active_version,
-        );
+    fn apply_installed_versions(&mut self, versions: &[release::InstalledVersionInfo]) {
         self.backend_installed = !versions.is_empty();
         self.installed_versions = versions
             .iter()
@@ -867,41 +624,60 @@ impl LlamaManagerApp {
                 active: v.is_active,
             })
             .collect();
+        self.sync_release_installed_flags(versions);
+    }
+
+    pub fn refresh_versions(&mut self) {
+        if let Ok(outcome) = release::reconcile_releases(
+            &self.app_data_dir,
+            &self.bootstrap_dir,
+            &mut self.app_settings,
+            release::ReconcileRequest::Refresh,
+        ) {
+            self.apply_installed_versions(&outcome.installed);
+        }
     }
 
     pub fn activate_version(&mut self, id: &str) -> bool {
-        let versions = release_mgr::get_installed_versions(
+        match release::reconcile_releases(
             &self.app_data_dir,
-            &self.app_settings.active_version,
-        );
-        let previous_version = self.app_settings.active_version.clone();
-        let previous_backend = self.app_settings.active_backend.clone();
-        if !self.app_settings.activate_version(id, &versions) {
-            return false;
+            &self.bootstrap_dir,
+            &mut self.app_settings,
+            release::ReconcileRequest::Activate { id },
+        ) {
+            Ok(outcome) => {
+                self.apply_installed_versions(&outcome.installed);
+                self.push_log(format!("[release] Active backend set to {id}"));
+                true
+            }
+            Err(e) => {
+                self.push_log(format!("[error] Failed to save active backend {id}: {e}"));
+                false
+            }
         }
-        if let Err(e) = settings::save_settings(&self.bootstrap_dir, &self.app_settings) {
-            self.app_settings.active_version = previous_version;
-            self.app_settings.active_backend = previous_backend;
-            self.push_log(format!("[error] Failed to save active backend {id}: {e}"));
-            return false;
-        }
-        self.refresh_versions();
-        self.push_log(format!("[release] Active backend set to {id}"));
-        true
     }
 
     fn repair_active_pointer(&mut self) -> Vec<String> {
-        let lines = release_mgr::repair_active_backend(
+        match release::reconcile_releases(
             &self.app_data_dir,
+            &self.bootstrap_dir,
             &mut self.app_settings,
-            &self.hw_info.recommended_backend,
-            std::env::consts::OS,
-        );
-        if !lines.is_empty() {
-            let _ = settings::save_settings(&self.bootstrap_dir, &self.app_settings);
+            release::ReconcileRequest::Repair {
+                recommended: &self.hw_info.recommended_backend,
+                os: std::env::consts::OS,
+            },
+        ) {
+            Ok(outcome) => {
+                self.apply_installed_versions(&outcome.installed);
+                outcome.log_lines
+            }
+            Err(e) => {
+                self.refresh_versions();
+                vec![format!(
+                    "[error] Failed to save repaired backend settings: {e}"
+                )]
+            }
         }
-        self.refresh_versions();
-        lines
     }
 
     pub fn collect_server_config(&self, cx: &App) -> ServerConfig {
@@ -1119,7 +895,7 @@ impl LlamaManagerApp {
 
         // Fields without UI controls keep their loaded values instead of
         // being reset to defaults on every save.
-        if let Some(snapshot) = &self.loaded_config_snapshot
+        if let Some(snapshot) = self.profile_session.baseline()
             && snapshot.model_path == cfg.model_path
         {
             cfg.draft_spec_type = snapshot.draft_spec_type.clone();
@@ -1142,7 +918,7 @@ impl LlamaManagerApp {
             "custom" => ExecMode::Custom,
             _ => ExecMode::GpuOnly,
         };
-        self.gpu_layers = cfg.gpu_layers.clamp(0, server_mgr::GPU_LAYERS_MAX) as u32;
+        self.gpu_layers = cfg.gpu_layers.clamp(0, server::GPU_LAYERS_MAX) as u32;
         let threads_max = self.hw_info.threads.max(1) as u32;
         let threads_val = if cfg.threads > 0 {
             cfg.threads as u32
@@ -1296,41 +1072,39 @@ impl LlamaManagerApp {
         let Some(model_path) = self.active_model_path(cx) else {
             return;
         };
-        self.model_config_generation = self.model_config_generation.wrapping_add(1);
-        let generation = self.model_config_generation;
-        self.loaded_config_snapshot = None;
-        let sync_set = server_mgr::load_model_profiles(&self.app_data_dir, Path::new(&model_path));
-        self.model_profiles = Some(sync_set);
+        let generation = self.profile_session.begin_load(&model_path);
         let app_data_dir = self.app_data_dir.clone();
-        let cores = self.hw_info.cores;
         let bg_path = model_path.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (set, cfg, size, params) = cx
+            let (set, raw_cfg, size, params) = cx
                 .background_executor()
                 .spawn(async move {
-                    let set = server_mgr::load_model_profiles(&app_data_dir, Path::new(&bg_path));
-                    let mut cfg = set.active_config();
-                    cfg.model_path = bg_path.clone();
-                    if cfg.threads <= 0 {
-                        cfg.threads = cores.max(1) as i32;
-                    }
+                    let set = profiles::load_model_profiles(&app_data_dir, Path::new(&bg_path));
+                    let cfg = set.active_config();
                     let size = std::fs::metadata(&bg_path).ok().map(|m| m.len());
                     let params = gguf_parser::extract_model_parameters(Path::new(&bg_path)).ok();
                     (set, cfg, size, params)
                 })
                 .await;
             let _ = this.update_in(cx, |app, window, cx| {
-                if app.model_config_generation != generation {
+                let options = app.profile_normalize_options(cx);
+                let Some(cfg) = app.profile_session.complete_load(
+                    generation,
+                    &model_path,
+                    set,
+                    &raw_cfg,
+                    &options,
+                ) else {
                     return;
-                }
+                };
                 app.launcher_model_size = size;
                 app.launcher_model_params = params;
-                let profile_name = set.active_profile().name.clone();
-                app.model_profiles = Some(set);
-                app.loaded_config_snapshot = Some(cfg.clone());
+                let profile_name = app
+                    .profile_session
+                    .profiles()
+                    .map(|set| set.active_profile().name.clone())
+                    .unwrap_or_default();
                 app.apply_server_config_to_ui(&cfg, window, cx);
-                app.selected_model_path = Some(model_path.clone());
-                app.loaded_config_snapshot = Some(app.collect_server_config(cx));
                 app.push_log(format!(
                     "[config] Loaded profile {} for {}",
                     profile_name,
@@ -1371,7 +1145,7 @@ impl LlamaManagerApp {
         for (i, item) in self.local_models.iter_mut().enumerate() {
             item.is_active = i == idx;
         }
-        self.selected_model_path = Some(path.to_string());
+        self.profile_session.select_path(Some(path.to_string()));
         self.model_select.update(cx, |sel, cx| {
             sel.set_selected_index(Some(IndexPath::default().row(idx)), window, cx);
         });
@@ -1383,21 +1157,19 @@ impl LlamaManagerApp {
     /// unified Models page with the settings panel showing `path`.
     pub fn open_model_settings(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.select_model_by_path(path, window, cx);
-        if self.selected_model_path.as_deref() == Some(path) {
+        if self.selected_model_path() == Some(path) {
             self.active_tab = Tab::Models;
         }
         cx.notify();
     }
 
     pub fn is_config_dirty(&self, cx: &App) -> bool {
-        match &self.loaded_config_snapshot {
-            Some(snapshot) => self.collect_server_config(cx) != *snapshot,
-            None => false,
-        }
+        self.profile_session
+            .is_dirty(&self.collect_server_config(cx))
     }
 
     pub fn reset_model_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(snapshot) = self.loaded_config_snapshot.clone() {
+        if let Some(snapshot) = self.profile_session.reset_config() {
             self.apply_server_config_to_ui(&snapshot, window, cx);
         }
         cx.notify();
@@ -1405,8 +1177,9 @@ impl LlamaManagerApp {
 
     /// Running state of one model, derived from live instances by path.
     pub fn model_status_label(&self, path: &str) -> String {
-        let matching: Vec<&instance::ServerInstance> = self
-            .instances
+        let matching: Vec<&server::ServerInstance> = self
+            .supervisor
+            .instances()
             .iter()
             .filter(|i| i.model_path == path)
             .collect();
@@ -1429,7 +1202,12 @@ impl LlamaManagerApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.instances.iter().any(|i| i.model_path == path) {
+        if self
+            .supervisor
+            .instances()
+            .iter()
+            .any(|i| i.model_path == path)
+        {
             self.push_toast(
                 ToastKind::Warning,
                 "Server Running",
@@ -1457,12 +1235,9 @@ impl LlamaManagerApp {
                     cx,
                 );
                 self.push_log(format!("[models] Removed {}", model.path));
-                let was_selected = self.selected_model_path.as_deref() == Some(path);
+                let was_selected = self.selected_model_path() == Some(path);
                 if was_selected {
-                    self.selected_model_path = None;
-                    self.loaded_config_snapshot = None;
-                    self.model_profiles = None;
-                    self.model_config_generation = self.model_config_generation.wrapping_add(1);
+                    self.profile_session.clear();
                 }
                 self.local_models.retain(|m| m.path != path);
                 self.sync_models_table(cx);
@@ -1492,7 +1267,12 @@ impl LlamaManagerApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.instances.iter().any(|i| i.model_path == path) {
+        if self
+            .supervisor
+            .instances()
+            .iter()
+            .any(|i| i.model_path == path)
+        {
             self.push_toast(
                 ToastKind::Warning,
                 "Server Running",
@@ -1549,33 +1329,12 @@ impl LlamaManagerApp {
         });
     }
 
-    fn sync_active_profile_snapshot(&mut self, cfg: &ServerConfig) {
-        if let Some(set) = &mut self.model_profiles {
-            set.set_active_config(cfg);
-        }
-    }
-
-    fn persist_model_profiles(&self, set: &server_mgr::ModelProfiles) -> Result<(), String> {
-        let path = self
-            .selected_model_path
-            .clone()
-            .ok_or_else(|| "No model selected.".to_string())?;
-        server_mgr::save_model_profiles(&self.app_data_dir, Path::new(&path), set)
-    }
-
-    fn active_profile_config_for_form(&self, set: &server_mgr::ModelProfiles) -> ServerConfig {
-        let mut cfg = set.active_config();
-        if let Some(path) = &self.selected_model_path {
-            cfg.model_path = path.clone();
-        }
-        cfg
-    }
-
     pub fn switch_model_profile(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(current) = self.model_profiles.clone() else {
-            return;
-        };
-        if current.active_id == id {
+        if self
+            .profile_session
+            .profiles()
+            .is_none_or(|set| set.active_id == id)
+        {
             return;
         }
         if self.is_config_dirty(cx) {
@@ -1589,21 +1348,27 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         }
-        let mut set = current;
-        if let Err(e) = server_mgr::set_active_profile(&mut set, id) {
-            self.push_toast(ToastKind::Error, "Switch Profile Failed", e, window, cx);
-            return;
-        }
-        if let Err(e) = self.persist_model_profiles(&set) {
-            self.push_toast(ToastKind::Error, "Switch Profile Failed", e, window, cx);
-            return;
-        }
-        let profile_name = set.active_profile().name.clone();
-        let cfg = self.active_profile_config_for_form(&set);
-        self.model_profiles = Some(set);
+        let options = self.profile_normalize_options(cx);
+        let cfg = match self.profile_session.switch_profile(id, &options) {
+            Ok(Some(cfg)) => cfg,
+            Ok(None) => return,
+            Err(e) => {
+                self.push_toast(
+                    ToastKind::Error,
+                    "Switch Profile Failed",
+                    e.to_string(),
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+        let profile_name = self
+            .profile_session
+            .profiles()
+            .map(|set| set.active_profile().name.clone())
+            .unwrap_or_default();
         self.apply_server_config_to_ui(&cfg, window, cx);
-        self.loaded_config_snapshot = Some(cfg.clone());
-        self.loaded_config_snapshot = Some(self.collect_server_config(cx));
         if let Some(file) = self.selected_model().map(|m| m.filename.to_string()) {
             self.push_log(format!("[config] Loaded profile {profile_name} for {file}"));
         }
@@ -1616,7 +1381,7 @@ impl LlamaManagerApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(current) = self.model_profiles.clone() else {
+        if self.profile_session.profiles().is_none() {
             self.push_toast(
                 ToastKind::Warning,
                 "No Profile Loaded",
@@ -1625,22 +1390,25 @@ impl LlamaManagerApp {
                 cx,
             );
             return false;
-        };
+        }
         let cfg = self.collect_server_config(cx);
-        let mut set = current;
-        let created = match server_mgr::create_profile(&mut set, name, cfg.clone()) {
+        let created = match self.profile_session.create_profile(name, &cfg) {
             Ok(profile) => profile,
-            Err(e) => {
+            Err(profiles::ProfileSessionError::Validation(e)) => {
                 self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
                 return false;
             }
+            Err(e) => {
+                self.push_toast(
+                    ToastKind::Error,
+                    "Profile Save Failed",
+                    e.to_string(),
+                    window,
+                    cx,
+                );
+                return false;
+            }
         };
-        if let Err(e) = self.persist_model_profiles(&set) {
-            self.push_toast(ToastKind::Error, "Profile Save Failed", e, window, cx);
-            return false;
-        }
-        self.model_profiles = Some(set);
-        self.loaded_config_snapshot = Some(cfg);
         self.push_log(format!("[config] Created profile {}", created.name));
         self.push_toast(
             ToastKind::Success,
@@ -1660,28 +1428,38 @@ impl LlamaManagerApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(current) = self.model_profiles.clone() else {
-            return false;
-        };
-        let mut set = current;
-        if let Err(e) = server_mgr::rename_profile(&mut set, id, name) {
-            self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
+        if self.profile_session.profiles().is_none() {
             return false;
         }
-        if let Err(e) = self.persist_model_profiles(&set) {
-            self.push_toast(ToastKind::Error, "Profile Save Failed", e, window, cx);
-            return false;
+        match self.profile_session.rename_profile(id, name) {
+            Ok(()) => {}
+            Err(profiles::ProfileSessionError::Validation(e)) => {
+                self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
+                return false;
+            }
+            Err(e) => {
+                self.push_toast(
+                    ToastKind::Error,
+                    "Profile Save Failed",
+                    e.to_string(),
+                    window,
+                    cx,
+                );
+                return false;
+            }
         }
-        self.model_profiles = Some(set);
         cx.notify();
         true
     }
 
     pub fn delete_model_profile(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(current) = self.model_profiles.clone() else {
+        let Some(was_active) = self
+            .profile_session
+            .profiles()
+            .map(|set| set.active_id == id)
+        else {
             return;
         };
-        let was_active = current.active_id == id;
         if was_active && self.is_config_dirty(cx) {
             self.push_toast(
                 ToastKind::Warning,
@@ -1693,22 +1471,20 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         }
-        let mut set = current;
-        if let Err(e) = server_mgr::delete_profile(&mut set, id) {
-            self.push_toast(ToastKind::Error, "Delete Profile Failed", e, window, cx);
-            return;
-        }
-        if let Err(e) = self.persist_model_profiles(&set) {
-            self.push_toast(ToastKind::Error, "Delete Profile Failed", e, window, cx);
-            return;
-        }
-        self.model_profiles = Some(set);
-        if was_active {
-            let set = self.model_profiles.as_ref().unwrap();
-            let cfg = self.active_profile_config_for_form(set);
-            self.apply_server_config_to_ui(&cfg, window, cx);
-            self.loaded_config_snapshot = Some(cfg.clone());
-            self.loaded_config_snapshot = Some(self.collect_server_config(cx));
+        let options = self.profile_normalize_options(cx);
+        match self.profile_session.delete_profile(id, &options) {
+            Ok(Some(cfg)) => self.apply_server_config_to_ui(&cfg, window, cx),
+            Ok(None) => {}
+            Err(e) => {
+                self.push_toast(
+                    ToastKind::Error,
+                    "Delete Profile Failed",
+                    e.to_string(),
+                    window,
+                    cx,
+                );
+                return;
+            }
         }
         self.push_log("[config] Deleted profile");
         cx.notify();
@@ -1722,8 +1498,8 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) {
         let is_active = self
-            .model_profiles
-            .as_ref()
+            .profile_session
+            .profiles()
             .is_some_and(|set| set.active_id == id);
         if is_active && self.is_config_dirty(cx) {
             self.push_toast(
@@ -1774,7 +1550,7 @@ impl LlamaManagerApp {
     }
 
     pub fn open_create_profile_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.model_profiles.is_none() {
+        if self.profile_session.profiles().is_none() {
             self.push_toast(
                 ToastKind::Warning,
                 "No Profile Loaded",
@@ -1841,8 +1617,8 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) {
         let Some(current_name) = self
-            .model_profiles
-            .as_ref()
+            .profile_session
+            .profiles()
             .and_then(|set| set.profiles.iter().find(|p| p.id == id))
             .map(|p| p.name.clone())
         else {
@@ -1908,10 +1684,8 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         }
-        match server_mgr::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg) {
+        match self.profile_session.save(&cfg) {
             Ok(()) => {
-                self.sync_active_profile_snapshot(&cfg);
-                self.loaded_config_snapshot = Some(cfg.clone());
                 let name = Path::new(&cfg.model_path)
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -1928,7 +1702,7 @@ impl LlamaManagerApp {
             }
             Err(e) => {
                 self.push_log(format!("[error] Save config failed: {e}"));
-                self.push_toast(ToastKind::Error, "Save Failed", e, window, cx);
+                self.push_toast(ToastKind::Error, "Save Failed", e.to_string(), window, cx);
             }
         }
         cx.notify();
@@ -1961,14 +1735,15 @@ impl LlamaManagerApp {
     /// server was launched from.
     fn is_backend_in_use(&self, target_dir: &Path) -> bool {
         if let Some(bin_dir) = self
-            .instances
+            .supervisor
+            .instances()
             .iter()
             .find_map(|i| i.runtime.running_bin_dir())
         {
             return same_dir(&bin_dir, target_dir);
         }
-        if !self.instances.is_empty() {
-            let resolved = release_mgr::resolve_active_bin_dir(
+        if !self.supervisor.is_empty() {
+            let resolved = release::resolve_active_bin_dir(
                 &self.app_data_dir,
                 &self.app_settings.active_version,
                 &self.app_settings.active_backend,
@@ -1978,13 +1753,10 @@ impl LlamaManagerApp {
         false
     }
 
-    /// Recomputes the "installed" flag of the GitHub release rows.
-    fn sync_release_installed_flags(&mut self) {
+    fn sync_release_installed_flags(&mut self, installed: &[release::InstalledVersionInfo]) {
         for entry in &mut self.releases {
-            entry.installed = self
-                .installed_versions
-                .iter()
-                .any(|iv| iv.version == entry.tag && iv.variant == entry.selected_variant);
+            entry.installed =
+                release::is_release_installed(installed, &entry.tag, &entry.selected_variant);
         }
     }
 
@@ -2004,14 +1776,12 @@ impl LlamaManagerApp {
             self.stop_all_instances(window, cx);
         }
 
-        match release_mgr::uninstall_version(&self.app_data_dir, id) {
+        match release::uninstall_version(&self.app_data_dir, id) {
             Ok(()) => {
                 let repair_lines = self.repair_active_pointer();
                 for line in &repair_lines {
                     self.push_log(line.clone());
                 }
-                self.refresh_versions();
-                self.sync_release_installed_flags();
                 self.push_log(format!("[release] Uninstalled {id}"));
                 self.push_toast(
                     ToastKind::Success,
@@ -2045,7 +1815,7 @@ impl LlamaManagerApp {
     /// Stops the server (if running), then removes every installed backend and
     /// reports which ones could not be deleted.
     pub fn uninstall_all_backends(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.instances.is_empty() {
+        if !self.supervisor.is_empty() {
             self.stop_all_instances(window, cx);
         }
         let ids: Vec<String> = self
@@ -2055,7 +1825,7 @@ impl LlamaManagerApp {
             .collect();
         let mut failed: Vec<String> = Vec::new();
         for id in &ids {
-            if let Err(e) = release_mgr::uninstall_version(&self.app_data_dir, id) {
+            if let Err(e) = release::uninstall_version(&self.app_data_dir, id) {
                 failed.push(format!("{id}: {e}"));
             }
         }
@@ -2063,8 +1833,6 @@ impl LlamaManagerApp {
         for line in &repair_lines {
             self.push_log(line.clone());
         }
-        self.refresh_versions();
-        self.sync_release_installed_flags();
         if failed.is_empty() {
             self.push_log(format!(
                 "[release] Uninstalled all {} backend(s)",
@@ -2196,7 +1964,7 @@ impl LlamaManagerApp {
                     Ok(params) => {
                         if params.block_count > 0 {
                             let ngl = (params.block_count as f32)
-                                .clamp(0.0, server_mgr::GPU_LAYERS_MAX as f32);
+                                .clamp(0.0, server::GPU_LAYERS_MAX as f32);
                             app.gpu_layers = ngl as u32;
                             app.ngl_slider
                                 .update(cx, |s, cx| s.set_value(ngl, window, cx));
@@ -2425,6 +2193,7 @@ impl LlamaManagerApp {
         &self,
         shared: Arc<Mutex<Option<models_mgr::DownloadProgress>>>,
         finished: Arc<std::sync::atomic::AtomicBool>,
+        target: download::DownloadTarget,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {
@@ -2442,11 +2211,14 @@ impl LlamaManagerApp {
                 let snap = shared.lock().ok().and_then(|g| g.clone());
                 let _ = this.update(cx, |app, cx| {
                     if !finished.load(Ordering::SeqCst) {
-                        app.active_download = snap.clone();
-                        if let Some(progress) = &snap {
-                            app.update_state
-                                .set_download_progress(progress.percentage.min(100.0) as u8);
-                        }
+                        let percentage = snap.as_ref().map(|p| p.percentage.min(100.0) as u8);
+                        download::route_download_progress(
+                            target,
+                            &mut app.active_download,
+                            snap.clone(),
+                            percentage,
+                            |percent| app.update_state.set_download_progress(percent),
+                        );
                     }
                     cx.notify();
                 });
@@ -2468,7 +2240,7 @@ impl LlamaManagerApp {
         cx.spawn_in(window, async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { release_mgr::fetch_github_releases(&active_tag) })
+                .spawn(async move { release::fetch_github_releases(&active_tag) })
                 .await;
 
             let _ = this.update_in(cx, |app, window, cx| {
@@ -2480,7 +2252,7 @@ impl LlamaManagerApp {
                         let mut new_subs = Vec::with_capacity(list.len());
 
                         for r in list.into_iter() {
-                            let variants = release_mgr::available_variants_for_release(&r);
+                            let variants = release::available_variants_for_release(&r);
                             let default_pos =
                                 variants.iter().position(|v| v == &preferred).unwrap_or(0);
                             let selected_variant = variants
@@ -2489,7 +2261,7 @@ impl LlamaManagerApp {
                                 .unwrap_or_else(|| "cpu".into());
                             let labels: Vec<SharedString> = variants
                                 .iter()
-                                .map(|v| release_mgr::variant_dropdown_label(v).into())
+                                .map(|v| release::variant_dropdown_label(v).into())
                                 .collect();
 
                             let sel = cx.new(|cx| {
@@ -2508,7 +2280,7 @@ impl LlamaManagerApp {
                                       ev: &SelectEvent<SearchableVec<SharedString>>,
                                       cx| {
                                     if let SelectEvent::Confirm(Some(lbl)) = ev {
-                                        let v = release_mgr::variant_from_dropdown_label(lbl);
+                                        let v = release::variant_from_dropdown_label(lbl);
                                         if let Some(entry) =
                                             this.releases.iter_mut().find(|e| e.tag == row_tag)
                                         {
@@ -2566,7 +2338,7 @@ impl LlamaManagerApp {
 
     pub fn install_release_async(
         &mut self,
-        release: release_mgr::ReleaseInfo,
+        release: release::ReleaseInfo,
         variant: String,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -2595,7 +2367,12 @@ impl LlamaManagerApp {
         })));
         self.active_download = shared.lock().ok().and_then(|g| g.clone());
         let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        self.spawn_download_poller(shared.clone(), finished.clone(), cx);
+        self.spawn_download_poller(
+            shared.clone(),
+            finished.clone(),
+            download::DownloadTarget::BackendRelease,
+            cx,
+        );
         cx.notify();
 
         let shared_bg = shared.clone();
@@ -2604,7 +2381,7 @@ impl LlamaManagerApp {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    release_mgr::download_and_install_release(
+                    release::download_and_install_release(
                         &app_data_dir,
                         &release,
                         &v_clone,
@@ -2625,26 +2402,41 @@ impl LlamaManagerApp {
             let _ = this.update_in(cx, |app, window, cx| {
                 app.active_download = None;
                 match res {
-                    Ok(info) => {
-                        app.app_settings.active_version = info.id.clone();
-                        app.app_settings.active_backend = variant;
-                        let _ = settings::save_settings(&app.bootstrap_dir, &app.app_settings);
-                        app.refresh_versions();
-                        for r in &mut app.releases {
-                            r.installed = app
-                                .installed_versions
-                                .iter()
-                                .any(|iv| iv.version == r.tag && iv.variant == r.selected_variant);
+                    Ok(info) => match release::reconcile_releases(
+                        &app.app_data_dir,
+                        &app.bootstrap_dir,
+                        &mut app.app_settings,
+                        release::ReconcileRequest::Activate { id: &info.id },
+                    ) {
+                        Ok(outcome) => {
+                            app.apply_installed_versions(&outcome.installed);
+                            app.push_log(format!("[releases] Installed {}", info.id));
+                            app.push_toast(
+                                ToastKind::Success,
+                                "Runtime Installed",
+                                format!("{} is installed and active.", info.id),
+                                window,
+                                cx,
+                            );
                         }
-                        app.push_log(format!("[releases] Installed {}", info.id));
-                        app.push_toast(
-                            ToastKind::Success,
-                            "Runtime Installed",
-                            format!("{} is installed and active.", info.id),
-                            window,
-                            cx,
-                        );
-                    }
+                        Err(e) => {
+                            app.refresh_versions();
+                            app.push_log(format!(
+                                "[error] Installed {} but failed to save settings: {e}",
+                                info.id
+                            ));
+                            app.push_toast(
+                                ToastKind::Error,
+                                "Install Settings Not Saved",
+                                format!(
+                                    "{} was extracted, but saving active backend failed: {e}",
+                                    info.id
+                                ),
+                                window,
+                                cx,
+                            );
+                        }
+                    },
                     Err(e) => {
                         app.push_log(format!("[error] Release install: {e}"));
                         if e == download::DOWNLOAD_CANCELLED {
@@ -2848,7 +2640,12 @@ impl LlamaManagerApp {
         })));
         self.active_download = shared.lock().ok().and_then(|g| g.clone());
         let finished = Arc::new(AtomicBool::new(false));
-        self.spawn_download_poller(shared.clone(), finished.clone(), cx);
+        self.spawn_download_poller(
+            shared.clone(),
+            finished.clone(),
+            download::DownloadTarget::AppUpdate,
+            cx,
+        );
         cx.notify();
 
         let shared_bg = shared.clone();
@@ -2908,7 +2705,7 @@ impl LlamaManagerApp {
                     }
                     Err(error) if error == download::DOWNLOAD_CANCELLED => {
                         app.push_log(format!("[update] Download cancelled for {version}"));
-                        app.update_state.phase = updater::UpdatePhase::Available(update);
+                        app.update_state.cancel_download(update);
                     }
                     Err(error) => {
                         app.push_log(format!("[error] [update] Download failed: {error}"));
@@ -2957,7 +2754,7 @@ impl LlamaManagerApp {
         if !self.update_state.is_staged() {
             return;
         }
-        let running = self.instances.len();
+        let running = self.supervisor.len();
         if running == 0 {
             self.perform_restart_update(window, cx);
             return;
@@ -3061,7 +2858,7 @@ impl LlamaManagerApp {
             );
             return;
         };
-        let host = instance::connect_host(&server.host).to_string();
+        let host = server::connect_host(&server.host).to_string();
         let port = server.port;
         let url = format!("http://{host}:{port}");
 
@@ -3140,29 +2937,6 @@ mod tests {
         ];
         let built = build_local_models(disk, "/models/b.gguf", None);
         assert_eq!(active_paths(&built), vec!["/models/b.gguf"]);
-    }
-
-    #[test]
-    fn meaningful_error_search_prefers_latest_error_line() {
-        let lines = vec![
-            "[System] starting".to_string(),
-            "error: failed to load model".to_string(),
-            "still working".to_string(),
-        ];
-        assert_eq!(
-            LlamaManagerApp::last_meaningful_error(&lines),
-            "error: failed to load model"
-        );
-    }
-
-    #[test]
-    fn meaningful_error_search_falls_back_and_shortens() {
-        let long = "x".repeat(200);
-        let lines = vec!["[System] starting".to_string(), long.clone()];
-        let snippet = LlamaManagerApp::last_meaningful_error(&lines);
-        assert_eq!(snippet.chars().count(), 160);
-        assert!(snippet.ends_with("..."));
-        assert!(LlamaManagerApp::last_meaningful_error(&[]).is_empty());
     }
 
     #[test]

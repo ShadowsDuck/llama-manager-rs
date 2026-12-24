@@ -126,7 +126,11 @@ impl LlamaManagerApp {
         let muted = cx.theme().muted_foreground;
         let scan_disabled = self.models_loading;
         let command = if self.selected_model().is_some() {
-            crate::backend::server_mgr::build_server_args(&self.collect_server_config(cx)).join(" ")
+            crate::backend::server::build_server_args(
+                &self.collect_server_config(cx),
+                &crate::backend::server::path_exists,
+            )
+            .join(" ")
         } else {
             String::new()
         };
@@ -319,7 +323,7 @@ impl LlamaManagerApp {
                         .app
                         .clone()
                         .expect("models table delegate carries an app handle");
-                    let selected_path = self.selected_model_path.clone();
+                    let selected_path = self.selected_model_path().map(str::to_string);
                     let hovered_cells = self.hovered_model_cells.clone();
                     let select = |path: String| {
                         cx.listener(move |this, _, window, cx| {
@@ -615,7 +619,7 @@ impl LlamaManagerApp {
         self.sync_profiles_table(cx);
         let empty_msg = if selected.is_none() {
             "Select a model to see its default profile."
-        } else if self.model_profiles.is_none() {
+        } else if self.model_profiles().is_none() {
             "Loading profiles..."
         } else {
             "No profiles match the search."
@@ -949,13 +953,15 @@ impl LlamaManagerApp {
 
         let dirty = self.is_config_dirty(cx);
         let active_profile_name = self
-            .model_profiles
-            .as_ref()
+            .model_profiles()
             .map(|set| set.active_profile().name.clone())
             .unwrap_or_else(|| "Default".to_string());
-        let is_running = self.instances.iter().any(|i| i.model_path == model.path);
-        let lan_host =
-            crate::backend::server_mgr::is_lan_bind_host(&self.host_input.read(cx).value());
+        let is_running = self
+            .supervisor
+            .instances()
+            .iter()
+            .any(|i| i.model_path == model.path);
+        let lan_host = crate::backend::server::is_lan_bind_host(&self.host_input.read(cx).value());
         let same_filename = {
             let file_name = Path::new(&model.path)
                 .file_name()
@@ -986,8 +992,8 @@ impl LlamaManagerApp {
         ];
         let current_max_pred = self.max_predict_input.read(cx).value().to_string();
         let lora_adapters = self
-            .loaded_config_snapshot
-            .as_ref()
+            .profile_session
+            .baseline()
             .map(|cfg| cfg.lora_adapters.clone())
             .unwrap_or_default();
 
@@ -1042,7 +1048,8 @@ impl LlamaManagerApp {
             let used = plan.estimate.total.unwrap_or(0);
             let actual_used = capacity.saturating_sub(plan.free.unwrap_or(capacity));
             let reserved: u64 = self
-                .instances
+                .supervisor
+                .instances()
                 .iter()
                 .filter(|server| match server.gpu {
                     Some(index) => Some(index) == gpu_index,
@@ -1249,11 +1256,11 @@ impl LlamaManagerApp {
                                         if indices.contains(&0) {
                                             this.exec_mode = ExecMode::GpuOnly;
                                             this.gpu_layers =
-                                                crate::backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD
+                                                crate::backend::server::GPU_LAYERS_ALL_THRESHOLD
                                                     as u32;
                                             this.ngl_slider.update(cx, |slider, cx| {
                                                 slider.set_value(
-                                                    crate::backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD as f32,
+                                                    crate::backend::server::GPU_LAYERS_ALL_THRESHOLD as f32,
                                                     window,
                                                     cx,
                                                 );
@@ -2454,11 +2461,10 @@ impl LlamaManagerApp {
                                         .label("Reload model")
                                         .icon(LucideIcon::RefreshCw)
                                         .on_click(cx.listener(|this, _, window, cx| {
-                                            let running_id = this
-                                                .selected_model_path
-                                                .as_deref()
-                                                .and_then(|path| {
-                                                    this.instances
+                                            let running_id =
+                                                this.selected_model_path().and_then(|path| {
+                                                    this.supervisor
+                                                        .instances()
                                                         .iter()
                                                         .find(|instance| {
                                                             instance.model_path == path
@@ -2896,8 +2902,7 @@ impl LlamaManagerApp {
 
     pub fn sync_profiles_table(&mut self, cx: &mut Context<Self>) {
         let profile_ids: Vec<String> = self
-            .model_profiles
-            .as_ref()
+            .model_profiles()
             .map(|set| set.profiles.iter().map(|p| p.id.clone()).collect())
             .unwrap_or_default();
         self.hovered_model_cells
@@ -2906,7 +2911,7 @@ impl LlamaManagerApp {
                 None => true,
             });
         let query = self.profiles_search.read(cx).value().trim().to_lowercase();
-        let rows: Vec<ProfileRow> = match (&self.selected_model(), &self.model_profiles) {
+        let rows: Vec<ProfileRow> = match (self.selected_model(), self.model_profiles()) {
             (Some(_), Some(set)) => set
                 .profiles
                 .iter()
@@ -2929,8 +2934,7 @@ impl LlamaManagerApp {
                         gpu: if cfg.execution_mode == "cpu" || cfg.gpu_layers <= 0 {
                             "CPU only".to_string()
                         } else if cfg.execution_mode == "gpu"
-                            && cfg.gpu_layers
-                                >= crate::backend::server_mgr::GPU_LAYERS_ALL_THRESHOLD
+                            && cfg.gpu_layers >= crate::backend::server::GPU_LAYERS_ALL_THRESHOLD
                         {
                             "Auto".to_string()
                         } else {

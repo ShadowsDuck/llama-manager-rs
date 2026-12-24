@@ -14,7 +14,8 @@ use gpui_kit::{
 
 use crate::LlamaManagerApp;
 use crate::backend::log_store::{
-    InstanceSnapshot, LogLine, LogQuery, LogSegment, find_ranges, source_label,
+    InstanceSnapshot, LogLine, LogQuery, LogSegment, LogViewSnapshot, find_ranges,
+    instance_option_labels, source_label,
 };
 use crate::models::{Tab, ToastKind};
 use crate::ui::theme;
@@ -29,6 +30,7 @@ impl LlamaManagerApp {
                     segment: self.log_segment,
                     level: self.log_level_filter,
                     search: Some(search.as_str()),
+                    instance_id: self.log_instance_filter,
                 })
             })
             .unwrap_or_default()
@@ -51,26 +53,68 @@ impl LlamaManagerApp {
                 Some(trimmed.to_string())
             }
         };
-        let (lines, total, app_count, server_count) = match self.log_store.lock() {
+        let snapshot: LogViewSnapshot = match self.log_store.lock() {
             Ok(store) => {
                 let query = LogQuery {
                     segment: self.log_segment,
                     level: self.log_level_filter,
                     search: Some(search_text.as_str()),
+                    instance_id: self.log_instance_filter,
                 };
-                let counts = store.counts();
-                let (total, app_count, server_count) = (counts.total, counts.app, counts.server);
-                (store.query(&query), total, app_count, server_count)
+                store.view_snapshot(&query)
             }
-            Err(_) => (Vec::new(), 0, 0, 0),
+            Err(_) => LogViewSnapshot::default(),
         };
+        let reset_selection = self.log_instance_filter != snapshot.effective_instance_id;
+        self.log_instance_filter = snapshot.effective_instance_id;
+        let running_ids: Vec<u64> = self.supervisor.instances().iter().map(|i| i.id).collect();
+        let next_options: Vec<(Option<u64>, SharedString)> =
+            instance_option_labels(&snapshot.instances, &running_ids)
+                .into_iter()
+                .map(|(id, label)| (id, label.into()))
+                .collect();
+        let desired_row = self
+            .log_instance_filter
+            .and_then(|id| {
+                next_options
+                    .iter()
+                    .position(|(opt_id, _)| *opt_id == Some(id))
+            })
+            .unwrap_or(0);
+        if self.log_instance_options != next_options {
+            let labels: Vec<SharedString> = next_options
+                .iter()
+                .map(|(_, label)| label.clone())
+                .collect();
+            self.log_instance_options = next_options;
+            self.log_instance_select.update(cx, |sel, cx| {
+                sel.set_items(
+                    gpui_kit::component::select::SearchableVec::new(labels),
+                    window,
+                    cx,
+                );
+                sel.set_selected_index(
+                    Some(gpui_kit::component::IndexPath::default().row(desired_row)),
+                    window,
+                    cx,
+                );
+            });
+        } else if reset_selection {
+            self.log_instance_select.update(cx, |sel, cx| {
+                sel.set_selected_index(Some(gpui_kit::component::IndexPath::default()), window, cx);
+            });
+        }
+        let (lines, total, app_count, server_count, clear_disabled) = (
+            snapshot.lines,
+            snapshot.counts.total,
+            snapshot.counts.app,
+            snapshot.counts.server,
+            !snapshot.clear_enabled,
+        );
+        let has_instances = !snapshot.instances.is_empty();
         let shown = lines.len();
         let segment = self.log_segment;
-        let clear_disabled = match segment {
-            LogSegment::All => total == 0,
-            LogSegment::App => app_count == 0,
-            LogSegment::Server => server_count == 0,
-        };
+        let instance_disabled = !has_instances || segment == LogSegment::App;
 
         let segment_button = |id: &'static str,
                               label: &'static str,
@@ -152,6 +196,18 @@ impl LlamaManagerApp {
             )
             .child(
                 div()
+                    .w(px(210.))
+                    .flex_none()
+                    .child(crate::ui::clean_select_disableable(
+                        &self.log_instance_select,
+                        false,
+                        window,
+                        cx,
+                        instance_disabled,
+                    )),
+            )
+            .child(
+                div()
                     .w(px(190.))
                     .flex_none()
                     .child(crate::ui::clean_select(&self.log_level_select, false, window, cx)),
@@ -222,7 +278,9 @@ impl LlamaManagerApp {
                             .label("Clear")
                             .icon(LucideIcon::Trash)
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                if matches!(this.log_segment, LogSegment::Server) {
+                                if matches!(this.log_segment, LogSegment::Server)
+                                    && this.log_instance_filter.is_none()
+                                {
                                     let weak = cx.weak_entity();
                                     let margin_top = px(
                                         ((window.viewport_size().height.as_f32() - 160.) / 2.)
@@ -260,7 +318,10 @@ impl LlamaManagerApp {
                                                         if let Ok(mut store) =
                                                             this.log_store.lock()
                                                         {
-                                                            store.clear(LogSegment::Server);
+                                                            store.clear_scoped(
+                                                                LogSegment::Server,
+                                                                None,
+                                                            );
                                                         }
                                                         cx.notify();
                                                     });
@@ -270,8 +331,12 @@ impl LlamaManagerApp {
                                     });
                                 } else {
                                     let scope = this.log_segment;
+                                    let instance_id = this.log_instance_filter;
                                     if let Ok(mut store) = this.log_store.lock() {
-                                        store.clear(scope);
+                                        store.clear_scoped(scope, instance_id);
+                                    }
+                                    if scope != LogSegment::App {
+                                        this.log_instance_filter = None;
                                     }
                                     cx.notify();
                                 }

@@ -64,7 +64,8 @@ Headless UI integration tests use `gpui_kit::test` through the `test-support` de
 
 - **Required for UI changes:** When adding or changing UI interaction behavior, add or update headless UI tests for the affected flow before asking the user to verify. Do not wait for the user to ask for tests.
 - Only flows that cross a manual boundary (native dialogs, browser or folder opening, real server start/stop, network, OS drag-drop, pixels or layout) may skip headless tests; name those manual checks in the report or ticket.
-- Tests live in `#[cfg(test)] mod ui_tests` in `src/main.rs`. Run them with `cargo test --offline ui_tests`.
+- Tests live in `src/ui_tests/` (declared as `#[cfg(test)] mod ui_tests;` in `src/main.rs`), split by feature with shared setup in `src/ui_tests/harness.rs` and a thin `src/ui_tests/mod.rs`. Run them with `cargo test --offline ui_tests`.
+- Keep domain unit tests in-module inside the owning backend module (`#[cfg(test)] mod tests` at the bottom of the file, or `#[cfg(test)] #[path = "..."] mod tests;` if a file grows too large). Keep the crate binary-only with no `src/lib.rs` or root `tests/` added for tests, and never widen production visibility just for tests.
 - Build the app through the `ui_tests` harness (`TestDirs` + `open_test_app`) in tests. Never call `new` from a test: it reads real settings, starts the hardware monitor thread, and launches disk and network tasks.
 - Open a test window with `TestAppContext::open_window`, wrap the app in `gpui_kit::base::Root`, and call `gpui_kit::init(cx)` and `cx.set_reduce_motion(true)` first.
 - Custom elements need `.id(...)`, `.role(...)`, `.aria_label(...)`, and `.test_support()` to be queryable. Place `.test_support()` before `.track_focus(...)`. GPUI Kit components already expose these.

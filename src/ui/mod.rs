@@ -463,11 +463,11 @@ pub fn download_progress_toast(
     cx: &App,
 ) -> Div {
     let theme = cx.theme();
-    let downloaded_str = crate::backend::models_mgr::format_bytes(prog.downloaded);
+    let downloaded_str = crate::backend::log_parse::format_bytes(prog.downloaded);
     let total_str = if prog.total > 0 {
         format!(
             "{downloaded_str} / {}",
-            crate::backend::models_mgr::format_bytes(prog.total)
+            crate::backend::log_parse::format_bytes(prog.total)
         )
     } else {
         downloaded_str
@@ -475,7 +475,7 @@ pub fn download_progress_toast(
     let speed_str = if prog.speed_bps > 0.0 {
         format!(
             "{}/s",
-            crate::backend::models_mgr::format_bytes(prog.speed_bps as u64)
+            crate::backend::log_parse::format_bytes(prog.speed_bps as u64)
         )
     } else if prog.status.starts_with("Extracting") || prog.status.starts_with("Downloading CUDA") {
         prog.status.clone()

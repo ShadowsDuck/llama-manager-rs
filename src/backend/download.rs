@@ -22,6 +22,27 @@ pub(crate) const DOWNLOAD_CANCELLED: &str = "Download cancelled";
 const MAX_DOWNLOAD_RETRIES: usize = 3;
 const RETRY_BASE_DELAY: Duration = Duration::from_secs(1);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DownloadTarget {
+    BackendRelease,
+    AppUpdate,
+}
+
+pub fn route_download_progress<T>(
+    target: DownloadTarget,
+    active_download: &mut Option<T>,
+    snapshot: Option<T>,
+    percentage: Option<u8>,
+    on_app_update: impl FnOnce(u8),
+) {
+    *active_download = snapshot;
+    if target == DownloadTarget::AppUpdate
+        && let Some(percent) = percentage
+    {
+        on_app_update(percent);
+    }
+}
+
 struct AttemptFailure {
     message: String,
     retryable: bool,
@@ -805,5 +826,37 @@ mod tests {
         assert_eq!(parse_content_range("bytes 0-99/100"), Some((0, Some(100))));
         assert_eq!(parse_content_range("bytes 50-99/*"), Some((50, None)));
         assert_eq!(parse_content_range("garbage"), None);
+    }
+
+    #[test]
+    fn route_download_progress_isolates_release_and_app_update_targets() {
+        let mut active = None;
+        let mut app_updates = Vec::new();
+
+        route_download_progress(
+            DownloadTarget::BackendRelease,
+            &mut active,
+            Some("release-42"),
+            Some(42),
+            |pct| app_updates.push(pct),
+        );
+        assert_eq!(active, Some("release-42"));
+        assert!(app_updates.is_empty());
+
+        route_download_progress(
+            DownloadTarget::AppUpdate,
+            &mut active,
+            Some("app-64"),
+            Some(64),
+            |pct| app_updates.push(pct),
+        );
+        assert_eq!(active, Some("app-64"));
+        assert_eq!(app_updates, vec![64]);
+
+        route_download_progress(DownloadTarget::AppUpdate, &mut active, None, None, |pct| {
+            app_updates.push(pct)
+        });
+        assert_eq!(active, None);
+        assert_eq!(app_updates, vec![64]);
     }
 }

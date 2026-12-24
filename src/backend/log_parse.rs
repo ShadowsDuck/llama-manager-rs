@@ -1,5 +1,5 @@
 use crate::backend::gguf_parser::DetectedModelParams;
-use crate::backend::server_mgr::{GPU_LAYERS_ALL_THRESHOLD, ServerConfig};
+use crate::backend::server::{GPU_LAYERS_ALL_THRESHOLD, ServerConfig};
 
 const MIB: f64 = 1024.0 * 1024.0;
 

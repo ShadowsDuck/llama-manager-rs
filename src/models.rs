@@ -110,7 +110,7 @@ pub struct ReleaseEntry {
     pub date: SharedString,
     pub target: SharedString,
     pub installed: bool,
-    pub raw: Option<crate::backend::release_mgr::ReleaseInfo>,
+    pub raw: Option<crate::backend::release::ReleaseInfo>,
     pub target_select: Option<
         gpui_kit::Entity<
             gpui_kit::component::select::SelectState<

@@ -3,6 +3,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use super::instance::connect_host;
+
 #[derive(Clone, Debug, Default)]
 pub struct RuntimeSnapshot {
     pub predicted_tps: Option<f32>,
@@ -34,15 +36,6 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout(Duration::from_millis(700))
         .build()
-}
-
-pub fn connect_host(host: &str) -> &str {
-    let trimmed = host.trim();
-    if trimmed.is_empty() || trimmed == "0.0.0.0" || trimmed == "::" {
-        "127.0.0.1"
-    } else {
-        trimmed
-    }
 }
 
 pub fn base_url(host: &str, port: u16) -> String {
@@ -249,6 +242,12 @@ pub fn test_request(host: &str, port: u16) -> Result<String, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn base_url_uses_shared_connect_host_normalization() {
+        assert_eq!(base_url("0.0.0.0", 8080), "http://127.0.0.1:8080");
+        assert_eq!(base_url(" 10.0.0.5 ", 8080), "http://10.0.0.5:8080");
+    }
 
     #[test]
     fn context_total_is_the_per_slot_context() {
