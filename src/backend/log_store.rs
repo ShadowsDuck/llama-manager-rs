@@ -96,6 +96,7 @@ pub struct LogQuery<'a> {
     pub segment: LogSegment,
     pub level: LevelFilter,
     pub search: Option<&'a str>,
+    pub instance_id: Option<u64>,
 }
 
 impl Default for LogQuery<'_> {
@@ -104,6 +105,7 @@ impl Default for LogQuery<'_> {
             segment: LogSegment::All,
             level: LevelFilter::All,
             search: None,
+            instance_id: None,
         }
     }
 }
@@ -113,6 +115,14 @@ pub struct LogCounts {
     pub total: usize,
     pub app: usize,
     pub server: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LogViewSnapshot {
+    pub lines: Vec<LogLine>,
+    pub counts: LogCounts,
+    pub instances: Vec<InstanceSnapshot>,
+    pub clear_enabled: bool,
 }
 
 pub struct LogStore {
@@ -204,6 +214,11 @@ impl LogStore {
                     LogSegment::App => line.is_app(),
                     LogSegment::Server => !line.is_app(),
                 };
+                let instance_ok = match (query.segment, query.instance_id) {
+                    (LogSegment::App, _) | (_, None) => true,
+                    (LogSegment::All, Some(id)) => line.is_app() || line.instance_id() == Some(id),
+                    (LogSegment::Server, Some(id)) => line.instance_id() == Some(id),
+                };
                 let level_ok = min_level.is_none_or(|min| line.level >= min);
                 let search_ok = needle.as_ref().is_none_or(|text| {
                     line.category
@@ -211,12 +226,53 @@ impl LogStore {
                         .is_some_and(|category| category.to_lowercase().contains(text))
                         || line.message.to_lowercase().contains(text)
                 });
-                segment_ok && level_ok && search_ok
+                segment_ok && instance_ok && level_ok && search_ok
             })
             .cloned()
             .collect();
         out.sort_by(|a, b| a.received_at.cmp(&b.received_at).then(a.seq.cmp(&b.seq)));
         out
+    }
+
+    pub fn view_snapshot(&self, query: &LogQuery) -> LogViewSnapshot {
+        let counts = self.counts();
+        let lines = self.query(query);
+        let instances = self.retained_instances();
+        let has_selected = query
+            .instance_id
+            .is_some_and(|id| instances.iter().any(|snap| snap.id == id));
+        let clear_enabled = match (query.segment, query.instance_id) {
+            (LogSegment::App, _) => counts.app > 0,
+            (LogSegment::Server, None) => counts.server > 0,
+            (LogSegment::Server, Some(_)) => has_selected,
+            (LogSegment::All, None) => counts.total > 0,
+            (LogSegment::All, Some(_)) => counts.app > 0 || has_selected,
+        };
+        LogViewSnapshot {
+            lines,
+            counts,
+            instances,
+            clear_enabled,
+        }
+    }
+
+    pub fn retained_instances(&self) -> Vec<InstanceSnapshot> {
+        let mut latest: HashMap<u64, (SystemTime, u64, InstanceSnapshot)> = HashMap::new();
+        for line in &self.lines {
+            if let LogSource::Server(snapshot) = &line.source {
+                latest
+                    .entry(snapshot.id)
+                    .and_modify(|entry| {
+                        if (line.received_at, line.seq) >= (entry.0, entry.1) {
+                            *entry = (line.received_at, line.seq, snapshot.clone());
+                        }
+                    })
+                    .or_insert_with(|| (line.received_at, line.seq, snapshot.clone()));
+            }
+        }
+        let mut ordered: Vec<(SystemTime, u64, InstanceSnapshot)> = latest.into_values().collect();
+        ordered.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+        ordered.into_iter().map(|(_, _, snap)| snap).collect()
     }
 
     pub fn export_text(&self, query: &LogQuery) -> String {
@@ -273,6 +329,21 @@ impl LogStore {
         *self.instance_versions.entry(instance_id).or_insert(0) += 1;
     }
 
+    pub fn clear_scoped(&mut self, scope: LogSegment, instance_id: Option<u64>) {
+        match (scope, instance_id) {
+            (LogSegment::App, _) => self.clear(LogSegment::App),
+            (LogSegment::Server, None) => self.clear(LogSegment::Server),
+            (LogSegment::Server, Some(id)) => self.clear_instance(id),
+            (LogSegment::All, None) => self.clear(LogSegment::All),
+            (LogSegment::All, Some(id)) => {
+                self.lines
+                    .retain(|line| !line.is_app() && line.instance_id() != Some(id));
+                self.version += 1;
+                *self.instance_versions.entry(id).or_insert(0) += 1;
+            }
+        }
+    }
+
     pub fn version(&self) -> u64 {
         self.version
     }
@@ -290,6 +361,39 @@ pub fn source_label(line: &LogLine) -> String {
         LogSource::App => "App".to_string(),
         LogSource::Server(snapshot) => short_source_name(&snapshot.name, snapshot.port),
     }
+}
+
+pub fn instance_option_labels(
+    instances: &[InstanceSnapshot],
+    running_ids: &[u64],
+) -> Vec<(Option<u64>, String)> {
+    let base_for = |snap: &InstanceSnapshot| {
+        let name = short_source_name(&snap.name, snap.port);
+        if snap.name.trim().is_empty() {
+            name
+        } else {
+            format!(":{} {name}", snap.port)
+        }
+    };
+    let mut base_counts: HashMap<String, usize> = HashMap::new();
+    for snap in instances {
+        *base_counts.entry(base_for(snap)).or_insert(0) += 1;
+    }
+    let mut out = Vec::with_capacity(instances.len() + 1);
+    out.push((None, "All instances".to_string()));
+    for snap in instances {
+        let base = base_for(snap);
+        let mut label = if base_counts.get(&base).copied().unwrap_or(0) > 1 {
+            format!("{base} #{}", snap.id)
+        } else {
+            base
+        };
+        if !running_ids.contains(&snap.id) {
+            label.push_str(" (stopped)");
+        }
+        out.push((Some(snap.id), label));
+    }
+    out
 }
 
 fn short_source_name(name: &str, port: u16) -> String {
@@ -722,6 +826,7 @@ mod tests {
             segment: LogSegment::Server,
             level: LevelFilter::ErrorsOnly,
             search: Some("config"),
+            ..LogQuery::default()
         });
         assert_eq!(raws(&lines), ["[error] config broke too"]);
     }
@@ -851,5 +956,118 @@ mod tests {
         assert_eq!(format_hms(0), "00:00:00");
         assert_eq!(format_hms(3661), "01:01:01");
         assert_eq!(format_hms(86399), "23:59:59");
+    }
+
+    #[test]
+    fn view_snapshot_filters_by_instance_and_keeps_app_lines_on_all() {
+        let mut store = LogStore::new();
+        store.append_at(app(), "[config] app line", at(1));
+        store.append_at(server(1, "Qwen-7B-Q4", 8080), "qwen line", at(2));
+        store.append_at(server(2, "Llama-8B-Q4", 8081), "llama line", at(3));
+
+        let all = store.view_snapshot(&LogQuery {
+            segment: LogSegment::All,
+            instance_id: Some(1),
+            ..LogQuery::default()
+        });
+        assert_eq!(
+            all.counts,
+            LogCounts {
+                total: 3,
+                app: 1,
+                server: 2
+            }
+        );
+        assert_eq!(
+            all.instances.iter().map(|i| i.id).collect::<Vec<_>>(),
+            vec![2, 1]
+        );
+        assert_eq!(
+            all.lines.iter().map(|l| l.raw.as_str()).collect::<Vec<_>>(),
+            vec!["[config] app line", "qwen line"]
+        );
+        assert!(all.clear_enabled);
+
+        let srv = store.view_snapshot(&LogQuery {
+            segment: LogSegment::Server,
+            instance_id: Some(2),
+            ..LogQuery::default()
+        });
+        assert_eq!(
+            srv.lines.iter().map(|l| l.raw.as_str()).collect::<Vec<_>>(),
+            vec!["llama line"]
+        );
+        assert!(srv.clear_enabled);
+
+        let missing = store.view_snapshot(&LogQuery {
+            segment: LogSegment::Server,
+            instance_id: Some(99),
+            ..LogQuery::default()
+        });
+        assert!(missing.lines.is_empty());
+        assert!(!missing.clear_enabled);
+    }
+
+    #[test]
+    fn clear_scoped_removes_only_matching_segment_and_instance() {
+        let mut store = LogStore::new();
+        store.append_at(app(), "app one", at(1));
+        store.append_at(server(1, "A", 8080), "srv one", at(2));
+        store.append_at(server(2, "B", 8081), "srv two", at(3));
+
+        store.clear_scoped(LogSegment::Server, Some(1));
+        assert_eq!(
+            store.counts(),
+            LogCounts {
+                total: 2,
+                app: 1,
+                server: 1
+            }
+        );
+        assert!(store.raw_lines(1).is_empty());
+        assert_eq!(store.raw_lines(2), vec!["srv two"]);
+
+        store.append_at(server(3, "C", 8082), "srv three", at(4));
+        store.clear_scoped(LogSegment::All, Some(2));
+        assert_eq!(
+            store.counts(),
+            LogCounts {
+                total: 1,
+                app: 0,
+                server: 1
+            }
+        );
+        assert_eq!(store.raw_lines(3), vec!["srv three"]);
+    }
+
+    #[test]
+    fn instance_option_labels_mark_stopped_and_disambiguate_duplicates() {
+        let instances = vec![
+            InstanceSnapshot {
+                id: 3,
+                name: "Qwen-7B-Q4.gguf".into(),
+                port: 8080,
+            },
+            InstanceSnapshot {
+                id: 2,
+                name: "Llama-8B-Q4.gguf".into(),
+                port: 8081,
+            },
+            InstanceSnapshot {
+                id: 1,
+                name: "Qwen-7B-Q4.gguf".into(),
+                port: 8080,
+            },
+        ];
+        let labels = instance_option_labels(&instances, &[3]);
+        assert_eq!(
+            labels,
+            vec![
+                (None, "All instances".to_string()),
+                (Some(3), ":8080 Qwen-7B-Q4.gguf #3".to_string()),
+                (Some(2), ":8081 Llama-8B-Q4.gguf (stopped)".to_string()),
+                (Some(1), ":8080 Qwen-7B-Q4.gguf #1 (stopped)".to_string()),
+            ]
+        );
     }
 }

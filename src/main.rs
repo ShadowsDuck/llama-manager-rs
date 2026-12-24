@@ -95,8 +95,11 @@ pub struct LlamaManagerApp {
     pub log_store_seen: u64,
     pub log_segment: LogSegment,
     pub log_level_filter: LevelFilter,
+    pub log_instance_filter: Option<u64>,
+    pub log_instance_options: Vec<(Option<u64>, SharedString)>,
     pub log_search: Entity<InputState>,
     pub log_level_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub log_instance_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub logs_pinned: bool,
     pub log_expanded: std::collections::HashSet<u64>,
     pub logs_scroll: ScrollHandle,
@@ -361,6 +364,8 @@ impl LlamaManagerApp {
             log_store_seen: 0,
             log_segment: LogSegment::All,
             log_level_filter: LevelFilter::All,
+            log_instance_filter: None,
+            log_instance_options: vec![(None, "All instances".into())],
             log_search: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Search category or message")),
             log_level_select: cx.new(|cx| {
@@ -370,6 +375,14 @@ impl LlamaManagerApp {
                         "Warnings and errors".into(),
                         "Errors only".into(),
                     ]),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            }),
+            log_instance_select: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(vec!["All instances".into()]),
                     Some(IndexPath::default()),
                     window,
                     cx,
@@ -641,6 +654,22 @@ impl LlamaManagerApp {
                         Some(path) if path.row == 2 => LevelFilter::ErrorsOnly,
                         _ => LevelFilter::All,
                     };
+                    cx.notify();
+                }
+            },
+        ));
+        app._subscriptions.push(cx.subscribe_in(
+            &app.log_instance_select,
+            window,
+            |this, sel, event: &SelectEvent<SearchableVec<SharedString>>, _, cx| {
+                if matches!(event, SelectEvent::Confirm(_)) {
+                    let row = sel
+                        .read(cx)
+                        .selected_index(cx)
+                        .map(|path| path.row)
+                        .unwrap_or(0);
+                    this.log_instance_filter =
+                        this.log_instance_options.get(row).and_then(|(id, _)| *id);
                     cx.notify();
                 }
             },

@@ -6,11 +6,11 @@
 
 **Spec:** [spec.md](../spec.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `LogStore` exposes a single-lock view snapshot returning counts, filtered lines, and clearability consistently
-- [ ] Console Logs renders from that snapshot instead of acquiring separate locks and duplicating clearability checks
-- [ ] `log_parse` remains a top-level backend module (not nested under `log_store`)
-- [ ] All ADR 0002 invariants (receive-time ordering, per-buffer caps, verbatim raw text, stopped instance retention) remain intact
-- [ ] In-module unit tests verify snapshot consistency and clearability across segments and filters
-- [ ] Existing headless UI tests for Console Logs remain green; `cargo test --offline`, `cargo clippy --offline --all-targets`, and `cargo fmt --check` show no regressions vs baseline
+- [x] `LogStore` exposes a single-lock view snapshot returning counts, filtered lines, and clearability consistently
+- [x] Console Logs renders from that snapshot instead of acquiring separate locks and duplicating clearability checks
+- [x] `log_parse` remains a top-level backend module (not nested under `log_store`)
+- [x] All ADR 0002 invariants (receive-time ordering, per-buffer caps, verbatim raw text, stopped instance retention) remain intact
+- [x] In-module unit tests verify snapshot consistency and clearability across segments and filters
+- [x] Existing headless UI tests for Console Logs remain green; `cargo test --offline`, `cargo clippy --offline --all-targets`, and `cargo fmt --check` show no regressions vs baseline

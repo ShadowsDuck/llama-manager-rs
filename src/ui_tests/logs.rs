@@ -412,3 +412,108 @@ fn logs_clear_scopes_and_confirms_server_clear(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn logs_instance_filter_scopes_rows_disables_on_app_and_resets_after_clear(
+    cx: &mut TestAppContext,
+) {
+    let dirs = TestDirs::new("logs-instance-filter");
+    let (window, app) = open_logs_window(cx, &dirs, |_| {});
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let selects = window.find_all_by_role(Role::ComboBox);
+        assert_eq!(selects.len(), 2);
+        assert_eq!(selects[0].disabled(), Some(true));
+        assert_eq!(selects[0].value(), Some("All instances"));
+    })
+    .unwrap();
+
+    app.update(cx, |app, cx| {
+        super::harness::seed_instance(
+            app,
+            2,
+            "C:/ui-test/ModelA.gguf",
+            crate::models::RuntimePhase::Ready,
+        );
+        seed_log_lines(
+            app,
+            &[
+                (LogSource::App, "[info] app line"),
+                (
+                    server_source(1, "ModelA", 8080),
+                    "0.00.001.000 I srv  old model a",
+                ),
+                (
+                    server_source(2, "ModelA", 8080),
+                    "0.00.002.000 I srv  new model a",
+                ),
+            ],
+        );
+        cx.notify();
+    });
+    let instance_id = app.read_with(cx, |app, _| ("select", app.log_instance_select.entity_id()));
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let selects = window.find_all_by_role(Role::ComboBox);
+        assert_ne!(selects[0].disabled(), Some(true));
+        let options = app.read(cx).log_instance_options.clone();
+        assert_eq!(options.len(), 3);
+        assert_eq!(options[0].1.as_ref(), "All instances");
+        assert_eq!(options[1].1.as_ref(), ":8080 ModelA #2");
+        assert_eq!(options[2].1.as_ref(), ":8080 ModelA #1 (stopped)");
+
+        window.within(instance_id).click("input", cx);
+        window.press("down", cx);
+        window.press("down", cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(app.read(cx).log_instance_filter, Some(1));
+        assert_eq!(label_of(window, "logs-seg-all").as_deref(), Some("All 3"));
+        assert_eq!(
+            label_of(window, "logs-seg-server").as_deref(),
+            Some("Server 2")
+        );
+        assert_eq!(
+            label_of(window, "logs-footer").as_deref(),
+            Some("Showing 2 of 3 lines")
+        );
+        let rows = visible_row_labels(window);
+        assert!(rows.iter().any(|row| row.contains("app line")));
+        assert!(rows.iter().any(|row| row.contains("old model a")));
+        assert!(!rows.iter().any(|row| row.contains("new model a")));
+
+        window.click("logs-seg-app", cx);
+        let selects = window.find_all_by_role(Role::ComboBox);
+        assert_eq!(selects[0].disabled(), Some(true));
+        assert_eq!(app.read(cx).log_instance_filter, Some(1));
+
+        window.click("logs-seg-server", cx);
+        let selects = window.find_all_by_role(Role::ComboBox);
+        assert_ne!(selects[0].disabled(), Some(true));
+        let rows = visible_row_labels(window);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].contains("old model a"));
+
+        window.click("logs-clear", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("logs-clear-server-confirm").is_none());
+        assert_eq!(app.read(cx).log_instance_filter, None);
+        assert_eq!(label_of(window, "logs-seg-all").as_deref(), Some("All 2"));
+        assert_eq!(
+            label_of(window, "logs-seg-server").as_deref(),
+            Some("Server 1")
+        );
+        let rows = visible_row_labels(window);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].contains("new model a"));
+    })
+    .unwrap();
+}
