@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use crate::LlamaManagerApp;
-use crate::backend::updater::{self, UpdatePhase};
+use crate::backend::updater::{self, UpdateStatusTone};
 use crate::backend_actions::default_model_display_name;
 use crate::ui::theme::{border_subtle, info, negative_text, warning};
 use crate::ui::{surface_card, surface_header};
@@ -46,41 +46,16 @@ impl LlamaManagerApp {
         } else {
             None
         };
-        let update_status: Option<(String, gpui_kit::Hsla)> = match &self.update_state.phase {
-            UpdatePhase::UpToDate => {
-                Some(("You are up to date.".to_string(), theme.muted_foreground))
-            }
-            UpdatePhase::Available(update) => {
-                let label = update.version_label();
-                if update.asset.digest.is_none() {
-                    Some((
-                        format!(
-                            "Update {label} is available. This release publishes no SHA-256 digest, so the download cannot be verified."
-                        ),
-                        warning(),
-                    ))
-                } else if !update.has_usable_digest() {
-                    Some((
-                        format!(
-                            "Update {label} is available. The published SHA-256 digest is malformed, so installation will be rejected."
-                        ),
-                        warning(),
-                    ))
-                } else {
-                    Some((format!("Update {label} is available."), info()))
-                }
-            }
-            UpdatePhase::Downloading { version, percent } => Some((
-                format!("Downloading {version} ({percent}%)…"),
-                theme.muted_foreground,
-            )),
-            UpdatePhase::Staged { version } => Some((
-                format!("Update {version} is ready. Restart to apply it."),
-                theme.foreground,
-            )),
-            UpdatePhase::Error { message, .. } => Some((message.clone(), negative_text())),
-            UpdatePhase::Idle | UpdatePhase::Checking => None,
-        };
+        let update_status = self.update_state.status_summary().map(|summary| {
+            let color = match summary.tone {
+                UpdateStatusTone::Muted => theme.muted_foreground,
+                UpdateStatusTone::Foreground => theme.foreground,
+                UpdateStatusTone::Info => info(),
+                UpdateStatusTone::Warning => warning(),
+                UpdateStatusTone::Error => negative_text(),
+            };
+            (summary.text, color)
+        });
         let auto_update_weak = cx.weak_entity();
 
         let default_model = self.app_settings.default_model.clone();

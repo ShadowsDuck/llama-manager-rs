@@ -2425,6 +2425,7 @@ impl LlamaManagerApp {
         &self,
         shared: Arc<Mutex<Option<models_mgr::DownloadProgress>>>,
         finished: Arc<std::sync::atomic::AtomicBool>,
+        target: download::DownloadTarget,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {
@@ -2442,11 +2443,14 @@ impl LlamaManagerApp {
                 let snap = shared.lock().ok().and_then(|g| g.clone());
                 let _ = this.update(cx, |app, cx| {
                     if !finished.load(Ordering::SeqCst) {
-                        app.active_download = snap.clone();
-                        if let Some(progress) = &snap {
-                            app.update_state
-                                .set_download_progress(progress.percentage.min(100.0) as u8);
-                        }
+                        let percentage = snap.as_ref().map(|p| p.percentage.min(100.0) as u8);
+                        download::route_download_progress(
+                            target,
+                            &mut app.active_download,
+                            snap.clone(),
+                            percentage,
+                            |percent| app.update_state.set_download_progress(percent),
+                        );
                     }
                     cx.notify();
                 });
@@ -2595,7 +2599,12 @@ impl LlamaManagerApp {
         })));
         self.active_download = shared.lock().ok().and_then(|g| g.clone());
         let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        self.spawn_download_poller(shared.clone(), finished.clone(), cx);
+        self.spawn_download_poller(
+            shared.clone(),
+            finished.clone(),
+            download::DownloadTarget::BackendRelease,
+            cx,
+        );
         cx.notify();
 
         let shared_bg = shared.clone();
@@ -2848,7 +2857,12 @@ impl LlamaManagerApp {
         })));
         self.active_download = shared.lock().ok().and_then(|g| g.clone());
         let finished = Arc::new(AtomicBool::new(false));
-        self.spawn_download_poller(shared.clone(), finished.clone(), cx);
+        self.spawn_download_poller(
+            shared.clone(),
+            finished.clone(),
+            download::DownloadTarget::AppUpdate,
+            cx,
+        );
         cx.notify();
 
         let shared_bg = shared.clone();
@@ -2908,7 +2922,7 @@ impl LlamaManagerApp {
                     }
                     Err(error) if error == download::DOWNLOAD_CANCELLED => {
                         app.push_log(format!("[update] Download cancelled for {version}"));
-                        app.update_state.phase = updater::UpdatePhase::Available(update);
+                        app.update_state.cancel_download(update);
                     }
                     Err(error) => {
                         app.push_log(format!("[error] [update] Download failed: {error}"));
