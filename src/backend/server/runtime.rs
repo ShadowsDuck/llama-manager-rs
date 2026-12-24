@@ -15,6 +15,10 @@ use crate::backend::job_object::JobHandle;
 use crate::backend::log_store::{InstanceSnapshot, LogSource, LogStore};
 use crate::backend::release::server_exe_name;
 
+pub fn path_exists(path: &str) -> bool {
+    Path::new(path).exists()
+}
+
 pub(super) struct SpawnRequest<'a> {
     pub exe: &'a Path,
     pub bin_dir: &'a Path,
@@ -268,7 +272,7 @@ impl ServerRuntime {
         Self::with_adapter(log_store, snapshot, Arc::new(OsRuntime))
     }
 
-    fn with_adapter(
+    pub(super) fn with_adapter(
         log_store: Arc<Mutex<LogStore>>,
         snapshot: InstanceSnapshot,
         adapter: Arc<dyn RuntimeAdapter>,
@@ -327,10 +331,7 @@ impl ServerRuntime {
         }
 
         let help = self.adapter.fetch_help(&exe);
-        let (args, skipped) = filter_args_by_help(
-            &build_server_args(cfg, &|path| Path::new(path).exists()),
-            &help,
-        );
+        let (args, skipped) = filter_args_by_help(&build_server_args(cfg, &path_exists), &help);
         if help.trim().is_empty() {
             self.append_log(
                 "[warn] Could not read llama-server --help; launching with all configured flags."
@@ -495,6 +496,7 @@ mod tests {
         help: String,
         port_free: bool,
         spawn_error: Option<String>,
+        warnings: Vec<String>,
     }
 
     impl RuntimeAdapter for FakeAdapter {
@@ -525,7 +527,7 @@ mod tests {
                     pid: 4242,
                     state: self.state.clone(),
                 }),
-                warnings: Vec::new(),
+                warnings: self.warnings.clone(),
             })
         }
     }
@@ -579,6 +581,7 @@ mod tests {
             help: "-m, --model FNAME\n--host HOST\n--port PORT\n-c, --ctx-size N\n".into(),
             port_free: true,
             spawn_error: None,
+            warnings: vec!["[warn] fake adapter warning".into()],
         });
         let runtime = ServerRuntime::with_adapter(
             store.clone(),
@@ -625,6 +628,11 @@ mod tests {
                     .iter()
                     .any(|line| line.raw.contains("Skipping unsupported flag --metrics"))
             );
+            assert!(
+                lines
+                    .iter()
+                    .any(|line| line.raw.contains("[warn] fake adapter warning"))
+            );
         }
 
         assert!(runtime.poll_alive());
@@ -663,6 +671,7 @@ mod tests {
                 help: String::new(),
                 port_free: false,
                 spawn_error: None,
+                warnings: Vec::new(),
             }),
         );
         let cfg = ServerConfig {
@@ -688,6 +697,7 @@ mod tests {
                 help: String::new(),
                 port_free: true,
                 spawn_error: Some("spawn failed".into()),
+                warnings: Vec::new(),
             }),
         );
         assert_eq!(

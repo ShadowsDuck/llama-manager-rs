@@ -533,7 +533,7 @@ impl LlamaManagerApp {
         }
         let profile = self.launcher_profile(cx);
         let mut cfg = self.collect_server_config(cx);
-        let conflicting = server::conflicting_extra_flags(&cfg, &|path| Path::new(path).exists());
+        let conflicting = server::conflicting_extra_flags(&cfg, &server::path_exists);
         if !conflicting.is_empty() {
             let msg = format!(
                 "Extra arguments contain flags the app manages: {}. Set them with the app's own controls instead.",
@@ -631,7 +631,7 @@ impl LlamaManagerApp {
             Ok(()) => {
                 let pid = runtime.pid().unwrap_or(0);
                 let live = Arc::new(Mutex::new(server::InstanceLive::default()));
-                let server = server::ServerInstance::new(server::InstanceLaunch {
+                let server_instance = server::ServerInstance::new(server::InstanceLaunch {
                     id,
                     config: cfg.clone(),
                     profile,
@@ -645,9 +645,9 @@ impl LlamaManagerApp {
                 });
                 self.push_log(format!(
                     "[runtime] Started {} on {}:{}",
-                    server.short_name, cfg.host, cfg.port
+                    server_instance.short_name, cfg.host, cfg.port
                 ));
-                self.instances.push(server);
+                self.instances.push(server_instance);
                 self.selected_instance = Some(id);
                 self.show_launcher = false;
                 self.spawn_instance_poller(cfg.host.clone(), cfg.port, runtime, live);

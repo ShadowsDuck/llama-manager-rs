@@ -126,9 +126,10 @@ impl LlamaManagerApp {
         let muted = cx.theme().muted_foreground;
         let scan_disabled = self.models_loading;
         let command = if self.selected_model().is_some() {
-            crate::backend::server::build_server_args(&self.collect_server_config(cx), &|path| {
-                Path::new(path).exists()
-            })
+            crate::backend::server::build_server_args(
+                &self.collect_server_config(cx),
+                &crate::backend::server::path_exists,
+            )
             .join(" ")
         } else {
             String::new()
