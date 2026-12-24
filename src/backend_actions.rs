@@ -15,8 +15,8 @@ use gpui_kit::{
 
 use crate::LlamaManagerApp;
 use crate::backend::{
-    download, gguf_parser, hardware, instance, log_parse, log_store, models_mgr, release_mgr,
-    runtime_metrics,
+    download, gguf_parser, hardware, instance, log_parse, log_store, models_mgr, profiles,
+    release_mgr, runtime_metrics,
     server_mgr::{self, ServerConfig},
     settings, updater,
 };
@@ -566,7 +566,7 @@ impl LlamaManagerApp {
             return;
         }
         self.lan_start_pending = false;
-        let _ = server_mgr::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg);
+        let _ = profiles::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg);
         self.sync_active_profile_snapshot(&cfg);
 
         // Per-model config is authoritative: no launch preset or launcher
@@ -1299,7 +1299,7 @@ impl LlamaManagerApp {
         self.model_config_generation = self.model_config_generation.wrapping_add(1);
         let generation = self.model_config_generation;
         self.loaded_config_snapshot = None;
-        let sync_set = server_mgr::load_model_profiles(&self.app_data_dir, Path::new(&model_path));
+        let sync_set = profiles::load_model_profiles(&self.app_data_dir, Path::new(&model_path));
         self.model_profiles = Some(sync_set);
         let app_data_dir = self.app_data_dir.clone();
         let cores = self.hw_info.cores;
@@ -1308,7 +1308,7 @@ impl LlamaManagerApp {
             let (set, cfg, size, params) = cx
                 .background_executor()
                 .spawn(async move {
-                    let set = server_mgr::load_model_profiles(&app_data_dir, Path::new(&bg_path));
+                    let set = profiles::load_model_profiles(&app_data_dir, Path::new(&bg_path));
                     let mut cfg = set.active_config();
                     cfg.model_path = bg_path.clone();
                     if cfg.threads <= 0 {
@@ -1555,15 +1555,15 @@ impl LlamaManagerApp {
         }
     }
 
-    fn persist_model_profiles(&self, set: &server_mgr::ModelProfiles) -> Result<(), String> {
+    fn persist_model_profiles(&self, set: &profiles::ModelProfiles) -> Result<(), String> {
         let path = self
             .selected_model_path
             .clone()
             .ok_or_else(|| "No model selected.".to_string())?;
-        server_mgr::save_model_profiles(&self.app_data_dir, Path::new(&path), set)
+        profiles::save_model_profiles(&self.app_data_dir, Path::new(&path), set)
     }
 
-    fn active_profile_config_for_form(&self, set: &server_mgr::ModelProfiles) -> ServerConfig {
+    fn active_profile_config_for_form(&self, set: &profiles::ModelProfiles) -> ServerConfig {
         let mut cfg = set.active_config();
         if let Some(path) = &self.selected_model_path {
             cfg.model_path = path.clone();
@@ -1590,7 +1590,7 @@ impl LlamaManagerApp {
             return;
         }
         let mut set = current;
-        if let Err(e) = server_mgr::set_active_profile(&mut set, id) {
+        if let Err(e) = profiles::set_active_profile(&mut set, id) {
             self.push_toast(ToastKind::Error, "Switch Profile Failed", e, window, cx);
             return;
         }
@@ -1628,7 +1628,7 @@ impl LlamaManagerApp {
         };
         let cfg = self.collect_server_config(cx);
         let mut set = current;
-        let created = match server_mgr::create_profile(&mut set, name, cfg.clone()) {
+        let created = match profiles::create_profile(&mut set, name, cfg.clone()) {
             Ok(profile) => profile,
             Err(e) => {
                 self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
@@ -1664,7 +1664,7 @@ impl LlamaManagerApp {
             return false;
         };
         let mut set = current;
-        if let Err(e) = server_mgr::rename_profile(&mut set, id, name) {
+        if let Err(e) = profiles::rename_profile(&mut set, id, name) {
             self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
             return false;
         }
@@ -1694,7 +1694,7 @@ impl LlamaManagerApp {
             return;
         }
         let mut set = current;
-        if let Err(e) = server_mgr::delete_profile(&mut set, id) {
+        if let Err(e) = profiles::delete_profile(&mut set, id) {
             self.push_toast(ToastKind::Error, "Delete Profile Failed", e, window, cx);
             return;
         }
@@ -1908,7 +1908,7 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         }
-        match server_mgr::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg) {
+        match profiles::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg) {
             Ok(()) => {
                 self.sync_active_profile_snapshot(&cfg);
                 self.loaded_config_snapshot = Some(cfg.clone());
