@@ -6,7 +6,7 @@
 
 **Spec:** [spec.md](../spec.md), [ADR 0002](../../../docs/adr/0002-central-log-store-with-parsed-metadata.md)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] `LogQuery` accepts `instance_id: Option<u64>`; on `All`, a selected instance keeps App lines plus that instance's server lines; on `Server`, only that instance's lines; on `App`, the dropdown stays visible and disabled while remembering the selected `instance_id`
 - [x] `LogStore` exposes a single-lock view snapshot returning retained counts, filtered lines, retained instance snapshots (ordered by port ascending, newest-first on port ties), and clearability consistently
@@ -18,4 +18,4 @@
 - [x] In-module unit tests in `log_store.rs` cover `instance_id` filtering, snapshot consistency, retained instance ordering, and clear scopes
 - [x] Headless UI tests in `src/ui_tests/logs.rs` cover instance dropdown filtering, disabled state on empty/`App`, stopped instance labeling, duplicate label `#<id>` disambiguation, auto-reset after clear, and single-instance vs all-instances clear confirmation
 - [x] `cargo fmt --check`, `cargo clippy --offline --all-targets -- -D warnings`, `cargo test --offline ui_tests`, and `cargo test --offline` pass
-- [ ] Manual GUI verification of dropdown appearance, wrapping, and real multi-instance switching (pending user verify)
+- [x] Manual GUI verification of dropdown appearance, wrapping, and real multi-instance switching (reported by user)
