@@ -53,7 +53,7 @@ impl LlamaManagerApp {
                 Some(trimmed.to_string())
             }
         };
-        let mut snapshot: LogViewSnapshot = match self.log_store.lock() {
+        let snapshot: LogViewSnapshot = match self.log_store.lock() {
             Ok(store) => {
                 let query = LogQuery {
                     segment: self.log_segment,
@@ -65,25 +65,8 @@ impl LlamaManagerApp {
             }
             Err(_) => LogViewSnapshot::default(),
         };
-        let mut reset_selection = false;
-        if let Some(selected_id) = self.log_instance_filter
-            && !snapshot.instances.iter().any(|snap| snap.id == selected_id)
-        {
-            self.log_instance_filter = None;
-            reset_selection = true;
-            snapshot = match self.log_store.lock() {
-                Ok(store) => {
-                    let query = LogQuery {
-                        segment: self.log_segment,
-                        level: self.log_level_filter,
-                        search: Some(search_text.as_str()),
-                        instance_id: None,
-                    };
-                    store.view_snapshot(&query)
-                }
-                Err(_) => LogViewSnapshot::default(),
-            };
-        }
+        let reset_selection = self.log_instance_filter != snapshot.effective_instance_id;
+        self.log_instance_filter = snapshot.effective_instance_id;
         let running_ids: Vec<u64> = self.supervisor.instances().iter().map(|i| i.id).collect();
         let next_options: Vec<(Option<u64>, SharedString)> =
             instance_option_labels(&snapshot.instances, &running_ids)

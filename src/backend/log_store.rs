@@ -123,6 +123,7 @@ pub struct LogViewSnapshot {
     pub counts: LogCounts,
     pub instances: Vec<InstanceSnapshot>,
     pub clear_enabled: bool,
+    pub effective_instance_id: Option<u64>,
 }
 
 pub struct LogStore {
@@ -236,23 +237,33 @@ impl LogStore {
 
     pub fn view_snapshot(&self, query: &LogQuery) -> LogViewSnapshot {
         let counts = self.counts();
-        let lines = self.query(query);
         let instances = self.retained_instances();
         let has_selected = query
             .instance_id
             .is_some_and(|id| instances.iter().any(|snap| snap.id == id));
-        let clear_enabled = match (query.segment, query.instance_id) {
+        let effective_instance_id = if has_selected {
+            query.instance_id
+        } else {
+            None
+        };
+        let effective_query = LogQuery {
+            instance_id: effective_instance_id,
+            ..*query
+        };
+        let lines = self.query(&effective_query);
+        let clear_enabled = match (query.segment, effective_instance_id) {
             (LogSegment::App, _) => counts.app > 0,
             (LogSegment::Server, None) => counts.server > 0,
-            (LogSegment::Server, Some(_)) => has_selected,
+            (LogSegment::Server, Some(_)) => true,
             (LogSegment::All, None) => counts.total > 0,
-            (LogSegment::All, Some(_)) => counts.app > 0 || has_selected,
+            (LogSegment::All, Some(_)) => true,
         };
         LogViewSnapshot {
             lines,
             counts,
             instances,
             clear_enabled,
+            effective_instance_id,
         }
     }
 
@@ -1004,8 +1015,30 @@ mod tests {
             instance_id: Some(99),
             ..LogQuery::default()
         });
-        assert!(missing.lines.is_empty());
-        assert!(!missing.clear_enabled);
+        assert_eq!(missing.effective_instance_id, None);
+        assert_eq!(
+            missing
+                .lines
+                .iter()
+                .map(|l| l.raw.as_str())
+                .collect::<Vec<_>>(),
+            vec!["qwen line", "llama line"]
+        );
+        assert!(missing.clear_enabled);
+    }
+
+    #[test]
+    fn retained_instances_order_newest_first_breaking_ties_by_seq() {
+        let mut store = LogStore::new();
+        store.append_at(server(1, "A", 8080), "a1", at(10));
+        store.append_at(server(2, "B", 8081), "b1", at(10));
+        store.append_at(server(1, "A", 8080), "a2", at(10));
+        let ids: Vec<u64> = store
+            .retained_instances()
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        assert_eq!(ids, vec![1, 2]);
     }
 
     #[test]
