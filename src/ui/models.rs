@@ -319,7 +319,7 @@ impl LlamaManagerApp {
                         .app
                         .clone()
                         .expect("models table delegate carries an app handle");
-                    let selected_path = self.selected_model_path.clone();
+                    let selected_path = self.selected_model_path().map(str::to_string);
                     let hovered_cells = self.hovered_model_cells.clone();
                     let select = |path: String| {
                         cx.listener(move |this, _, window, cx| {
@@ -615,7 +615,7 @@ impl LlamaManagerApp {
         self.sync_profiles_table(cx);
         let empty_msg = if selected.is_none() {
             "Select a model to see its default profile."
-        } else if self.model_profiles.is_none() {
+        } else if self.model_profiles().is_none() {
             "Loading profiles..."
         } else {
             "No profiles match the search."
@@ -949,8 +949,7 @@ impl LlamaManagerApp {
 
         let dirty = self.is_config_dirty(cx);
         let active_profile_name = self
-            .model_profiles
-            .as_ref()
+            .model_profiles()
             .map(|set| set.active_profile().name.clone())
             .unwrap_or_else(|| "Default".to_string());
         let is_running = self.instances.iter().any(|i| i.model_path == model.path);
@@ -986,8 +985,8 @@ impl LlamaManagerApp {
         ];
         let current_max_pred = self.max_predict_input.read(cx).value().to_string();
         let lora_adapters = self
-            .loaded_config_snapshot
-            .as_ref()
+            .profile_session
+            .baseline()
             .map(|cfg| cfg.lora_adapters.clone())
             .unwrap_or_default();
 
@@ -2454,10 +2453,8 @@ impl LlamaManagerApp {
                                         .label("Reload model")
                                         .icon(LucideIcon::RefreshCw)
                                         .on_click(cx.listener(|this, _, window, cx| {
-                                            let running_id = this
-                                                .selected_model_path
-                                                .as_deref()
-                                                .and_then(|path| {
+                                            let running_id =
+                                                this.selected_model_path().and_then(|path| {
                                                     this.instances
                                                         .iter()
                                                         .find(|instance| {
@@ -2896,8 +2893,7 @@ impl LlamaManagerApp {
 
     pub fn sync_profiles_table(&mut self, cx: &mut Context<Self>) {
         let profile_ids: Vec<String> = self
-            .model_profiles
-            .as_ref()
+            .model_profiles()
             .map(|set| set.profiles.iter().map(|p| p.id.clone()).collect())
             .unwrap_or_default();
         self.hovered_model_cells
@@ -2906,7 +2902,7 @@ impl LlamaManagerApp {
                 None => true,
             });
         let query = self.profiles_search.read(cx).value().trim().to_lowercase();
-        let rows: Vec<ProfileRow> = match (&self.selected_model(), &self.model_profiles) {
+        let rows: Vec<ProfileRow> = match (self.selected_model(), self.model_profiles()) {
             (Some(_), Some(set)) => set
                 .profiles
                 .iter()

@@ -6,14 +6,14 @@
 
 **Spec:** [spec.md](../spec.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Starting a model load advances and returns a generation token, and completing a load with a stale token is ignored
-- [ ] Dirty state compares active configuration against the session baseline accurately after load, edit, save, reset, and profile switch
-- [ ] Switching models while dirty remains blocked so unsaved edits are never discarded silently
-- [ ] The double-snapshot workaround is eliminated via load-time normalization (or explicitly funneled through one documented session method if a UI control forces transformation)
-- [ ] Saving executes disk persistence, active profile update, and baseline refresh as one operation returning a `Result`; server start uses this same operation and surfaces write errors instead of swallowing them
-- [ ] Reset restores the active profile's last saved baseline without affecting other named profiles
-- [ ] Profile create, rename, delete, and switch update the session active pointer and baseline together
-- [ ] In-module tests cover generation guarding, dirty tracking, reset, unified save error propagation, and profile switching without opening a desktop window
-- [ ] Existing headless UI tests for Models dirty/reset/save, named profiles, and launcher remain green; `cargo test --offline`, `cargo clippy --offline --all-targets`, and `cargo fmt --check` show no regressions vs baseline
+- [x] Starting a model load advances and returns a generation token, and completing a load with a stale token is ignored
+- [x] Dirty state compares active configuration against the session baseline accurately after load, edit, save, reset, and profile switch
+- [x] Switching models while dirty remains blocked so unsaved edits are never discarded silently
+- [x] The double-snapshot workaround is eliminated via load-time normalization (or explicitly funneled through one documented session method if a UI control forces transformation)
+- [x] Saving executes disk persistence, active profile update, and baseline refresh as one operation returning a `Result`; server start uses this same operation and surfaces write errors instead of swallowing them
+- [x] Reset restores the active profile's last saved baseline without affecting other named profiles
+- [x] Profile create, rename, delete, and switch update the session active pointer and baseline together
+- [x] In-module tests cover generation guarding, dirty tracking, reset, unified save error propagation, and profile switching without opening a desktop window
+- [x] Existing headless UI tests for Models dirty/reset/save, named profiles, and launcher remain green; `cargo test --offline`, `cargo clippy --offline --all-targets`, and `cargo fmt --check` show no regressions vs baseline

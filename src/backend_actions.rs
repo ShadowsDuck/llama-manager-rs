@@ -137,11 +137,27 @@ fn scan_selection(previous: Option<&str>, models: &[LocalModel]) -> ScanSelectio
 }
 
 impl LlamaManagerApp {
+    pub fn selected_model_path(&self) -> Option<&str> {
+        self.profile_session.model_path()
+    }
+
+    pub fn model_profiles(&self) -> Option<&profiles::ModelProfiles> {
+        self.profile_session.profiles()
+    }
+
+    fn profile_normalize_options(&self, cx: &App) -> profiles::NormalizeOptions {
+        profiles::NormalizeOptions {
+            models_dir: self.models_dir_input.read(cx).value().to_string(),
+            cores: self.hw_info.cores,
+            max_threads: self.hw_info.threads,
+        }
+    }
+
     pub fn active_model_path(&self, cx: &App) -> Option<String> {
-        if let Some(path) = &self.selected_model_path
-            && self.local_models.iter().any(|m| &m.path == path)
+        if let Some(path) = self.profile_session.model_path()
+            && self.local_models.iter().any(|m| m.path == path)
         {
-            return Some(path.clone());
+            return Some(path.to_string());
         }
         let default_model = &self.app_settings.default_model;
         if !default_model.is_empty()
@@ -162,8 +178,8 @@ impl LlamaManagerApp {
     }
 
     pub fn selected_model(&self) -> Option<&LocalModel> {
-        let path = self.selected_model_path.as_ref()?;
-        self.local_models.iter().find(|m| &m.path == path)
+        let path = self.profile_session.model_path()?;
+        self.local_models.iter().find(|m| m.path == path)
     }
 
     pub fn instance(&self, id: u64) -> Option<&instance::ServerInstance> {
@@ -566,8 +582,12 @@ impl LlamaManagerApp {
             return;
         }
         self.lan_start_pending = false;
-        let _ = profiles::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg);
-        self.sync_active_profile_snapshot(&cfg);
+        if let Err(e) = self.profile_session.save(&cfg) {
+            self.push_log(format!("[error] Save config failed: {e}"));
+            self.push_toast(ToastKind::Error, "Save Failed", e.to_string(), window, cx);
+            cx.notify();
+            return;
+        }
 
         // Per-model config is authoritative: no launch preset or launcher
         // GPU selection overrides its context, KV cache, device, or main GPU.
@@ -774,7 +794,7 @@ impl LlamaManagerApp {
                 }
                 app.models_loading = false;
                 let default_model = app.app_settings.default_model.clone();
-                let selected_path = app.selected_model_path.clone();
+                let selected_path = app.profile_session.model_path().map(str::to_string);
                 app.local_models =
                     build_local_models(disk_models, &default_model, selected_path.as_deref());
                 app.sync_models_table(cx);
@@ -783,13 +803,11 @@ impl LlamaManagerApp {
                 let reload = match selection {
                     ScanSelection::Keep => false,
                     ScanSelection::Fallback(path) => {
-                        app.selected_model_path = Some(path);
-                        app.loaded_config_snapshot = None;
+                        app.profile_session.select_path(Some(path));
                         true
                     }
                     ScanSelection::Clear => {
-                        app.selected_model_path = None;
-                        app.loaded_config_snapshot = None;
+                        app.profile_session.select_path(None);
                         false
                     }
                 };
@@ -1134,7 +1152,7 @@ impl LlamaManagerApp {
 
         // Fields without UI controls keep their loaded values instead of
         // being reset to defaults on every save.
-        if let Some(snapshot) = &self.loaded_config_snapshot
+        if let Some(snapshot) = self.profile_session.baseline()
             && snapshot.model_path == cfg.model_path
         {
             cfg.draft_spec_type = snapshot.draft_spec_type.clone();
@@ -1311,41 +1329,39 @@ impl LlamaManagerApp {
         let Some(model_path) = self.active_model_path(cx) else {
             return;
         };
-        self.model_config_generation = self.model_config_generation.wrapping_add(1);
-        let generation = self.model_config_generation;
-        self.loaded_config_snapshot = None;
-        let sync_set = profiles::load_model_profiles(&self.app_data_dir, Path::new(&model_path));
-        self.model_profiles = Some(sync_set);
+        let generation = self.profile_session.begin_load(&model_path);
         let app_data_dir = self.app_data_dir.clone();
-        let cores = self.hw_info.cores;
         let bg_path = model_path.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (set, cfg, size, params) = cx
+            let (set, raw_cfg, size, params) = cx
                 .background_executor()
                 .spawn(async move {
                     let set = profiles::load_model_profiles(&app_data_dir, Path::new(&bg_path));
-                    let mut cfg = set.active_config();
-                    cfg.model_path = bg_path.clone();
-                    if cfg.threads <= 0 {
-                        cfg.threads = cores.max(1) as i32;
-                    }
+                    let cfg = set.active_config();
                     let size = std::fs::metadata(&bg_path).ok().map(|m| m.len());
                     let params = gguf_parser::extract_model_parameters(Path::new(&bg_path)).ok();
                     (set, cfg, size, params)
                 })
                 .await;
             let _ = this.update_in(cx, |app, window, cx| {
-                if app.model_config_generation != generation {
+                let options = app.profile_normalize_options(cx);
+                let Some(cfg) = app.profile_session.complete_load(
+                    generation,
+                    &model_path,
+                    set,
+                    &raw_cfg,
+                    &options,
+                ) else {
                     return;
-                }
+                };
                 app.launcher_model_size = size;
                 app.launcher_model_params = params;
-                let profile_name = set.active_profile().name.clone();
-                app.model_profiles = Some(set);
-                app.loaded_config_snapshot = Some(cfg.clone());
+                let profile_name = app
+                    .profile_session
+                    .profiles()
+                    .map(|set| set.active_profile().name.clone())
+                    .unwrap_or_default();
                 app.apply_server_config_to_ui(&cfg, window, cx);
-                app.selected_model_path = Some(model_path.clone());
-                app.loaded_config_snapshot = Some(app.collect_server_config(cx));
                 app.push_log(format!(
                     "[config] Loaded profile {} for {}",
                     profile_name,
@@ -1386,7 +1402,7 @@ impl LlamaManagerApp {
         for (i, item) in self.local_models.iter_mut().enumerate() {
             item.is_active = i == idx;
         }
-        self.selected_model_path = Some(path.to_string());
+        self.profile_session.select_path(Some(path.to_string()));
         self.model_select.update(cx, |sel, cx| {
             sel.set_selected_index(Some(IndexPath::default().row(idx)), window, cx);
         });
@@ -1398,21 +1414,19 @@ impl LlamaManagerApp {
     /// unified Models page with the settings panel showing `path`.
     pub fn open_model_settings(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.select_model_by_path(path, window, cx);
-        if self.selected_model_path.as_deref() == Some(path) {
+        if self.selected_model_path() == Some(path) {
             self.active_tab = Tab::Models;
         }
         cx.notify();
     }
 
     pub fn is_config_dirty(&self, cx: &App) -> bool {
-        match &self.loaded_config_snapshot {
-            Some(snapshot) => self.collect_server_config(cx) != *snapshot,
-            None => false,
-        }
+        self.profile_session
+            .is_dirty(&self.collect_server_config(cx))
     }
 
     pub fn reset_model_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(snapshot) = self.loaded_config_snapshot.clone() {
+        if let Some(snapshot) = self.profile_session.reset_config() {
             self.apply_server_config_to_ui(&snapshot, window, cx);
         }
         cx.notify();
@@ -1472,12 +1486,9 @@ impl LlamaManagerApp {
                     cx,
                 );
                 self.push_log(format!("[models] Removed {}", model.path));
-                let was_selected = self.selected_model_path.as_deref() == Some(path);
+                let was_selected = self.selected_model_path() == Some(path);
                 if was_selected {
-                    self.selected_model_path = None;
-                    self.loaded_config_snapshot = None;
-                    self.model_profiles = None;
-                    self.model_config_generation = self.model_config_generation.wrapping_add(1);
+                    self.profile_session.clear();
                 }
                 self.local_models.retain(|m| m.path != path);
                 self.sync_models_table(cx);
@@ -1564,33 +1575,12 @@ impl LlamaManagerApp {
         });
     }
 
-    fn sync_active_profile_snapshot(&mut self, cfg: &ServerConfig) {
-        if let Some(set) = &mut self.model_profiles {
-            set.set_active_config(cfg);
-        }
-    }
-
-    fn persist_model_profiles(&self, set: &profiles::ModelProfiles) -> Result<(), String> {
-        let path = self
-            .selected_model_path
-            .clone()
-            .ok_or_else(|| "No model selected.".to_string())?;
-        profiles::save_model_profiles(&self.app_data_dir, Path::new(&path), set)
-    }
-
-    fn active_profile_config_for_form(&self, set: &profiles::ModelProfiles) -> ServerConfig {
-        let mut cfg = set.active_config();
-        if let Some(path) = &self.selected_model_path {
-            cfg.model_path = path.clone();
-        }
-        cfg
-    }
-
     pub fn switch_model_profile(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(current) = self.model_profiles.clone() else {
-            return;
-        };
-        if current.active_id == id {
+        if self
+            .profile_session
+            .profiles()
+            .is_none_or(|set| set.active_id == id)
+        {
             return;
         }
         if self.is_config_dirty(cx) {
@@ -1604,21 +1594,27 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         }
-        let mut set = current;
-        if let Err(e) = profiles::set_active_profile(&mut set, id) {
-            self.push_toast(ToastKind::Error, "Switch Profile Failed", e, window, cx);
-            return;
-        }
-        if let Err(e) = self.persist_model_profiles(&set) {
-            self.push_toast(ToastKind::Error, "Switch Profile Failed", e, window, cx);
-            return;
-        }
-        let profile_name = set.active_profile().name.clone();
-        let cfg = self.active_profile_config_for_form(&set);
-        self.model_profiles = Some(set);
+        let options = self.profile_normalize_options(cx);
+        let cfg = match self.profile_session.switch_profile(id, &options) {
+            Ok(Some(cfg)) => cfg,
+            Ok(None) => return,
+            Err(e) => {
+                self.push_toast(
+                    ToastKind::Error,
+                    "Switch Profile Failed",
+                    e.to_string(),
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+        let profile_name = self
+            .profile_session
+            .profiles()
+            .map(|set| set.active_profile().name.clone())
+            .unwrap_or_default();
         self.apply_server_config_to_ui(&cfg, window, cx);
-        self.loaded_config_snapshot = Some(cfg.clone());
-        self.loaded_config_snapshot = Some(self.collect_server_config(cx));
         if let Some(file) = self.selected_model().map(|m| m.filename.to_string()) {
             self.push_log(format!("[config] Loaded profile {profile_name} for {file}"));
         }
@@ -1631,7 +1627,7 @@ impl LlamaManagerApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(current) = self.model_profiles.clone() else {
+        if self.profile_session.profiles().is_none() {
             self.push_toast(
                 ToastKind::Warning,
                 "No Profile Loaded",
@@ -1640,22 +1636,25 @@ impl LlamaManagerApp {
                 cx,
             );
             return false;
-        };
+        }
         let cfg = self.collect_server_config(cx);
-        let mut set = current;
-        let created = match profiles::create_profile(&mut set, name, cfg.clone()) {
+        let created = match self.profile_session.create_profile(name, &cfg) {
             Ok(profile) => profile,
-            Err(e) => {
+            Err(profiles::ProfileSessionError::Validation(e)) => {
                 self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
                 return false;
             }
+            Err(e) => {
+                self.push_toast(
+                    ToastKind::Error,
+                    "Profile Save Failed",
+                    e.to_string(),
+                    window,
+                    cx,
+                );
+                return false;
+            }
         };
-        if let Err(e) = self.persist_model_profiles(&set) {
-            self.push_toast(ToastKind::Error, "Profile Save Failed", e, window, cx);
-            return false;
-        }
-        self.model_profiles = Some(set);
-        self.loaded_config_snapshot = Some(cfg);
         self.push_log(format!("[config] Created profile {}", created.name));
         self.push_toast(
             ToastKind::Success,
@@ -1675,28 +1674,38 @@ impl LlamaManagerApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(current) = self.model_profiles.clone() else {
-            return false;
-        };
-        let mut set = current;
-        if let Err(e) = profiles::rename_profile(&mut set, id, name) {
-            self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
+        if self.profile_session.profiles().is_none() {
             return false;
         }
-        if let Err(e) = self.persist_model_profiles(&set) {
-            self.push_toast(ToastKind::Error, "Profile Save Failed", e, window, cx);
-            return false;
+        match self.profile_session.rename_profile(id, name) {
+            Ok(()) => {}
+            Err(profiles::ProfileSessionError::Validation(e)) => {
+                self.push_toast(ToastKind::Error, "Invalid Profile Name", e, window, cx);
+                return false;
+            }
+            Err(e) => {
+                self.push_toast(
+                    ToastKind::Error,
+                    "Profile Save Failed",
+                    e.to_string(),
+                    window,
+                    cx,
+                );
+                return false;
+            }
         }
-        self.model_profiles = Some(set);
         cx.notify();
         true
     }
 
     pub fn delete_model_profile(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(current) = self.model_profiles.clone() else {
+        let Some(was_active) = self
+            .profile_session
+            .profiles()
+            .map(|set| set.active_id == id)
+        else {
             return;
         };
-        let was_active = current.active_id == id;
         if was_active && self.is_config_dirty(cx) {
             self.push_toast(
                 ToastKind::Warning,
@@ -1708,22 +1717,20 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         }
-        let mut set = current;
-        if let Err(e) = profiles::delete_profile(&mut set, id) {
-            self.push_toast(ToastKind::Error, "Delete Profile Failed", e, window, cx);
-            return;
-        }
-        if let Err(e) = self.persist_model_profiles(&set) {
-            self.push_toast(ToastKind::Error, "Delete Profile Failed", e, window, cx);
-            return;
-        }
-        self.model_profiles = Some(set);
-        if was_active {
-            let set = self.model_profiles.as_ref().unwrap();
-            let cfg = self.active_profile_config_for_form(set);
-            self.apply_server_config_to_ui(&cfg, window, cx);
-            self.loaded_config_snapshot = Some(cfg.clone());
-            self.loaded_config_snapshot = Some(self.collect_server_config(cx));
+        let options = self.profile_normalize_options(cx);
+        match self.profile_session.delete_profile(id, &options) {
+            Ok(Some(cfg)) => self.apply_server_config_to_ui(&cfg, window, cx),
+            Ok(None) => {}
+            Err(e) => {
+                self.push_toast(
+                    ToastKind::Error,
+                    "Delete Profile Failed",
+                    e.to_string(),
+                    window,
+                    cx,
+                );
+                return;
+            }
         }
         self.push_log("[config] Deleted profile");
         cx.notify();
@@ -1737,8 +1744,8 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) {
         let is_active = self
-            .model_profiles
-            .as_ref()
+            .profile_session
+            .profiles()
             .is_some_and(|set| set.active_id == id);
         if is_active && self.is_config_dirty(cx) {
             self.push_toast(
@@ -1789,7 +1796,7 @@ impl LlamaManagerApp {
     }
 
     pub fn open_create_profile_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.model_profiles.is_none() {
+        if self.profile_session.profiles().is_none() {
             self.push_toast(
                 ToastKind::Warning,
                 "No Profile Loaded",
@@ -1856,8 +1863,8 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) {
         let Some(current_name) = self
-            .model_profiles
-            .as_ref()
+            .profile_session
+            .profiles()
             .and_then(|set| set.profiles.iter().find(|p| p.id == id))
             .map(|p| p.name.clone())
         else {
@@ -1923,10 +1930,8 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         }
-        match profiles::save_model_config(&self.app_data_dir, Path::new(&cfg.model_path), &cfg) {
+        match self.profile_session.save(&cfg) {
             Ok(()) => {
-                self.sync_active_profile_snapshot(&cfg);
-                self.loaded_config_snapshot = Some(cfg.clone());
                 let name = Path::new(&cfg.model_path)
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -1943,7 +1948,7 @@ impl LlamaManagerApp {
             }
             Err(e) => {
                 self.push_log(format!("[error] Save config failed: {e}"));
-                self.push_toast(ToastKind::Error, "Save Failed", e, window, cx);
+                self.push_toast(ToastKind::Error, "Save Failed", e.to_string(), window, cx);
             }
         }
         cx.notify();

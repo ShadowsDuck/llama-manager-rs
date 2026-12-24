@@ -77,14 +77,8 @@ pub struct LlamaManagerApp {
     pub enable_metrics: bool,
     pub enable_jinja: bool,
     pub config_adv_open: bool,
-    /// Waste-free selection identity for the unified Models page: the absolute
-    /// model path of the row shown in the settings panel.
-    pub selected_model_path: Option<String>,
     pub hovered_model_cells: std::collections::HashSet<(String, u8)>,
-    /// Last loaded/saved config for the selected model. Dirty = collected
-    /// config differs from this snapshot.
-    pub loaded_config_snapshot: Option<backend::server_mgr::ServerConfig>,
-    pub model_profiles: Option<backend::profiles::ModelProfiles>,
+    pub profile_session: backend::profiles::ProfileSession,
     pub profile_name_input: Entity<InputState>,
     /// One-shot confirmation for LAN-bound starts (H-13): first Start with
     /// a 0.0.0.0-style host warns, second Start proceeds.
@@ -148,7 +142,6 @@ pub struct LlamaManagerApp {
     pub models_version: u64,
     pub models_loading: bool,
     pub models_scan_generation: u64,
-    pub model_config_generation: u64,
     pub models_dir_input: Entity<InputState>,
     pub appdata_dir_input: Entity<InputState>,
 
@@ -353,10 +346,8 @@ impl LlamaManagerApp {
             enable_jinja: true,
             config_adv_open: false,
             panel_est_open: false,
-            selected_model_path: None,
             hovered_model_cells: std::collections::HashSet::new(),
-            loaded_config_snapshot: None,
-            model_profiles: None,
+            profile_session: backend::profiles::ProfileSession::new(app_data_dir.clone()),
             profile_name_input: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Profile name")),
             lan_start_pending: false,
@@ -436,7 +427,6 @@ impl LlamaManagerApp {
             models_version: 0,
             models_loading: false,
             models_scan_generation: 0,
-            model_config_generation: 0,
             models_dir_input: cx.new(|cx| {
                 InputState::new(window, cx).default_value(app_settings.models_dir.clone())
             }),
@@ -849,13 +839,13 @@ impl Render for LlamaManagerApp {
         };
         let pill_active = !self.instances.is_empty();
         let is_models_tab = matches!(self.active_tab, Tab::Models);
-        let models_instance = self.selected_model_path.as_deref().and_then(|path| {
+        let models_instance = self.selected_model_path().and_then(|path| {
             self.instances
                 .iter()
                 .find(|instance| instance.model_path == path)
                 .map(|instance| (instance.id, instance.is_ready()))
         });
-        let models_badge_label = match &self.selected_model_path {
+        let models_badge_label = match self.selected_model_path() {
             Some(path) => self.model_status_label(path),
             None => "No model selected".to_string(),
         };
@@ -1071,7 +1061,9 @@ impl Render for LlamaManagerApp {
                                                 if (running && models_loading)
                                                     || (!running
                                                         && (self.models_loading
-                                                            || self.selected_model_path.is_none()))
+                                                            || self
+                                                                .selected_model_path()
+                                                                .is_none()))
                                                 {
                                                     start_btn = start_btn.disabled(true);
                                                 }
@@ -1364,7 +1356,8 @@ mod ui_tests {
             );
 
             app.update(cx, |app, cx| {
-                app.selected_model_path = Some("C:/models/alpha.gguf".into());
+                app.profile_session
+                    .select_path(Some("C:/models/alpha.gguf".into()));
                 cx.notify();
             });
             window.render_frame(cx);
@@ -1681,7 +1674,8 @@ mod ui_tests {
         cx.update_window(window, |_, window, cx| {
             app.update(cx, |app, cx| {
                 app.local_models.push(tiny_model());
-                app.selected_model_path = Some("C:/ui-test/tiny.gguf".into());
+                app.profile_session
+                    .select_path(Some("C:/ui-test/tiny.gguf".into()));
                 app.host_input
                     .update(cx, |input, cx| input.set_value("0.0.0.0", window, cx));
             });
@@ -1703,7 +1697,8 @@ mod ui_tests {
         cx.update_window(window, |_, window, cx| {
             app.update(cx, |app, cx| {
                 app.local_models.push(tiny_model());
-                app.selected_model_path = Some("C:/ui-test/tiny.gguf".into());
+                app.profile_session
+                    .select_path(Some("C:/ui-test/tiny.gguf".into()));
                 app.context_input
                     .update(cx, |input, cx| input.set_value("8192", window, cx));
                 app.cache_k_select.update(cx, |select, cx| {
@@ -1725,7 +1720,8 @@ mod ui_tests {
         cx.update_window(window, |_, window, cx| {
             app.update(cx, |app, cx| {
                 app.local_models.push(tiny_model());
-                app.selected_model_path = Some("C:/ui-test/tiny.gguf".into());
+                app.profile_session
+                    .select_path(Some("C:/ui-test/tiny.gguf".into()));
                 seed_instance(app, 1, "C:/ui-test/tiny.gguf", RuntimePhase::Ready);
                 app.show_launcher = true;
                 cx.notify();
@@ -1735,7 +1731,7 @@ mod ui_tests {
             window.render_frame(cx);
             assert_eq!(app.read(cx).active_tab, Tab::Models);
             assert_eq!(
-                app.read(cx).selected_model_path.as_deref(),
+                app.read(cx).selected_model_path(),
                 Some("C:/ui-test/tiny.gguf")
             );
 
@@ -1853,7 +1849,7 @@ mod ui_tests {
             window.render_frame(cx);
             assert_eq!(app.read(cx).active_tab, Tab::Models);
             assert_eq!(
-                app.read(cx).selected_model_path.as_deref(),
+                app.read(cx).selected_model_path(),
                 Some("C:/ui-test/tiny.gguf")
             );
 
@@ -2096,11 +2092,8 @@ mod ui_tests {
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             let state = app.read(cx);
-            assert_eq!(
-                state.selected_model_path.as_deref(),
-                Some(model_path.as_str())
-            );
-            let set = state.model_profiles.as_ref().expect("profiles loaded");
+            assert_eq!(state.selected_model_path(), Some(model_path.as_str()));
+            let set = state.model_profiles().expect("profiles loaded");
             assert_eq!(set.active_profile().name, "Long context");
             assert_eq!(set.profiles.len(), 2);
             let rows = state
@@ -2432,6 +2425,38 @@ mod ui_tests {
         assert_eq!(reloaded.active_profile().config.context_size, 16384);
     }
 
+    #[gpui_kit::test]
+    fn models_dirty_switch_blocks_model_change(cx: &mut TestAppContext) {
+        let dirs = TestDirs::new("models-dirty-switch");
+        let alpha = dirs.models_dir.join("alpha.gguf");
+        let alpha_str = alpha.to_string_lossy().to_string();
+        let (window, app) = open_test_app_with_size(cx, &dirs, size(px(1400.), px(1200.)));
+        cx.update_window(window, |_, window, cx| {
+            window.click("nav-models", cx);
+            seed_models(&app, cx, &dirs.models_dir, &["alpha.gguf", "beta.gguf"]);
+            window.render_frame(cx);
+            window.click(("model-row", 0usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).selected_model_path(), Some(alpha_str.as_str()));
+            app.update(cx, |app, cx| {
+                app.context_input
+                    .update(cx, |input, cx| input.set_value("16384", window, cx));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.click(("model-row", 4usize), cx);
+            window.render_frame(cx);
+            assert_eq!(app.read(cx).selected_model_path(), Some(alpha_str.as_str()));
+            assert_eq!(app.read(cx).context_input.read(cx).value(), "16384");
+            assert_eq!(window.find_all("notification").len(), 1);
+        })
+        .unwrap();
+    }
+
     fn write_tiny_gguf(path: &Path, context_length: u32) {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"GGUF");
@@ -2498,7 +2523,7 @@ mod ui_tests {
             window.render_frame(cx);
             assert_eq!(app.read(cx).context_input.read(cx).value(), "16384");
             assert_eq!(
-                app.read(cx).selected_model_path.as_deref(),
+                app.read(cx).selected_model_path(),
                 Some(model_path_str.as_str())
             );
 
@@ -2606,10 +2631,7 @@ mod ui_tests {
             window.click(("profile-row", 4usize), cx);
             window.render_frame(cx);
             assert_eq!(
-                app.read(cx)
-                    .model_profiles
-                    .as_ref()
-                    .map(|p| p.active_id.as_str()),
+                app.read(cx).model_profiles().map(|p| p.active_id.as_str()),
                 Some("fast")
             );
             assert_eq!(app.read(cx).context_input.read(cx).value(), "8192");
@@ -2628,10 +2650,7 @@ mod ui_tests {
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(
-                app.read(cx)
-                    .model_profiles
-                    .as_ref()
-                    .map(|p| p.profiles.len()),
+                app.read(cx).model_profiles().map(|p| p.profiles.len()),
                 Some(2)
             );
             app.update(cx, |app, cx| {
@@ -2647,16 +2666,12 @@ mod ui_tests {
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(
-                app.read(cx)
-                    .model_profiles
-                    .as_ref()
-                    .map(|p| p.profiles.len()),
+                app.read(cx).model_profiles().map(|p| p.profiles.len()),
                 Some(3)
             );
             assert_eq!(
                 app.read(cx)
-                    .model_profiles
-                    .as_ref()
+                    .model_profiles()
                     .map(|p| p.active_profile().name.as_str()),
                 Some("Long")
             );
@@ -2688,8 +2703,7 @@ mod ui_tests {
             window.render_frame(cx);
             assert!(
                 app.read(cx)
-                    .model_profiles
-                    .as_ref()
+                    .model_profiles()
                     .is_some_and(|p| p.profiles.iter().any(|x| x.name == "Fast"))
             );
             app.update(cx, |app, cx| {
@@ -2706,8 +2720,7 @@ mod ui_tests {
             window.render_frame(cx);
             assert!(
                 app.read(cx)
-                    .model_profiles
-                    .as_ref()
+                    .model_profiles()
                     .is_some_and(|p| p.profiles.iter().any(|x| x.name == "Turbo"))
             );
 
@@ -2731,10 +2744,7 @@ mod ui_tests {
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(
-                app.read(cx)
-                    .model_profiles
-                    .as_ref()
-                    .map(|p| p.profiles.len()),
+                app.read(cx).model_profiles().map(|p| p.profiles.len()),
                 Some(3)
             );
             let turbo_ix = app
@@ -2756,7 +2766,7 @@ mod ui_tests {
         cx.run_until_parked();
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
-            let profiles = app.read(cx).model_profiles.as_ref().expect("profiles");
+            let profiles = app.read(cx).model_profiles().expect("profiles");
             assert_eq!(profiles.profiles.len(), 2);
             assert!(profiles.profiles.iter().any(|p| p.name == "Long"));
             assert!(!profiles.profiles.iter().any(|p| p.name == "Turbo"));

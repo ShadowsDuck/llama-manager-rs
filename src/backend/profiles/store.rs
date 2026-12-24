@@ -264,6 +264,7 @@ pub fn set_active_profile(profiles: &mut ModelProfiles, id: &str) -> Result<(), 
     }
 }
 
+#[cfg(test)]
 pub fn save_model_config(
     app_data_dir: &Path,
     model_path: &Path,
