@@ -282,7 +282,12 @@ impl LogStore {
             }
         }
         let mut ordered: Vec<(SystemTime, u64, InstanceSnapshot)> = latest.into_values().collect();
-        ordered.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+        ordered.sort_by(|a, b| {
+            a.2.port
+                .cmp(&b.2.port)
+                .then_with(|| b.0.cmp(&a.0))
+                .then_with(|| b.1.cmp(&a.1))
+        });
         ordered.into_iter().map(|(_, _, snap)| snap).collect()
     }
 
@@ -991,7 +996,7 @@ mod tests {
         );
         assert_eq!(
             all.instances.iter().map(|i| i.id).collect::<Vec<_>>(),
-            vec![2, 1]
+            vec![1, 2]
         );
         assert_eq!(
             all.lines.iter().map(|l| l.raw.as_str()).collect::<Vec<_>>(),
@@ -1028,17 +1033,18 @@ mod tests {
     }
 
     #[test]
-    fn retained_instances_order_newest_first_breaking_ties_by_seq() {
+    fn retained_instances_order_by_port_then_newest_first() {
         let mut store = LogStore::new();
-        store.append_at(server(1, "A", 8080), "a1", at(10));
-        store.append_at(server(2, "B", 8081), "b1", at(10));
-        store.append_at(server(1, "A", 8080), "a2", at(10));
+        store.append_at(server(1, "A", 8082), "a1", at(10));
+        store.append_at(server(2, "B", 8080), "b1", at(10));
+        store.append_at(server(3, "C", 8081), "c1", at(20));
+        store.append_at(server(4, "D", 8080), "d1", at(10));
         let ids: Vec<u64> = store
             .retained_instances()
             .into_iter()
             .map(|i| i.id)
             .collect();
-        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(ids, vec![4, 2, 3, 1]);
     }
 
     #[test]

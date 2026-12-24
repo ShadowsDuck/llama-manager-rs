@@ -9,7 +9,7 @@
 **Status:** ready-for-human
 
 - [x] `LogQuery` accepts `instance_id: Option<u64>`; on `All`, a selected instance keeps App lines plus that instance's server lines; on `Server`, only that instance's lines; on `App`, the dropdown stays visible and disabled while remembering the selected `instance_id`
-- [x] `LogStore` exposes a single-lock view snapshot returning retained counts, filtered lines, retained instance snapshots (ordered newest-first), and clearability consistently
+- [x] `LogStore` exposes a single-lock view snapshot returning retained counts, filtered lines, retained instance snapshots (ordered by port ascending, newest-first on port ties), and clearability consistently
 - [x] Dropdown always renders in the Console Logs toolbar (disabled when 0 server instances have retained lines), showing `All instances` first and each retained instance as `:<port> <short model name>` with `(stopped)` when not running and `#<id>` only when labels collide
 - [x] Selected `instance_id` resets to `All instances` automatically when that instance no longer has retained lines in `LogStore`
 - [x] Clear scopes to the active segment + instance filter: `Server` + single instance clears only that instance immediately (no confirm); `All` + single instance clears App + that instance immediately; `Server` + `All instances` keeps its confirmation dialog
