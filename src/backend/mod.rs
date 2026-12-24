@@ -14,7 +14,6 @@ pub mod log_store;
 pub mod models_mgr;
 pub mod profiles;
 pub mod release;
-pub use release as release_mgr;
 pub mod server;
 pub mod settings;
 pub mod updater;

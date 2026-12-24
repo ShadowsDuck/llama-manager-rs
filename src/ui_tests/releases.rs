@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 fn seed_backend_dir(app_data_dir: &Path, id: &str) -> PathBuf {
     let dir = app_data_dir.join("backends").join(id);
     std::fs::create_dir_all(&dir).expect("create backend fixture dir");
-    std::fs::write(dir.join(backend::release_mgr::server_exe_name()), b"exe")
+    std::fs::write(dir.join(backend::release::server_exe_name()), b"exe")
         .expect("write dummy server exe");
     dir
 }

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::atomic_write::write_atomic;
 use super::hardware::fast_hardware_placeholder;
-use super::release_mgr::InstalledVersionInfo;
+use super::release::InstalledVersionInfo;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -267,8 +267,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&bootstrap);
     }
 
-    fn installed(id: &str, variant: &str) -> super::super::release_mgr::InstalledVersionInfo {
-        super::super::release_mgr::InstalledVersionInfo {
+    fn installed(id: &str, variant: &str) -> super::super::release::InstalledVersionInfo {
+        super::super::release::InstalledVersionInfo {
             id: id.into(),
             tag: id
                 .rsplit_once('-')
