@@ -2,7 +2,7 @@
 
 **What to build:** Once ADR 0002 phase 2 (the instance filter dropdown) ships, add a single-lock view snapshot method to `LogStore` returning segment counts, filtered lines, and clearability together so the Console Logs view cannot observe mismatched counts and rows across separate locks. Keep `log_parse` at the top level of `backend` because multiple modules share it.
 
-**Blocked by:** ADR 0002 phase 2 (instance filter dropdown)
+**Blocked by:** None — bundled with [04-instance-filter-dropdown.md](../../console-logs-redesign/issues/04-instance-filter-dropdown.md) (ADR 0002 phase 2 design settled via `grill-with-docs`)
 
 **Spec:** [spec.md](../spec.md)
 
