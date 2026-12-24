@@ -6,13 +6,13 @@
 
 **Spec:** [spec.md](../spec.md)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] A thin `profiles` entry point declares submodules and re-exports the public interface without holding implementation logic
-- [ ] The `profiles` module has no GPUI dependency
-- [ ] Filename-keyed storage, legacy single-config seeding, sidecar fallback precedence, and keeping profile files when a model is deleted are preserved (ADR 0001)
-- [ ] Corrupt primary profile files fall back to Default in memory and write a `.bak` backup without overwriting an existing backup
-- [ ] Normalization ensures an immutable Default profile exists, the active pointer is valid, and every profile matches the requested model path
-- [ ] Profile name validation enforces non-empty, no control characters, reserved Default name, and case-insensitive uniqueness; Default cannot be renamed or deleted, and deleting the active profile falls back to Default
-- [ ] In-module temp-directory tests exercise all persistence, seeding, backup, normalization, and CRUD validation rules without opening a desktop window
-- [ ] Existing app and headless UI tests pass unchanged; `cargo test --offline`, `cargo clippy --offline --all-targets`, and `cargo fmt --check` show no regressions vs baseline
+- [x] A thin `profiles` entry point declares submodules and re-exports the public interface without holding implementation logic
+- [x] The `profiles` module has no GPUI dependency
+- [x] Filename-keyed storage, legacy single-config seeding, sidecar fallback precedence, and keeping profile files when a model is deleted are preserved (ADR 0001)
+- [x] Corrupt primary profile files fall back to Default in memory and write a `.bak` backup without overwriting an existing backup
+- [x] Normalization ensures an immutable Default profile exists, the active pointer is valid, and every profile matches the requested model path
+- [x] Profile name validation enforces non-empty, no control characters, reserved Default name, and case-insensitive uniqueness; Default cannot be renamed or deleted, and deleting the active profile falls back to Default
+- [x] In-module temp-directory tests exercise all persistence, seeding, backup, normalization, and CRUD validation rules without opening a desktop window
+- [x] Existing app and headless UI tests pass unchanged; `cargo test --offline`, `cargo clippy --offline --all-targets`, and `cargo fmt --check` show no regressions vs baseline

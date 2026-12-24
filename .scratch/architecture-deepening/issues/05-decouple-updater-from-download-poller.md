@@ -6,10 +6,10 @@
 
 **Spec:** [spec.md](../spec.md)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Download polling writes progress only to its caller-supplied target/sink; installing a backend release never mutates app self-update state
-- [ ] `UpdateState` owns update phase transitions and exposes a single status summary projection covering normal states and digest warnings
-- [ ] The Settings UI renders `UpdateState`'s projection directly with duplicated status and digest-warning branching removed
-- [ ] Unit tests verify download progress isolation across release vs app-update targets and verify `UpdateState` summary outputs for each phase and digest warning
-- [ ] Existing headless UI tests for Settings updates and Releases remain green; `cargo test --offline`, `cargo clippy --offline --all-targets`, and `cargo fmt --check` show no regressions vs baseline
+- [x] Download polling writes progress only to its caller-supplied target/sink; installing a backend release never mutates app self-update state
+- [x] `UpdateState` owns update phase transitions and exposes a single status summary projection covering normal states and digest warnings
+- [x] The Settings UI renders `UpdateState`'s projection directly with duplicated status and digest-warning branching removed
+- [x] Unit tests verify download progress isolation across release vs app-update targets and verify `UpdateState` summary outputs for each phase and digest warning
+- [x] Existing headless UI tests for Settings updates and Releases remain green; `cargo test --offline`, `cargo clippy --offline --all-targets`, and `cargo fmt --check` show no regressions vs baseline
