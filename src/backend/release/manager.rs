@@ -5,7 +5,8 @@ use std::sync::{Arc, atomic::AtomicBool};
 
 use super::archive::{extract_archive, is_supported_archive};
 use crate::backend::download;
-use crate::backend::models_mgr::{DownloadProgress, format_bytes};
+use crate::backend::log_parse::format_bytes;
+use crate::backend::models_mgr::DownloadProgress;
 use crate::backend::settings::AppSettings;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

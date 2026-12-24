@@ -25,7 +25,7 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tabs = self.render_instance_tabs(cx);
-        let hero = if self.show_launcher || self.instances.is_empty() {
+        let hero = if self.show_launcher || self.supervisor.is_empty() {
             self.render_launcher(window, cx).into_any_element()
         } else {
             self.render_detail(cx).into_any_element()
@@ -49,7 +49,7 @@ impl LlamaManagerApp {
         let accent = theme::accent();
         let muted = theme::text_muted();
 
-        for server in &self.instances {
+        for server in self.supervisor.instances() {
             let id = server.id;
             let selected = self.selected_instance == Some(id) && !self.show_launcher;
             let ready = server.is_ready();
@@ -57,7 +57,7 @@ impl LlamaManagerApp {
             let short = server.short_name.clone();
             let port = server.port;
             let status = if ready {
-                format!("{:.1} tok/s", server.metrics.predicted_tps.unwrap_or(0.0))
+                format!("{:.1} tok/s", server.metrics().predicted_tps.unwrap_or(0.0))
             } else {
                 server.state_label().to_string()
             };
@@ -136,7 +136,7 @@ impl LlamaManagerApp {
     fn render_launcher(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let plan = self.launcher_plan(cx);
         let multi = self.gpu_devices.len() > 1;
-        let has_instances = !self.instances.is_empty();
+        let has_instances = !self.supervisor.is_empty();
         let muted = theme::text_muted();
         let secondary = theme::text_secondary();
         let warn = theme::warning();
@@ -263,7 +263,7 @@ impl LlamaManagerApp {
         let context = server.context;
         let layers = server.layers;
         let kv = server.kv_type.clone();
-        let test_pending = server.test_pending;
+        let test_pending = server.test_pending();
         let muted = theme::text_muted();
         let secondary = theme::text_secondary();
         let accent = theme::accent();
@@ -418,7 +418,7 @@ impl LlamaManagerApp {
                         format!("Waiting for llama-server on port {port}…")
                     }),
             )
-            .when(server.state == crate::models::RuntimePhase::Error, |el| {
+            .when(server.state() == crate::models::RuntimePhase::Error, |el| {
                 el.child(
                     div().text_xs().text_color(negative).child(
                         "The server process exited. Check Console Logs, then start it again.",
@@ -577,10 +577,10 @@ impl LlamaManagerApp {
             .unwrap_or_default();
         let latest = selected
             .as_ref()
-            .and_then(|s| s.metrics.predicted_tps)
+            .and_then(|s| s.metrics().predicted_tps)
             .filter(|_| ready);
         let average = selected.as_ref().and_then(|s| {
-            let values: Vec<f32> = s.history.iter().copied().filter(|v| *v > 0.0).collect();
+            let values: Vec<f32> = s.history().iter().copied().filter(|v| *v > 0.0).collect();
             if values.is_empty() {
                 None
             } else {
@@ -597,7 +597,7 @@ impl LlamaManagerApp {
         let mut points: Vec<(String, f32)> = Vec::with_capacity(60);
         let history: Vec<f32> = selected
             .as_ref()
-            .map(|server| server.history.iter().copied().collect())
+            .map(|server| server.history().iter().copied().collect())
             .unwrap_or_default();
         let peak = history.iter().copied().fold(0.0, f32::max);
         let pad = 60usize.saturating_sub(history.len());
@@ -872,7 +872,7 @@ impl LlamaManagerApp {
         let devices = self.gpu_devices.clone();
         let multi = devices.len() > 1;
         let selected_id = self.selected_instance;
-        let instances: Vec<ServerInstance> = self.instances.clone();
+        let instances: Vec<ServerInstance> = self.supervisor.instances().to_vec();
         let show_ghost = self.show_launcher;
         let live = self
             .hw_live
@@ -1111,10 +1111,10 @@ impl LlamaManagerApp {
         let context_body = match selected {
             Some(server) if server.is_ready() => {
                 let percent = server.context_percent().unwrap_or(0.0);
-                let used = server.metrics.ctx_used.unwrap_or(0);
-                let total = server.metrics.ctx_total.unwrap_or(0);
-                let busy = server.metrics.busy_slots.unwrap_or(0);
-                let slots = server.metrics.total_slots.unwrap_or(0);
+                let used = server.metrics().ctx_used.unwrap_or(0);
+                let total = server.metrics().ctx_total.unwrap_or(0);
+                let busy = server.metrics().busy_slots.unwrap_or(0);
+                let slots = server.metrics().total_slots.unwrap_or(0);
                 v_flex()
                     .w_full()
                     .gap(px(8.))
@@ -1510,12 +1510,12 @@ type StatRow = (bool, String, Option<String>);
 
 fn stats_rows(server: &ServerInstance) -> Vec<StatRow> {
     let ready = server.is_ready();
-    let decode = server.metrics.avg_tps.filter(|_| ready);
-    let prompt = server.metrics.avg_prompt_tps.filter(|_| ready);
-    let prompt_tokens = server.metrics.prompt_tokens_total.filter(|_| ready);
-    let predicted_tokens = server.metrics.predicted_tokens_total.filter(|_| ready);
-    let read_seconds = server.metrics.prompt_seconds_total.filter(|_| ready);
-    let generate_seconds = server.metrics.predicted_seconds_total.filter(|_| ready);
+    let decode = server.metrics().avg_tps.filter(|_| ready);
+    let prompt = server.metrics().avg_prompt_tps.filter(|_| ready);
+    let prompt_tokens = server.metrics().prompt_tokens_total.filter(|_| ready);
+    let predicted_tokens = server.metrics().predicted_tokens_total.filter(|_| ready);
+    let read_seconds = server.metrics().prompt_seconds_total.filter(|_| ready);
+    let generate_seconds = server.metrics().predicted_seconds_total.filter(|_| ready);
 
     vec![
         (true, "Average speed".to_string(), None),

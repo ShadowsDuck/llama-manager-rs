@@ -184,25 +184,25 @@ pub struct ServerInstance {
     pub context: u32,
     pub kv_type: String,
     pub layers: u32,
-    pub state: RuntimePhase,
+    pub(super) state: RuntimePhase,
     pub config: ServerConfig,
     pub runtime: Arc<ServerRuntime>,
-    pub metrics: RuntimeSnapshot,
-    pub history: VecDeque<f32>,
-    pub log_memory: LogMemory,
-    pub model_memory: ModelMemory,
+    pub(super) metrics: RuntimeSnapshot,
+    pub(super) history: VecDeque<f32>,
+    pub(super) log_memory: LogMemory,
+    pub(super) model_memory: ModelMemory,
     pub model_params: Option<DetectedModelParams>,
     pub model_size: Option<u64>,
     pub memory_plan: MemoryPlan,
-    pub gpu_pid: u32,
+    pub(super) gpu_pid: u32,
     pub live: Arc<Mutex<InstanceLive>>,
-    pub sample_seq: u64,
-    pub log_version_seen: u64,
+    pub(super) sample_seq: u64,
+    pub(super) log_version_seen: u64,
     pub started_at: Instant,
-    pub test_pending: bool,
-    pub ready_logged: bool,
-    pub exit_logged: bool,
-    pub loading_warned: bool,
+    pub(super) test_pending: bool,
+    pub(super) ready_logged: bool,
+    pub(super) exit_logged: bool,
+    pub(super) loading_warned: bool,
 }
 
 /// Everything needed to register a freshly started llama-server as an
@@ -278,6 +278,37 @@ impl ServerInstance {
         self.runtime
             .started_at_elapsed()
             .unwrap_or_else(|| self.started_at.elapsed())
+    }
+
+    pub fn state(&self) -> RuntimePhase {
+        self.state
+    }
+
+    pub fn metrics(&self) -> &RuntimeSnapshot {
+        &self.metrics
+    }
+
+    pub fn history(&self) -> &VecDeque<f32> {
+        &self.history
+    }
+
+    pub fn test_pending(&self) -> bool {
+        self.test_pending
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_state_for_test(&mut self, state: RuntimePhase) {
+        self.state = state;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_metrics_for_test(&mut self, metrics: RuntimeSnapshot) {
+        self.metrics = metrics;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_pending_for_test(&mut self, pending: bool) {
+        self.test_pending = pending;
     }
 
     pub fn is_ready(&self) -> bool {

@@ -956,7 +956,11 @@ impl LlamaManagerApp {
             .model_profiles()
             .map(|set| set.active_profile().name.clone())
             .unwrap_or_else(|| "Default".to_string());
-        let is_running = self.instances.iter().any(|i| i.model_path == model.path);
+        let is_running = self
+            .supervisor
+            .instances()
+            .iter()
+            .any(|i| i.model_path == model.path);
         let lan_host = crate::backend::server::is_lan_bind_host(&self.host_input.read(cx).value());
         let same_filename = {
             let file_name = Path::new(&model.path)
@@ -1044,7 +1048,8 @@ impl LlamaManagerApp {
             let used = plan.estimate.total.unwrap_or(0);
             let actual_used = capacity.saturating_sub(plan.free.unwrap_or(capacity));
             let reserved: u64 = self
-                .instances
+                .supervisor
+                .instances()
                 .iter()
                 .filter(|server| match server.gpu {
                     Some(index) => Some(index) == gpu_index,
@@ -2458,7 +2463,8 @@ impl LlamaManagerApp {
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             let running_id =
                                                 this.selected_model_path().and_then(|path| {
-                                                    this.instances
+                                                    this.supervisor
+                                                        .instances()
                                                         .iter()
                                                         .find(|instance| {
                                                             instance.model_path == path

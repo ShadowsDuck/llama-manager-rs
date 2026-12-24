@@ -53,9 +53,8 @@ pub struct LlamaManagerApp {
 
     pub focus_handle: FocusHandle,
     pub active_tab: Tab,
-    pub instances: Vec<backend::server::ServerInstance>,
+    pub supervisor: backend::server::Supervisor,
     pub selected_instance: Option<u64>,
-    pub next_instance_id: u64,
     pub show_launcher: bool,
     pub stats_open: bool,
     pub gpu_devices: Vec<backend::server::GpuDevice>,
@@ -321,9 +320,8 @@ impl LlamaManagerApp {
 
             focus_handle: cx.focus_handle(),
             active_tab: Tab::Overview,
-            instances: Vec::new(),
+            supervisor: backend::server::Supervisor::new(),
             selected_instance: None,
-            next_instance_id: 1,
             show_launcher: true,
             stats_open: false,
             gpu_devices: Vec::new(),
@@ -827,20 +825,26 @@ impl Render for LlamaManagerApp {
             Tab::Settings => self.render_settings(window, cx).into_any_element(),
         };
 
-        let pill_label = if self.instances.is_empty() {
+        let pill_label = if self.supervisor.is_empty() {
             "No server running".to_string()
         } else {
-            let loading = self.instances.iter().filter(|i| !i.is_ready()).count();
+            let loading = self
+                .supervisor
+                .instances()
+                .iter()
+                .filter(|i| !i.is_ready())
+                .count();
             if loading > 0 {
-                format!("{} running · {} loading", self.instances.len(), loading)
+                format!("{} running · {} loading", self.supervisor.len(), loading)
             } else {
-                format!("{} running", self.instances.len())
+                format!("{} running", self.supervisor.len())
             }
         };
-        let pill_active = !self.instances.is_empty();
+        let pill_active = !self.supervisor.is_empty();
         let is_models_tab = matches!(self.active_tab, Tab::Models);
         let models_instance = self.selected_model_path().and_then(|path| {
-            self.instances
+            self.supervisor
+                .instances()
                 .iter()
                 .find(|instance| instance.model_path == path)
                 .map(|instance| (instance.id, instance.is_ready()))
@@ -1300,8 +1304,8 @@ mod ui_tests {
             gpu_pid: 0,
             live: Arc::new(Mutex::new(backend::server::InstanceLive::default())),
         });
-        instance.state = state;
-        app.instances.push(instance);
+        instance.set_state_for_test(state);
+        app.supervisor.push_for_test(instance);
     }
 
     fn tiny_model() -> LocalModel {
@@ -1326,7 +1330,7 @@ mod ui_tests {
                 Some("No server running")
             );
             assert_eq!(window.find("topbar-stop-all").disabled(), Some(true));
-            assert!(app.read(cx).instances.is_empty());
+            assert!(app.read(cx).supervisor.is_empty());
         })
         .unwrap();
     }
@@ -1401,7 +1405,10 @@ mod ui_tests {
             );
 
             app.update(cx, |app, cx| {
-                app.instances[0].state = RuntimePhase::Ready;
+                app.supervisor
+                    .first_mut_for_test()
+                    .unwrap()
+                    .set_state_for_test(RuntimePhase::Ready);
                 cx.notify();
             });
             window.render_frame(cx);
@@ -1483,7 +1490,7 @@ mod ui_tests {
 
             window.click("topbar-stop-all", cx);
 
-            assert!(app.read(cx).instances.is_empty());
+            assert!(app.read(cx).supervisor.is_empty());
             assert_eq!(
                 window.find("topbar-status-pill").label(),
                 Some("No server running")
@@ -1617,7 +1624,7 @@ mod ui_tests {
                 PathBuf::from(&app.app_settings.app_data_dir),
                 dirs.app_data_dir
             );
-            assert!(app.instances.is_empty());
+            assert!(app.supervisor.is_empty());
             assert!(!app.models_loading);
             assert!(!app.releases_loading);
         })
@@ -1661,7 +1668,7 @@ mod ui_tests {
             window.click("launcher-start", cx);
             window.render_frame(cx);
             assert_eq!(window.find_all("notification").len(), 1);
-            assert!(app.read(cx).instances.is_empty());
+            assert!(app.read(cx).supervisor.is_empty());
             assert!(!app.read(cx).lan_start_pending);
         })
         .unwrap();
@@ -1685,7 +1692,7 @@ mod ui_tests {
             window.render_frame(cx);
             assert_eq!(window.find_all("notification").len(), 1);
             assert!(app.read(cx).lan_start_pending);
-            assert!(app.read(cx).instances.is_empty());
+            assert!(app.read(cx).supervisor.is_empty());
         })
         .unwrap();
     }
@@ -1759,13 +1766,16 @@ mod ui_tests {
                 seed_instance(app, 1, "C:/ui-test/tiny.gguf", RuntimePhase::Ready);
                 app.selected_instance = Some(1);
                 app.show_launcher = false;
-                if let Some(server) = app.instances.first_mut() {
-                    server.metrics.avg_tps = Some(42.5);
-                    server.metrics.avg_prompt_tps = Some(312.0);
-                    server.metrics.prompt_tokens_total = Some(1500.0);
-                    server.metrics.predicted_tokens_total = Some(640.0);
-                    server.metrics.prompt_seconds_total = Some(4.8);
-                    server.metrics.predicted_seconds_total = Some(15.1);
+                if let Some(server) = app.supervisor.first_mut_for_test() {
+                    server.set_metrics_for_test(backend::server::RuntimeSnapshot {
+                        avg_tps: Some(42.5),
+                        avg_prompt_tps: Some(312.0),
+                        prompt_tokens_total: Some(1500.0),
+                        predicted_tokens_total: Some(640.0),
+                        prompt_seconds_total: Some(4.8),
+                        predicted_seconds_total: Some(15.1),
+                        ..Default::default()
+                    });
                 }
                 app.focus_handle.focus(window, cx);
                 cx.notify();
@@ -1814,8 +1824,8 @@ mod ui_tests {
             );
 
             app.update(cx, |app, cx| {
-                if let Some(server) = app.instances.first_mut() {
-                    server.state = RuntimePhase::Ready;
+                if let Some(server) = app.supervisor.first_mut_for_test() {
+                    server.set_state_for_test(RuntimePhase::Ready);
                     server.host = "127.0.0.1".into();
                     server.port = 8080;
                 }
@@ -1825,8 +1835,8 @@ mod ui_tests {
             assert_ne!(window.find(("test-request", 1usize)).disabled(), Some(true));
 
             app.update(cx, |app, cx| {
-                if let Some(server) = app.instances.first_mut() {
-                    server.test_pending = true;
+                if let Some(server) = app.supervisor.first_mut_for_test() {
+                    server.set_test_pending_for_test(true);
                 }
                 cx.notify();
             });

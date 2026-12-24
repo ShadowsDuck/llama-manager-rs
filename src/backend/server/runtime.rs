@@ -448,6 +448,86 @@ impl Drop for ServerRuntime {
 }
 
 #[cfg(test)]
+#[derive(Default)]
+pub(super) struct FakeState {
+    pub(super) spawned_args: Vec<String>,
+    pub(super) spawned_bin_dir: Option<PathBuf>,
+    pub(super) exit: Option<String>,
+    pub(super) graceful_stops: usize,
+    pub(super) force_terminates: usize,
+}
+
+#[cfg(test)]
+pub(super) struct FakeAdapter {
+    pub(super) state: Arc<Mutex<FakeState>>,
+    pub(super) help: String,
+    pub(super) port_free: bool,
+    pub(super) spawn_error: Option<String>,
+    pub(super) warnings: Vec<String>,
+}
+
+#[cfg(test)]
+impl RuntimeAdapter for FakeAdapter {
+    fn port_available(&self, _host: &str, _port: u16) -> bool {
+        self.port_free
+    }
+
+    fn port_conflict_message(&self, port: u16) -> String {
+        format!("port {port} busy")
+    }
+
+    fn fetch_help(&self, _exe: &Path) -> String {
+        self.help.clone()
+    }
+
+    fn spawn(&self, request: SpawnRequest<'_>) -> Result<SpawnedChild, String> {
+        if let Some(error) = &self.spawn_error {
+            return Err(error.clone());
+        }
+        {
+            let mut state = self.state.lock().unwrap();
+            state.spawned_args = request.args.to_vec();
+            state.spawned_bin_dir = Some(request.bin_dir.to_path_buf());
+            state.exit = None;
+        }
+        Ok(SpawnedChild {
+            process: Box::new(FakeProcess {
+                pid: 4242,
+                state: self.state.clone(),
+            }),
+            warnings: self.warnings.clone(),
+        })
+    }
+}
+
+#[cfg(test)]
+struct FakeProcess {
+    pid: u32,
+    state: Arc<Mutex<FakeState>>,
+}
+
+#[cfg(test)]
+impl ManagedProcess for FakeProcess {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    fn try_wait(&mut self) -> Result<Option<String>, String> {
+        Ok(self.state.lock().unwrap().exit.clone())
+    }
+
+    fn graceful_stop(&mut self, _timeout: Duration) {
+        let mut state = self.state.lock().unwrap();
+        state.graceful_stops += 1;
+        state.exit = Some("stopped".into());
+    }
+
+    fn force_terminate(&mut self) {
+        self.state.lock().unwrap().force_terminates += 1;
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::backend::log_store::{LogQuery, LogSegment};
@@ -480,81 +560,6 @@ mod tests {
         store.lock().unwrap().clear(LogSegment::All);
         assert!(store.lock().unwrap().is_empty());
         assert!(store.lock().unwrap().version() > after_append);
-    }
-
-    #[derive(Default)]
-    struct FakeState {
-        spawned_args: Vec<String>,
-        spawned_bin_dir: Option<PathBuf>,
-        exit: Option<String>,
-        graceful_stops: usize,
-        force_terminates: usize,
-    }
-
-    struct FakeAdapter {
-        state: Arc<Mutex<FakeState>>,
-        help: String,
-        port_free: bool,
-        spawn_error: Option<String>,
-        warnings: Vec<String>,
-    }
-
-    impl RuntimeAdapter for FakeAdapter {
-        fn port_available(&self, _host: &str, _port: u16) -> bool {
-            self.port_free
-        }
-
-        fn port_conflict_message(&self, port: u16) -> String {
-            format!("port {port} busy")
-        }
-
-        fn fetch_help(&self, _exe: &Path) -> String {
-            self.help.clone()
-        }
-
-        fn spawn(&self, request: SpawnRequest<'_>) -> Result<SpawnedChild, String> {
-            if let Some(error) = &self.spawn_error {
-                return Err(error.clone());
-            }
-            {
-                let mut state = self.state.lock().unwrap();
-                state.spawned_args = request.args.to_vec();
-                state.spawned_bin_dir = Some(request.bin_dir.to_path_buf());
-                state.exit = None;
-            }
-            Ok(SpawnedChild {
-                process: Box::new(FakeProcess {
-                    pid: 4242,
-                    state: self.state.clone(),
-                }),
-                warnings: self.warnings.clone(),
-            })
-        }
-    }
-
-    struct FakeProcess {
-        pid: u32,
-        state: Arc<Mutex<FakeState>>,
-    }
-
-    impl ManagedProcess for FakeProcess {
-        fn pid(&self) -> u32 {
-            self.pid
-        }
-
-        fn try_wait(&mut self) -> Result<Option<String>, String> {
-            Ok(self.state.lock().unwrap().exit.clone())
-        }
-
-        fn graceful_stop(&mut self, _timeout: Duration) {
-            let mut state = self.state.lock().unwrap();
-            state.graceful_stops += 1;
-            state.exit = Some("stopped".into());
-        }
-
-        fn force_terminate(&mut self) {
-            self.state.lock().unwrap().force_terminates += 1;
-        }
     }
 
     fn runtime_fixture(name: &str) -> (PathBuf, PathBuf, PathBuf) {
