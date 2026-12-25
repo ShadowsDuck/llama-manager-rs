@@ -10,7 +10,7 @@ Install llama.cpp backends, organise your `.gguf` models, tune `llama-server` fo
 and run one or more local inference servers — from a single window. No Electron, no WebView:
 built in Rust 2024 on [GPUI Kit](https://gpui.rs), with a dark, dense, desktop-first interface.
 
-![Version](https://img.shields.io/badge/version-0.1.0-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.1.1-blue?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
@@ -28,7 +28,7 @@ you already have on disk, setting context / GPU layers / sampling per model, sta
 in the app — `llama-server`'s own WebUI opens in your browser.
 
 > [!WARNING]
-> Version 0.1.0 targets **Windows x64**. Linux and macOS builds exist but are incomplete.
+> Version 0.1.1 targets **Windows x64**. Linux and macOS builds exist but are incomplete.
 > The release executable is unsigned, so Windows SmartScreen may show a warning on first run.
 
 ## Download & run
@@ -52,57 +52,71 @@ need llama.cpp installed beforehand — backends are downloaded and managed by t
 - Browses `ggml-org/llama.cpp` GitHub releases and preselects the asset that matches your
   hardware (CUDA, Vulkan, ROCm, Metal, or CPU).
 - One-click download, extraction, and install — including CUDA runtime DLLs where required.
-- Keep several versions side by side, switch the active one, or uninstall old builds.
+- Keep several versions side by side, switch the active one, or uninstall old builds
+  (with confirmation).
 - Verifies that `llama-server` is actually present before a backend can be used.
 
 ### Models
 
-- Scans your models directory for `.gguf` files (subfolders included).
-- Link existing `.gguf` files **in place** — nothing is copied or moved. Files are validated
-  before being registered, and `*mmproj*` vision projectors are kept out of the model list.
+- Scans your models directory for `.gguf` files (subfolders included); search and sort the
+  model table.
+- Link existing `.gguf` files **in place** with **Add file** or drag-and-drop — nothing is
+  copied or moved. Choose the models folder to scan it directly; files are validated before
+  being registered, and `*mmproj*` vision projectors are kept out of the model list.
 - Reads GGUF metadata (architecture, context length, quantisation) to suggest sane starting
   values, including a **Fit to VRAM** action that lowers context to fit your free VRAM.
 
 ### Configuration (per model, saved to disk)
 
 Settings are stored per model as named **profiles**, restored automatically when you select
-that model again. Launcher presets (*Default*, *Long context*, *Fast*) give quick starting points.
+that model again; the active profile name is shown in the Models panel header. Launcher
+presets (*Default*, *Long context*, *Fast*) give quick starting points, and profiles can be
+created, renamed, and deleted (with confirmation).
 
 - **Sampling** — temperature, top-p/top-k, min-p, typical-p, repeat/presence/frequency
   penalties, seed, max predicted tokens.
 - **Memory & performance** — context size, GPU layers, batch sizes, flash attention,
   KV cache types (`f16` / `q8_0` / `q4_0`), thread counts, mlock / no-mmap.
 - **Concurrency** — parallel slots, continuous batching, HTTP/batch threads, embeddings,
-  Prometheus metrics.
+  Prometheus metrics, host/port.
 - **Multi-GPU & RoPE** — main GPU, split mode, device list, RoPE scale and frequency base.
 - **Advanced** — vision projector (`--mmproj`), speculative decoding with a draft model,
-  reasoning format/effort, Jinja chat templates, router mode (`--models-path`),
-  and free-form extra `llama-server` arguments.
+  LoRA adapters, reasoning format/effort, Jinja chat templates, router mode (`--models-path`),
+  and free-form extra `llama-server` arguments. Context, port, and extra args are validated
+  inline, and flags managed by the app are refused in extra args.
 - Launch command preview (copyable) so you can see exactly what will run.
 
 ### Running servers (Overview page)
 
-- Start, stop, and restart `llama-server` instances with the configured arguments.
-  Run several instances side by side (`+ Add model`); each gets its own port.
-- Live metrics per instance: prompt/decode **tok/s**, GPU memory per device, status pill
-  in the top bar, and **Stop all** when you need everything down now.
+- Start and stop `llama-server` instances with the configured arguments, from Overview or
+  the Models panel header. Run several instances side by side (`+ Add model`); each gets
+  its own port.
+- Live metrics per instance: prompt/decode **tok/s**, GPU memory per device, context usage,
+  status pill in the top bar, and **Stop all** (with confirmation) when you need everything
+  down now.
 - **Open WebUI** opens the chat interface served by `llama-server` in your default browser.
+- Starting a server bound to a LAN address asks for confirmation first.
 - On Windows, servers run inside a **Job Object**, so closing or crashing the app cannot
   leave an orphaned `llama-server` behind. If a port is busy, the owning process is resolved
   for you. A single-instance lock prevents two copies fighting over ports and settings.
 
 ### Console Logs
 
-- One unified, full-height log stream for app and server output, stamped with receive time,
-  source, and `WARN` / `ERROR` badges. Copy lines or clear the view.
+- Full-height stream for app and server output in **All**, **App**, and **Server** views,
+  stamped with receive time, source, and `WARN` / `ERROR` badges.
+- Search by category or message, filter by level, and on the Server view filter by server
+  instance (including stopped instances); copy or save the currently filtered lines.
+- Clear the current view or selected instance with confirmation, and expand launch lines
+  with **Show command**.
 
 ### Hardware & updates
 
 - CPU, GPU, and VRAM detection shown in the sidebar footer, so the recommended backend
   always matches the machine you are on.
-- **Self-update (Windows release builds):** the app checks GitHub for new versions,
-  verifies the SHA-256 digest when the release publishes one, stages the update, and
-  applies it on restart. Auto-check can be turned off in Settings.
+- **Self-update (Windows release builds):** the app checks GitHub for new versions on
+  launch and daily, verifies the SHA-256 digest when the release publishes one, stages the
+  update without restarting, and applies it on restart. Auto-update can be turned off in
+  Settings.
 
 ### Portable mode
 
@@ -117,11 +131,14 @@ platform, GPU, active backend, and VRAM.
 
 | Page | What it is for |
 |---|---|
-| **Overview** | Start/stop servers, instance tabs, tok/s and GPU-memory metrics, endpoint + Open WebUI |
+| **Overview** | Start/stop servers, instance tabs, tok/s and GPU-memory cards, endpoint + Open WebUI |
 | **Models** | Your `.gguf` library, linking external files, per-model profiles and all server settings |
-| **Console Logs** | Unified app + server log stream |
+| **Console Logs** | App and server log stream with search, level, and instance filters |
 | **Runtimes** | llama.cpp releases: install, switch, and uninstall backend builds |
 | **Settings** | Models dir, app data dir, default model, and app updates |
+
+Keyboard shortcuts: `Ctrl+1`–`Ctrl+5` switch pages, `Ctrl+F` focuses search on Models and
+Console Logs, and `Esc` closes the Overview Stats popover.
 
 ## Getting started
 
@@ -164,7 +181,8 @@ Everything else lives in the app data directory, which you can change in Setting
 
 > [!NOTE]
 > Changing the app data directory does not move existing contents — the app keeps using
-> the new location from the next launch if the folder exists and is usable.
+> the new location from the next launch if the folder exists and is usable. Directory
+> paths in Settings are read-only; use **Browse** to change one and **Explorer** to open it.
 
 ## Build from source
 
@@ -179,22 +197,35 @@ The executable is `target\release\llama-manager-rs.exe`. For development:
 
 ```powershell
 cargo run --release --offline
-cargo check --offline --all-targets
 cargo test --offline
 cargo clippy --offline --all-targets
 cargo fmt --check
 ```
 
+Headless UI integration tests live under `src/ui_tests/` and run with `cargo test --offline`.
+
 ## Project layout
 
 ```text
 src/
-├─ main.rs               # app state, window shell (sidebar, topbar, toasts)
-├─ backend_actions.rs    # commands: start/stop, import, install, update
+├─ main.rs               # app state, window shell (sidebar, topbar, toasts), shortcuts
 ├─ models.rs             # view models and defaults
-├─ backend/              # server/process supervision, GitHub releases, GGUF parsing,
-│                        # hardware detection, settings, updater, job object, instance lock
-└─ ui/                   # overview, models, logs, releases, settings, theme
+├─ backend/              # settings, hardware, GGUF metadata, model catalog, logs, updater,
+│                        # atomic file writes, job object, instance lock
+│  ├─ profiles/          # per-model profile store and save session
+│  ├─ release/           # llama.cpp release downloads, archive extraction, installs
+│  └─ server/            # launch args, runtime spawn/stop, supervisor, metrics, instances
+├─ backend_actions/      # feature commands: server, models, profiles, config, releases, updater
+├─ ui/                   # theme, shared widgets, and page views
+│  ├─ overview/          # launcher, instance detail, speed/memory charts, recent logs
+│  ├─ models/            # model table, profiles card, settings panel
+│  ├─ logs.rs            # Console Logs page
+│  ├─ releases.rs        # Runtimes page
+│  └─ settings.rs        # Settings page
+└─ ui_tests/             # headless UI integration tests and harness
+
+resources/               # app icon and Windows resource script (build.rs)
+docs/                    # overview screenshot, ADRs, design demos
 ```
 
 See [`AGENTS.md`](AGENTS.md) for development workflow and constraints.
