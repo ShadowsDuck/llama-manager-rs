@@ -421,7 +421,7 @@ pub fn repair_active_backend(
         chosen_id,
         chosen_variant
     ));
-    settings.activate_version(&chosen_id, &installed);
+    settings.activate_version(&chosen_id, &[(&chosen_id, &chosen_variant)]);
     lines
 }
 
@@ -457,7 +457,11 @@ pub fn reconcile_releases(
     match request {
         ReconcileRequest::Activate { id } => {
             let versions = get_installed_versions(app_data_dir, &settings.active_version);
-            if !settings.activate_version(id, &versions) {
+            let choices: Vec<(&str, &str)> = versions
+                .iter()
+                .map(|v| (v.id.as_str(), v.variant.as_str()))
+                .collect();
+            if !settings.activate_version(id, &choices) {
                 return Err(format!("Backend version {id} is not installed"));
             }
             changed = true;

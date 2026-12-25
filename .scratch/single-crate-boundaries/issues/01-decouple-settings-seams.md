@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Application settings no longer imports or calls hardware detection helpers to construct default settings
-- [ ] Version activation on application settings accepts only the version identifier and variant rather than the full release installed-version record
-- [ ] Existing callers compile cleanly against the narrowed settings interface without widening visibility for tests
-- [ ] In-module unit tests cover default settings creation and version activation (matching and missing version ids) without requiring hardware probing or release records
-- [ ] Offline verification (`cargo test --offline`, `cargo clippy --offline --all-targets`, `cargo fmt --check`) matches or improves on baseline with no new warnings
+- [x] Application settings no longer imports or calls hardware detection helpers to construct default settings
+- [x] Version activation on application settings accepts only the version identifier and variant rather than the full release installed-version record
+- [x] Existing callers compile cleanly against the narrowed settings interface without widening visibility for tests
+- [x] In-module unit tests cover default settings creation and version activation (matching and missing version ids) without requiring hardware probing or release records
+- [x] Offline verification (`cargo test --offline`, `cargo clippy --offline --all-targets`, `cargo fmt --check`) matches or improves on baseline with no new warnings
