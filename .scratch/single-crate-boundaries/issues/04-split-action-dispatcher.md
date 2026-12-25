@@ -4,10 +4,10 @@
 
 **Blocked by:** 01: Decouple settings from hardware and release structs, 02: Extract OS file identity and symlink helpers from models manager, 03: Narrow download transport boundary for app self-updater
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The action dispatcher is organized as a directory module with cohesive feature submodules rather than a single multi-thousand-line file
-- [ ] Each submodule owns one clear feature area (shared helpers, server, models, profiles, config, releases, updater) with no unnecessary tiny pass-through files
-- [ ] Module visibility stays as narrow as possible and no production visibility is widened solely for tests
-- [ ] Existing in-module unit tests move alongside the feature helpers they test and all existing unit and headless UI integration tests pass without behavioral change
-- [ ] Offline verification (`cargo test --offline`, `cargo clippy --offline --all-targets`, `cargo fmt --check`) matches or improves on baseline with no new warnings
+- [x] The action dispatcher is organized as a directory module with cohesive feature submodules rather than a single multi-thousand-line file
+- [x] Each submodule owns one clear feature area (shared helpers, server, models, profiles, config, releases, updater) with no unnecessary tiny pass-through files
+- [x] Module visibility stays as narrow as possible and no production visibility is widened solely for tests
+- [x] Existing in-module unit tests move alongside the feature helpers they test and all existing unit and headless UI integration tests pass without behavioral change
+- [x] Offline verification (`cargo test --offline`, `cargo clippy --offline --all-targets`, `cargo fmt --check`) matches or improves on baseline with no new warnings
