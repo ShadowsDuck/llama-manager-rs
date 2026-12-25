@@ -17,6 +17,7 @@ use super::runtime::ServerRuntime;
 pub struct InstanceLive {
     pub health: HealthState,
     pub snapshot: RuntimeSnapshot,
+    pub sampled_at: Option<Instant>,
     /// Increments whenever a fresh metrics snapshot is written, so the UI
     /// thread only appends one chart point per scrape.
     pub seq: u64,
@@ -27,6 +28,7 @@ impl Default for InstanceLive {
         Self {
             health: HealthState::Unreachable,
             snapshot: RuntimeSnapshot::default(),
+            sampled_at: None,
             seq: 0,
         }
     }
@@ -197,6 +199,7 @@ pub struct ServerInstance {
     pub(super) gpu_pid: u32,
     pub live: Arc<Mutex<InstanceLive>>,
     pub(super) sample_seq: u64,
+    pub(super) last_sample_at: Option<Instant>,
     pub(super) log_version_seen: u64,
     pub started_at: Instant,
     pub(super) test_pending: bool,
@@ -261,6 +264,7 @@ impl ServerInstance {
             gpu_pid,
             live,
             sample_seq: 0,
+            last_sample_at: None,
             log_version_seen: 0,
             started_at: Instant::now(),
             test_pending: false,
