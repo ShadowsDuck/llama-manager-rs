@@ -136,7 +136,7 @@ impl LlamaManagerApp {
                             .test_support()
                             .w_full()
                             .p(px(16.))
-                            .rounded(px(8.))
+                            .rounded(crate::ui::theme::RADIUS_CARD)
                             .bg(bg_input())
                             .border_1()
                             .border_color(border_subtle())
@@ -163,7 +163,7 @@ impl LlamaManagerApp {
                                     .justify_between()
                                     .items_center()
                                     .gap(px(8.))
-                                    .rounded(px(8.))
+                                    .rounded(crate::ui::theme::RADIUS_CARD)
                                     .bg(if v.active {
                                         crate::ui::theme::raised()
                                     } else {
@@ -190,10 +190,21 @@ impl LlamaManagerApp {
                                             )
                                             .child(
                                                 div()
+                                                    .id(("installed-ver-path", idx))
                                                     .text_xs()
                                                     .font_family("Consolas")
                                                     .text_color(theme.muted_foreground)
                                                     .truncate()
+                                                    .tooltip({
+                                                        let full = v.path.clone();
+                                                        move |window, cx| {
+                                                            let text = full.clone();
+                                                            gpui_kit::component::tooltip::Tooltip::element(
+                                                                move |_, _| div().child(text.clone()),
+                                                            )
+                                                            .build(window, cx)
+                                                        }
+                                                    })
                                                     .child(v.path.clone()),
                                             ),
                                     )
@@ -320,15 +331,15 @@ impl LlamaManagerApp {
                                                         div()
                                                             .id(("rel-current-badge", idx))
                                                             .role(Role::Status)
-                                                            .aria_label("Current")
+                                                            .aria_label("Active")
                                                             .test_support()
-                                                            .child(success_badge("Current"))
+                                                            .child(success_badge("Active"))
                                                             .into_any_element()
                                                     } else {
                                                         let vid = row_version_id.clone();
                                                         crate::ui::btn(("rel-set-current", idx))
                                                             .small()
-                                                            .label("Set current")
+                                                            .label("Set active")
                                                             .icon(LucideIcon::Check)
                                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                                 this.activate_version(&vid);
@@ -374,13 +385,13 @@ impl LlamaManagerApp {
                                     div()
                                         .id("releases-empty-guidance")
                                         .role(Role::Label)
-                                        .aria_label("Click 'Check Releases' to load available llama.cpp releases from GitHub.")
+                                        .aria_label("Click 'Check releases' to load available llama.cpp releases from GitHub.")
                                         .test_support()
                                         .w_full()
                                         .p(px(18.))
                                         .text_xs()
                                         .text_color(theme.muted_foreground)
-                                        .child("Click 'Check Releases' to load available llama.cpp releases from GitHub."),
+                                        .child("Click 'Check releases' to load available llama.cpp releases from GitHub."),
                                 )
                             }),
                     ),

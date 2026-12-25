@@ -237,11 +237,11 @@ fn releases_available_table_states_variants_and_activation_persistence(cx: &mut 
         );
         assert_eq!(
             window.find(("rel-current-badge", 0usize)).label(),
-            Some("Current")
+            Some("Active")
         );
         assert_eq!(
             window.find(("rel-set-current", 1usize)).label(),
-            Some("Set current")
+            Some("Set active")
         );
         assert_eq!(
             window.find(("install-rel", 2usize)).label(),

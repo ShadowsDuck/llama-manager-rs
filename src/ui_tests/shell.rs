@@ -35,12 +35,9 @@ fn models_topbar_action_reflects_selection_and_runtime(cx: &mut TestAppContext) 
             window.find("topbar-title").label(),
             Some(Tab::Models.title())
         );
+        assert_eq!(window.find("models-start-stop").label(), Some("Start"));
         assert_eq!(
-            window.find("topbar-model-start-stop").label(),
-            Some("Start")
-        );
-        assert_eq!(
-            window.find("topbar-model-start-stop").disabled(),
+            window.find("models-start-stop").disabled(),
             Some(true),
             "Start needs a selected model"
         );
@@ -51,26 +48,17 @@ fn models_topbar_action_reflects_selection_and_runtime(cx: &mut TestAppContext) 
             cx.notify();
         });
         window.render_frame(cx);
-        assert_eq!(
-            window.find("topbar-model-start-stop").label(),
-            Some("Start")
-        );
-        assert_ne!(
-            window.find("topbar-model-start-stop").disabled(),
-            Some(true)
-        );
+        assert_eq!(window.find("models-start-stop").label(), Some("Start"));
+        assert_ne!(window.find("models-start-stop").disabled(), Some(true));
 
         app.update(cx, |app, cx| {
             app.models_loading = true;
             cx.notify();
         });
         window.render_frame(cx);
+        assert_eq!(window.find("models-start-stop").label(), Some("Start"));
         assert_eq!(
-            window.find("topbar-model-start-stop").label(),
-            Some("Start")
-        );
-        assert_eq!(
-            window.find("topbar-model-start-stop").disabled(),
+            window.find("models-start-stop").disabled(),
             Some(true),
             "Start is disabled during a Model scan"
         );
@@ -81,14 +69,8 @@ fn models_topbar_action_reflects_selection_and_runtime(cx: &mut TestAppContext) 
             cx.notify();
         });
         window.render_frame(cx);
-        assert_eq!(
-            window.find("topbar-model-start-stop").label(),
-            Some("Loading")
-        );
-        assert_eq!(
-            window.find("topbar-model-start-stop").disabled(),
-            Some(true)
-        );
+        assert_eq!(window.find("models-start-stop").label(), Some("Loading"));
+        assert_eq!(window.find("models-start-stop").disabled(), Some(true));
 
         app.update(cx, |app, cx| {
             app.supervisor
@@ -98,11 +80,8 @@ fn models_topbar_action_reflects_selection_and_runtime(cx: &mut TestAppContext) 
             cx.notify();
         });
         window.render_frame(cx);
-        assert_eq!(window.find("topbar-model-start-stop").label(), Some("Stop"));
-        assert_ne!(
-            window.find("topbar-model-start-stop").disabled(),
-            Some(true)
-        );
+        assert_eq!(window.find("models-start-stop").label(), Some("Stop"));
+        assert_ne!(window.find("models-start-stop").disabled(), Some(true));
     })
     .unwrap();
 }

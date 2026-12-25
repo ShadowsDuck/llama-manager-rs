@@ -80,7 +80,7 @@ impl LlamaManagerApp {
             .child(
                 surface_card(cx)
                     .child(surface_header(
-                        "Models Directory & Default Model",
+                        "Models directory & default model",
                         "Configure where local GGUF models are stored and scanned on disk.",
                         LucideIcon::Layers,
                         None,
@@ -90,7 +90,7 @@ impl LlamaManagerApp {
                         v_flex()
                             .w_full()
                             .gap(px(6.))
-                            .child(div().text_xs().font_medium().child("Models Storage Directory"))
+                            .child(div().text_xs().font_medium().child("Models directory"))
                             .child(
                                 h_flex()
                                     .w_full()
@@ -115,6 +115,16 @@ impl LlamaManagerApp {
                                             .text_xs()
                                             .text_color(theme.foreground)
                                             .truncate()
+                                            .tooltip({
+                                                let full = models_dir_display.clone();
+                                                move |window, cx| {
+                                                    let text = gpui_kit::SharedString::from(full.clone());
+                                                    gpui_kit::component::tooltip::Tooltip::element(
+                                                        move |_, _| div().child(text.clone()),
+                                                    )
+                                                    .build(window, cx)
+                                                }
+                                            })
                                             .child(models_dir_display.clone()),
                                     )
                                     .child(
@@ -194,8 +204,8 @@ impl LlamaManagerApp {
             .child(
                 surface_card(cx)
                     .child(surface_header(
-                        "Application Data Directory",
-                        "Location of installed backend binaries, downloads, logs, and settings.",
+                        "App data directory",
+                        "Location of installed backend binaries, downloads, logs, and per-model profiles.",
                         LucideIcon::HardDrive,
                         None,
                         cx,
@@ -229,6 +239,16 @@ impl LlamaManagerApp {
                                             .text_xs()
                                             .text_color(theme.foreground)
                                             .truncate()
+                                            .tooltip({
+                                                let full = appdata_dir_display.clone();
+                                                move |window, cx| {
+                                                    let text = gpui_kit::SharedString::from(full.clone());
+                                                    gpui_kit::component::tooltip::Tooltip::element(
+                                                        move |_, _| div().child(text.clone()),
+                                                    )
+                                                    .build(window, cx)
+                                                }
+                                            })
                                             .child(appdata_dir_display.clone()),
                                     )
                                     .child(
@@ -292,6 +312,16 @@ impl LlamaManagerApp {
                                             .font_family("Consolas")
                                             .text_xs()
                                             .text_color(theme.muted_foreground)
+                                            .tooltip({
+                                                let full = settings_file_path.clone();
+                                                move |window, cx| {
+                                                    let text = gpui_kit::SharedString::from(full.clone());
+                                                    gpui_kit::component::tooltip::Tooltip::element(
+                                                        move |_, _| div().child(text.clone()),
+                                                    )
+                                                    .build(window, cx)
+                                                }
+                                            })
                                             .child(settings_file_path),
                                     )
                                     .when(portable_mode, |el| {

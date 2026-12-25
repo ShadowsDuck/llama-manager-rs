@@ -367,8 +367,9 @@ impl LlamaManagerApp {
             log_level_filter: LevelFilter::All,
             log_instance_filter: None,
             log_instance_options: vec![(None, "All instances".into())],
-            log_search: cx
-                .new(|cx| InputState::new(window, cx).placeholder("Search category or message")),
+            log_search: cx.new(|cx| {
+                InputState::new(window, cx).placeholder("Search category or message (Ctrl+F)")
+            }),
             log_level_select: cx.new(|cx| {
                 SelectState::new(
                     SearchableVec::new(vec![
@@ -431,7 +432,8 @@ impl LlamaManagerApp {
             draft_model_input: cx.new(|cx| {
                 InputState::new(window, cx).placeholder("No drafter model linked (Optional)")
             }),
-            models_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search models")),
+            models_search: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Search models (Ctrl+F)")),
             profiles_search: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Search profiles")),
             panel_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search settings")),
@@ -810,6 +812,13 @@ impl LlamaManagerApp {
         let muted = crate::ui::theme::text_muted();
         let hover_fg = crate::ui::theme::text_secondary();
 
+        let shortcut_hint = match tab {
+            Tab::Overview => "Ctrl+1",
+            Tab::Models => "Ctrl+2",
+            Tab::Logs => "Ctrl+3",
+            Tab::Releases => "Ctrl+4",
+            Tab::Settings => "Ctrl+5",
+        };
         let item = h_flex()
             .id(id)
             .role(Role::Button)
@@ -822,6 +831,25 @@ impl LlamaManagerApp {
             .items_center()
             .rounded(crate::ui::theme::RADIUS_FIELD)
             .cursor_pointer()
+            .tooltip(move |window, cx| {
+                let text = SharedString::from(format!("{} ({shortcut_hint})", tab.title()));
+                gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+                    div().child(text.clone())
+                })
+                .build(window, cx)
+            })
+            .focus_visible(|style| {
+                style
+                    .border_1()
+                    .border_color(crate::ui::theme::focus_ring())
+                    .shadow(vec![gpui_kit::BoxShadow {
+                        color: crate::ui::theme::focus_ring_glow(),
+                        offset: gpui_kit::point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(1.5),
+                        inset: false,
+                    }])
+            })
             .bg(if active {
                 active_bg
             } else {
@@ -876,20 +904,6 @@ impl Render for LlamaManagerApp {
             }
         };
         let pill_active = !self.supervisor.is_empty();
-        let is_models_tab = matches!(self.active_tab, Tab::Models);
-        let models_instance = self.selected_model_path().and_then(|path| {
-            self.supervisor
-                .instances()
-                .iter()
-                .find(|instance| instance.model_path == path)
-                .map(|instance| (instance.id, instance.is_ready()))
-        });
-        let models_badge_label = match self.selected_model_path() {
-            Some(path) => self.model_status_label(path),
-            None => "No model selected".to_string(),
-        };
-        let models_instance_id = models_instance.map(|(id, _)| id);
-        let models_loading = models_instance.is_some_and(|(_, ready)| !ready);
         let active_dl = self.active_download.clone();
         let staged_update = match &self.update_state.phase {
             backend::updater::UpdatePhase::Staged { version } if !self.update_ready_dismissed => {
@@ -1119,60 +1133,7 @@ impl Render for LlamaManagerApp {
                                                             );
                                                         },
                                                     )),
-                                            )
-                                            .when(is_models_tab, |row| {
-                                                let running = models_instance_id.is_some();
-                                                let mut start_btn = btn("topbar-model-start-stop")
-                                                    .small()
-                                                    .label(if models_loading {
-                                                        "Loading"
-                                                    } else if running {
-                                                        "Stop"
-                                                    } else {
-                                                        "Start"
-                                                    });
-                                                if running {
-                                                    start_btn =
-                                                        start_btn.danger().icon(LucideIcon::Square);
-                                                } else {
-                                                    start_btn = start_btn.primary();
-                                                }
-                                                if (running && models_loading)
-                                                    || (!running
-                                                        && (self.models_loading
-                                                            || self
-                                                                .selected_model_path()
-                                                                .is_none()))
-                                                {
-                                                    start_btn = start_btn.disabled(true);
-                                                }
-                                                row.child(
-                                                    div().w(px(1.)).h(px(18.)).bg(border_subtle()),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(theme.muted_foreground)
-                                                        .child(format!(
-                                                            "{} models",
-                                                            self.local_models.len()
-                                                        )),
-                                                )
-                                                .child(status_pill(
-                                                    models_badge_label.clone(),
-                                                    running && !models_loading,
-                                                ))
-                                                .child(start_btn.on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        match models_instance_id {
-                                                            Some(id) => {
-                                                                this.stop_instance(id, window, cx)
-                                                            }
-                                                            None => this.start_instance(window, cx),
-                                                        }
-                                                    },
-                                                )))
-                                            }),
+                                            ),
                                     ),
                             )
                             // View Body

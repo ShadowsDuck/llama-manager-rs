@@ -128,11 +128,23 @@ impl LlamaManagerApp {
                 .test_support()
                 .h(px(28.))
                 .px(px(12.))
-                .rounded(px(6.))
+                .rounded(theme::RADIUS_FIELD)
                 .flex()
                 .items_center()
                 .gap(px(8.))
                 .cursor_pointer()
+                .focus_visible(|style| {
+                    style
+                        .border_1()
+                        .border_color(theme::focus_ring())
+                        .shadow(vec![gpui_kit::BoxShadow {
+                            color: theme::focus_ring_glow(),
+                            offset: gpui_kit::point(px(0.), px(0.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(1.5),
+                            inset: false,
+                        }])
+                })
                 .when(active, |this| {
                     this.bg(theme::step()).text_color(theme::text_primary())
                 })
@@ -168,7 +180,7 @@ impl LlamaManagerApp {
                             .bg(theme::bg_segment())
                             .border_1()
                             .border_color(theme::border_input())
-                            .rounded(px(8.))
+                            .rounded(theme::RADIUS_CARD)
                             .p(px(2.))
                             .child(segment_button(
                                 "logs-seg-all",
@@ -516,7 +528,7 @@ impl LlamaManagerApp {
             .w_full()
             .h_full()
             .min_h_0()
-            .rounded(px(10.))
+            .rounded(theme::RADIUS_SURFACE)
             .border_1()
             .border_color(theme.border)
             .bg(theme::bg_card())
