@@ -22,8 +22,8 @@ fn topbar_idle_pill_disables_stop_all(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn models_topbar_action_reflects_selection_and_runtime(cx: &mut TestAppContext) {
-    let dirs = TestDirs::new("models-topbar-action");
+fn models_panel_omits_start_stop_action_bar(cx: &mut TestAppContext) {
+    let dirs = TestDirs::new("models-panel-no-action-bar");
     let (window, app) = open_test_app(cx, &dirs);
     app.update(cx, |app, cx| {
         app.active_tab = Tab::Models;
@@ -35,53 +35,17 @@ fn models_topbar_action_reflects_selection_and_runtime(cx: &mut TestAppContext) 
             window.find("topbar-title").label(),
             Some(Tab::Models.title())
         );
-        assert_eq!(window.find("models-start-stop").label(), Some("Start"));
-        assert_eq!(
-            window.find("models-start-stop").disabled(),
-            Some(true),
-            "Start needs a selected model"
-        );
+        assert!(window.try_find("models-start-stop").is_none());
+        assert!(window.try_find("models-panel-empty").is_some());
 
         app.update(cx, |app, cx| {
             app.profile_session
                 .select_path(Some("C:/models/alpha.gguf".into()));
+            seed_instance(app, 1, "C:/models/alpha.gguf", RuntimePhase::Ready);
             cx.notify();
         });
         window.render_frame(cx);
-        assert_eq!(window.find("models-start-stop").label(), Some("Start"));
-        assert_ne!(window.find("models-start-stop").disabled(), Some(true));
-
-        app.update(cx, |app, cx| {
-            app.models_loading = true;
-            cx.notify();
-        });
-        window.render_frame(cx);
-        assert_eq!(window.find("models-start-stop").label(), Some("Start"));
-        assert_eq!(
-            window.find("models-start-stop").disabled(),
-            Some(true),
-            "Start is disabled during a Model scan"
-        );
-
-        app.update(cx, |app, cx| {
-            app.models_loading = false;
-            seed_instance(app, 1, "C:/models/alpha.gguf", RuntimePhase::Loading);
-            cx.notify();
-        });
-        window.render_frame(cx);
-        assert_eq!(window.find("models-start-stop").label(), Some("Loading"));
-        assert_eq!(window.find("models-start-stop").disabled(), Some(true));
-
-        app.update(cx, |app, cx| {
-            app.supervisor
-                .first_mut_for_test()
-                .unwrap()
-                .set_state_for_test(RuntimePhase::Ready);
-            cx.notify();
-        });
-        window.render_frame(cx);
-        assert_eq!(window.find("models-start-stop").label(), Some("Stop"));
-        assert_ne!(window.find("models-start-stop").disabled(), Some(true));
+        assert!(window.try_find("models-start-stop").is_none());
     })
     .unwrap();
 }

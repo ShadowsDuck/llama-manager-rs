@@ -226,7 +226,7 @@ impl LlamaManagerApp {
                                             })
                                             .child(
                                                 crate::ui::btn(("rm-ver", idx))
-                                                    .small()
+                                                    .w_8()
                                                     .danger()
                                                     .icon(LucideIcon::Trash)
                                                     .tooltip(format!(
@@ -350,7 +350,7 @@ impl LlamaManagerApp {
                                                     .child({
                                                         let vid = row_version_id.clone();
                                                         crate::ui::btn(("rel-del", idx))
-                                                            .small()
+                                                            .w_8()
                                                             .danger()
                                                             .icon(LucideIcon::Trash)
                                                             .tooltip(format!("Uninstall {vid}"))

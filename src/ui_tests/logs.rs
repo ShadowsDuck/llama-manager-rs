@@ -290,6 +290,7 @@ fn logs_copy_writes_filtered_lines_and_disables_on_empty_segment(cx: &mut TestAp
     let search_id = app.read_with(cx, |app, _| ("input", app.log_search.entity_id()));
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
+        assert_eq!(window.find("logs-save").label(), Some("Save"));
         window.click("logs-copy", cx);
         assert_eq!(
             cx.read_from_clipboard()

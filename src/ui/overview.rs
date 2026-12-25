@@ -260,16 +260,29 @@ impl LlamaManagerApp {
                     .when(multi, |el| el.child(chip("Estimate on", gpu_label)))
                     .child(chip("Port", plan.port.to_string()))
                     .child(
-                        crate::ui::btn("launcher-edit-model")
-                            .xsmall()
-                            .ghost()
-                            .label("Edit model settings")
+                        div()
+                            .id("launcher-edit-model")
+                            .role(Role::Button)
+                            .aria_label("Edit model settings")
+                            .test_support()
+                            .cursor_pointer()
+                            .text_xs()
+                            .text_color(theme::text_secondary())
+                            .underline()
+                            .hover(|style| style.text_color(theme::text_primary()))
+                            .focus_visible(|style| {
+                                style
+                                    .rounded(theme::RADIUS_FIELD)
+                                    .border_1()
+                                    .border_color(theme::focus_ring())
+                            })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if let Some(path) = this.active_model_path(cx) {
                                     this.open_model_settings(&path, window, cx);
                                 }
                                 cx.notify();
-                            })),
+                            }))
+                            .child("Edit model settings"),
                     ),
             )
             .child(div().text_xs().text_color(message.1).child(message.0))
@@ -385,14 +398,27 @@ impl LlamaManagerApp {
                     .child(chip("Layers", layers.to_string()))
                     .child(chip("KV", kv))
                     .child(
-                        crate::ui::btn("detail-edit-model")
-                            .xsmall()
-                            .ghost()
-                            .label("Edit model settings")
+                        div()
+                            .id("detail-edit-model")
+                            .role(Role::Button)
+                            .aria_label("Edit model settings")
+                            .test_support()
+                            .cursor_pointer()
+                            .text_xs()
+                            .text_color(theme::text_secondary())
+                            .underline()
+                            .hover(|style| style.text_color(theme::text_primary()))
+                            .focus_visible(|style| {
+                                style
+                                    .rounded(theme::RADIUS_FIELD)
+                                    .border_1()
+                                    .border_color(theme::focus_ring())
+                            })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_model_settings(&edit_path, window, cx);
                                 cx.notify();
-                            })),
+                            }))
+                            .child("Edit model settings"),
                     ),
             )
             .child(

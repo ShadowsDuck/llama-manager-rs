@@ -102,7 +102,6 @@ pub struct LlamaManagerApp {
     pub log_instance_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub logs_pinned: bool,
     pub log_expanded: std::collections::HashSet<u64>,
-    pub collapsed_panel_groups: std::collections::HashSet<&'static str>,
     pub logs_scroll: ScrollHandle,
 
     // Sliders
@@ -392,7 +391,6 @@ impl LlamaManagerApp {
             }),
             logs_pinned: true,
             log_expanded: std::collections::HashSet::new(),
-            collapsed_panel_groups: std::collections::HashSet::new(),
             logs_scroll: ScrollHandle::new(),
 
             ngl_slider,

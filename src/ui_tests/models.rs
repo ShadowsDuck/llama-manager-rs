@@ -349,6 +349,9 @@ fn models_panel_renders_seeded_configuration(cx: &mut TestAppContext) {
         window.render_frame(cx);
         window.click("panel-advanced-sw", cx);
         window.render_frame(cx);
+        let memory_heading = window.find("panel-group:Memory");
+        assert_eq!(memory_heading.role(), Some(Role::Heading));
+        assert_eq!(memory_heading.label(), Some("Memory"));
         {
             let state = app.read(cx);
             assert_eq!(state.exec_mode, ExecMode::Custom);

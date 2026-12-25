@@ -148,7 +148,7 @@ impl LlamaManagerApp {
                                     )
                                     .child(
                                         crate::ui::btn("browse-models-dir")
-                                            .label("Browse…")
+                                            .label("Browse")
                                             .icon(LucideIcon::FolderInput)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.browse_models_dir_async(window, cx);
@@ -272,7 +272,7 @@ impl LlamaManagerApp {
                                     )
                                     .child(
                                         crate::ui::btn("browse-appdata-dir")
-                                            .label("Browse…")
+                                            .label("Browse")
                                             .icon(LucideIcon::FolderInput)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.browse_appdata_dir_async(window, cx);

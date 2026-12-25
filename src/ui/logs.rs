@@ -222,7 +222,7 @@ impl LlamaManagerApp {
                             .child(
                                 crate::ui::btn_disableable("logs-save", shown == 0)
                                     .xsmall()
-                                    .label("Save…")
+                                    .label("Save")
                                     .icon(LucideIcon::Download)
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         let text = this.current_log_export(cx);
