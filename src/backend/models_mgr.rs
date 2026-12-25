@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::atomic_write::write_atomic;
+use super::file_ops::{FileIdentity, file_identity, same_file};
 use super::log_parse::format_bytes;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -167,62 +168,6 @@ fn walk_models_dir(
             is_external: false,
         });
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum FileIdentity {
-    #[cfg(windows)]
-    Windows {
-        volume: u32,
-        index: u64,
-    },
-    #[cfg(unix)]
-    Unix {
-        dev: u64,
-        ino: u64,
-    },
-    Path(PathBuf),
-}
-
-fn file_identity(path: &Path) -> FileIdentity {
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::Foundation::HANDLE;
-        use windows_sys::Win32::Storage::FileSystem::{
-            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
-        };
-        if let Ok(file) = fs::File::open(path) {
-            let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-            let ok =
-                unsafe { GetFileInformationByHandle(file.as_raw_handle() as HANDLE, &mut info) };
-            if ok != 0 {
-                let index = ((info.nFileIndexHigh as u64) << 32) | u64::from(info.nFileIndexLow);
-                if index != 0 {
-                    return FileIdentity::Windows {
-                        volume: info.dwVolumeSerialNumber,
-                        index,
-                    };
-                }
-            }
-        }
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let Ok(meta) = fs::metadata(path) {
-            return FileIdentity::Unix {
-                dev: meta.dev(),
-                ino: meta.ino(),
-            };
-        }
-    }
-    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    FileIdentity::Path(resolved)
-}
-
-fn same_file(a: &Path, b: &Path) -> bool {
-    file_identity(a) == file_identity(b)
 }
 
 pub fn register_external_model(
@@ -472,7 +417,7 @@ mod tests {
         let target = outside.join("real-model.gguf");
         write_gguf(&target);
         let link = outside.join("linked-model.gguf");
-        if !symlink_file(&target, &link) {
+        if !super::super::file_ops::symlink_file(&target, &link) {
             #[cfg(unix)]
             panic!("symlink creation must succeed on unix");
             #[cfg(not(unix))]
@@ -580,22 +525,6 @@ mod tests {
         assert_eq!(load_registered_paths(&data).len(), 1);
 
         let _ = fs::remove_dir_all(&root);
-    }
-
-    fn symlink_file(target: &Path, link: &Path) -> bool {
-        #[cfg(windows)]
-        {
-            std::os::windows::fs::symlink_file(target, link).is_ok()
-        }
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(target, link).is_ok()
-        }
-        #[cfg(not(any(windows, unix)))]
-        {
-            let _ = (target, link);
-            false
-        }
     }
 
     fn write_gguf(path: &Path) {

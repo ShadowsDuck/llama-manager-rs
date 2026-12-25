@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use super::atomic_write::write_atomic;
-use super::hardware::fast_hardware_placeholder;
-use super::release::InstalledVersionInfo;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,13 +21,23 @@ fn default_auto_update() -> bool {
     true
 }
 
+fn default_active_backend() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "metal"
+    } else {
+        "cpu"
+    }
+}
+
 impl AppSettings {
-    pub fn activate_version(&mut self, id: &str, installed: &[InstalledVersionInfo]) -> bool {
-        let Some(target) = installed.iter().find(|v| v.id == id) else {
+    pub fn activate_version(&mut self, id: &str, installed: &[(&str, &str)]) -> bool {
+        let Some((matched_id, variant)) =
+            installed.iter().find(|(version_id, _)| *version_id == id)
+        else {
             return false;
         };
-        self.active_version = target.id.clone();
-        self.active_backend = target.variant.clone();
+        self.active_version = (*matched_id).to_string();
+        self.active_backend = (*variant).to_string();
         true
     }
 }
@@ -96,7 +104,6 @@ fn data_dir_candidate(bootstrap_dir: &Path, configured: &str) -> PathBuf {
 
 pub fn load_settings(bootstrap_dir: &Path) -> LoadedSettings {
     let settings_path = bootstrap_dir.join("settings.json");
-    let hw = fast_hardware_placeholder();
 
     let parsed = std::fs::read_to_string(&settings_path)
         .ok()
@@ -117,7 +124,7 @@ pub fn load_settings(bootstrap_dir: &Path) -> LoadedSettings {
         } else {
             configured
         },
-        active_backend: hw.recommended_backend,
+        active_backend: default_active_backend().to_string(),
         active_version: String::new(),
         default_model: String::new(),
         auto_update: true,
@@ -267,28 +274,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&bootstrap);
     }
 
-    fn installed(id: &str, variant: &str) -> super::super::release::InstalledVersionInfo {
-        super::super::release::InstalledVersionInfo {
-            id: id.into(),
-            tag: id
-                .rsplit_once('-')
-                .map(|(t, _)| t.to_string())
-                .unwrap_or_default(),
-            variant: variant.into(),
-            variant_name: variant.into(),
-            executable_path: String::new(),
-            size_bytes: 0,
-            size_display: String::new(),
-            is_active: false,
-        }
+    #[test]
+    fn default_settings_pick_platform_backend_without_hardware_probe() {
+        let bootstrap = temp_path("default-backend");
+        let loaded = load_settings(&bootstrap);
+        let expected = if cfg!(target_os = "macos") {
+            "metal"
+        } else {
+            "cpu"
+        };
+        assert_eq!(loaded.settings.active_backend, expected);
+        let _ = std::fs::remove_dir_all(&bootstrap);
     }
 
     #[test]
     fn activate_version_sets_version_and_its_variant() {
-        let installed = vec![
-            installed("b1000-cuda", "cuda"),
-            installed("b2000-vulkan", "vulkan"),
-        ];
+        let installed = [("b1000-cuda", "cuda"), ("b2000-vulkan", "vulkan")];
         let mut settings = AppSettings {
             models_dir: String::new(),
             app_data_dir: String::new(),
@@ -304,7 +305,7 @@ mod tests {
 
     #[test]
     fn activate_unknown_version_changes_nothing() {
-        let installed = vec![installed("b1000-cuda", "cuda")];
+        let installed = [("b1000-cuda", "cuda")];
         let mut settings = AppSettings {
             models_dir: String::new(),
             app_data_dir: String::new(),

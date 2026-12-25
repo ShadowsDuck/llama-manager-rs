@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 
 const CHUNK_BYTES: usize = 128 * 1024;
 
-pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-pub(crate) const API_READ_TIMEOUT: Duration = Duration::from_secs(60);
-pub(crate) const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(120);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const API_READ_TIMEOUT: Duration = Duration::from_secs(60);
+const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const DOWNLOAD_CANCELLED: &str = "Download cancelled";
 const MAX_DOWNLOAD_RETRIES: usize = 3;
 const RETRY_BASE_DELAY: Duration = Duration::from_secs(1);
@@ -57,11 +57,30 @@ impl AttemptFailure {
     }
 }
 
-pub(crate) fn http_agent(read_timeout: Duration) -> ureq::Agent {
+fn http_agent(read_timeout: Duration) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(CONNECT_TIMEOUT)
         .timeout_read(read_timeout)
         .build()
+}
+
+#[derive(Debug)]
+pub(super) enum FetchError {
+    Request(String),
+    Read(String),
+}
+
+pub(super) fn fetch_text(url: &str, user_agent: &str, accept: &str) -> Result<String, FetchError> {
+    let agent = http_agent(API_READ_TIMEOUT);
+    let response = agent
+        .get(url)
+        .set("User-Agent", user_agent)
+        .set("Accept", accept)
+        .call()
+        .map_err(|error| FetchError::Request(error.to_string()))?;
+    response
+        .into_string()
+        .map_err(|error| FetchError::Read(error.to_string()))
 }
 
 /// Downloads `url` into `part_path`, resuming an existing partial file when the
@@ -826,6 +845,25 @@ mod tests {
         assert_eq!(parse_content_range("bytes 0-99/100"), Some((0, Some(100))));
         assert_eq!(parse_content_range("bytes 50-99/*"), Some((50, None)));
         assert_eq!(parse_content_range("garbage"), None);
+    }
+
+    #[test]
+    fn fetch_text_sends_headers_and_returns_body() {
+        let body = r#"{"ok":true}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let (url, server) = serve_once(response.into_bytes());
+
+        let text = fetch_text(&url, "test-agent", "application/json").unwrap();
+        let request = server.join().unwrap();
+
+        assert_eq!(text, body);
+        let lower = request.to_lowercase();
+        assert!(lower.contains("user-agent: test-agent"), "{request}");
+        assert!(lower.contains("accept: application/json"), "{request}");
     }
 
     #[test]

@@ -10,6 +10,7 @@ mygo_windows_*.syso
 *.gguf
 bin/
 models/
+!src/ui/models/
 tmp_download/
 dist_release/
 settings.json
