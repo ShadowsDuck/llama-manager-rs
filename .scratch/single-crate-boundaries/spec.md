@@ -1,6 +1,6 @@
 # Single-crate boundary cleanup & file right-sizing
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

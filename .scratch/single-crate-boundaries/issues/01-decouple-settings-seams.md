@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Application settings no longer imports or calls hardware detection helpers to construct default settings
 - [x] Version activation on application settings accepts only the version identifier and variant rather than the full release installed-version record

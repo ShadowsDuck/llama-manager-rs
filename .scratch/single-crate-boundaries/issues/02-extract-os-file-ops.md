@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Platform-specific file identity lookup and equality comparison live in a dedicated backend OS file-operations helper module rather than inside the models manager
 - [x] Any symlink helper operations used by model registration/management live alongside the OS file-operations helper

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] The models view is organized as a directory module with cohesive visual submodules rather than a single multi-thousand-line file
 - [x] Each submodule owns one clear visual area (page framing/command bar, table delegates and action cells, profiles card, model settings panel)

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] The shared download transport no longer exposes a concrete HTTP client constructor to the app self-updater
 - [x] The app self-updater performs metadata fetches and downloads through narrow transport operations without importing or naming the HTTP client library directly
