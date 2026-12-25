@@ -192,17 +192,21 @@ fn settings_shows_default_model_and_directories(cx: &mut TestAppContext) {
             "a default model present on disk must not warn"
         );
 
-        let inputs = window.find_all_by_role(Role::TextInput);
-        let input_values: Vec<&str> = inputs
-            .iter()
-            .filter_map(|element| element.value())
-            .collect();
-        assert!(input_values.contains(&models_dir.as_str()));
-        assert!(input_values.contains(&data_dir.as_str()));
+        assert_eq!(
+            window.find("settings-models-dir-path").label(),
+            Some(models_dir.as_str())
+        );
+        assert_eq!(
+            window.find("settings-appdata-dir-path").label(),
+            Some(data_dir.as_str())
+        );
+        assert!(window.try_find("settings-file-path").is_some());
 
         for id in [
+            "copy-models-dir",
             "browse-models-dir",
             "open-models-dir",
+            "copy-appdata-dir",
             "browse-appdata-dir",
             "open-appdata-dir",
         ] {

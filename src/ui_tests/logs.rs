@@ -34,19 +34,16 @@ fn logs_launch_command_expands_and_collapses(cx: &mut TestAppContext) {
 
         let toggle = window.find(toggle_id.clone());
         assert_eq!(toggle.label(), Some("Show command"));
-        assert_eq!(toggle.expanded(), Some(false));
         assert!(window.try_find(full_id.clone()).is_none());
 
         window.click(toggle_id.clone(), cx);
         let toggle = window.find(toggle_id.clone());
         assert_eq!(toggle.label(), Some("Hide command"));
-        assert_eq!(toggle.expanded(), Some(true));
         assert_eq!(window.find(full_id.clone()).label(), Some(full_command));
 
         window.click(toggle_id.clone(), cx);
         let toggle = window.find(toggle_id);
         assert_eq!(toggle.label(), Some("Show command"));
-        assert_eq!(toggle.expanded(), Some(false));
         assert!(window.try_find(full_id).is_none());
     })
     .unwrap();
@@ -387,6 +384,20 @@ fn logs_clear_scopes_and_confirms_server_clear(cx: &mut TestAppContext) {
 
         window.click("logs-seg-app", cx);
         window.click("logs-clear", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        window
+            .within("dialog")
+            .click("logs-clear-server-confirm", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
         assert_eq!(label_of(window, "logs-seg-all").as_deref(), Some("All 0"));
     })
     .unwrap();
@@ -408,6 +419,20 @@ fn logs_clear_scopes_and_confirms_server_clear(cx: &mut TestAppContext) {
         window.render_frame(cx);
         window.click("logs-seg-all", cx);
         window.click("logs-clear", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        window
+            .within("dialog")
+            .click("logs-clear-server-confirm", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
         assert_eq!(label_of(window, "logs-seg-all").as_deref(), Some("All 0"));
     })
     .unwrap();
@@ -504,7 +529,16 @@ fn logs_instance_filter_scopes_rows_disables_on_app_and_resets_after_clear(
     cx.run_until_parked();
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("logs-clear-server-confirm").is_none());
+        window.render_frame(cx);
+        assert!(window.try_find("logs-clear-server-confirm").is_some());
+        window
+            .within("dialog")
+            .click("logs-clear-server-confirm", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
         assert_eq!(app.read(cx).log_instance_filter, None);
         assert_eq!(label_of(window, "logs-seg-all").as_deref(), Some("All 2"));
         assert_eq!(

@@ -89,7 +89,6 @@ pub fn metric_box(
         .flex_1()
         .w_0()
         .min_w_0()
-        .min_h(px(148.))
         .p(px(14.))
         .gap(px(4.))
         .rounded(theme::RADIUS_CARD)
@@ -166,7 +165,6 @@ pub fn neutral_badge(label: impl Into<SharedString>) -> Tag {
     )
 }
 
-#[allow(dead_code)]
 pub fn warning_badge(label: impl Into<SharedString>) -> Tag {
     badge(
         theme::warning_soft(),
@@ -176,7 +174,6 @@ pub fn warning_badge(label: impl Into<SharedString>) -> Tag {
     )
 }
 
-#[allow(dead_code)]
 pub fn error_badge(label: impl Into<SharedString>) -> Tag {
     badge(
         theme::negative_soft(),
@@ -186,7 +183,6 @@ pub fn error_badge(label: impl Into<SharedString>) -> Tag {
     )
 }
 
-#[allow(dead_code)]
 pub fn info_badge(label: impl Into<SharedString>) -> Tag {
     badge(
         theme::info_soft(),
@@ -261,21 +257,28 @@ pub fn btn_disableable(id: impl Into<ElementId>, disabled: bool) -> Button {
     }
 }
 
-fn focused_field_frame(focused: bool) -> Div {
+fn focused_field_frame(focused: bool, invalid: bool) -> Div {
+    let border_color = if invalid {
+        theme::negative_text()
+    } else if focused {
+        theme::focus_ring()
+    } else {
+        theme::border_input()
+    };
     div()
         .w_full()
         .min_w_0()
         .rounded(theme::RADIUS_FIELD)
         .bg(theme::bg_input())
         .border_1()
-        .border_color(if focused {
-            theme::focus_ring()
-        } else {
-            theme::border_input()
-        })
+        .border_color(border_color)
         .when(focused, |el| {
             el.shadow(vec![BoxShadow {
-                color: theme::focus_ring_glow(),
+                color: if invalid {
+                    theme::negative_soft()
+                } else {
+                    theme::focus_ring_glow()
+                },
                 offset: point(px(0.), px(0.)),
                 blur_radius: px(0.),
                 spread_radius: px(1.5),
@@ -297,23 +300,35 @@ pub fn clean_input_disableable(
     cx: &App,
     disabled: bool,
 ) -> Div {
+    clean_input_validated(state, window, cx, disabled, false)
+}
+
+pub fn clean_input_validated(
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+    disabled: bool,
+    invalid: bool,
+) -> Div {
     let focused = !disabled && state.read(cx).focus_handle(cx).is_focused(window);
-    focused_field_frame(focused).child(Input::new(state).appearance(false).disabled(disabled))
+    focused_field_frame(focused, invalid)
+        .child(Input::new(state).appearance(false).disabled(disabled))
 }
 
 /// Multi-line field in the same frame as inputs. The frame matters
 /// beyond styling: its mouse-down stop-propagation shields the editor
 /// from the app root, which refocuses its own handle on any left click
 /// that bubbles up and would otherwise steal the textarea's focus.
-pub fn clean_textarea_disableable(
+pub fn clean_textarea_validated(
     state: &Entity<TextareaState>,
     height: impl Into<DefiniteLength>,
     window: &Window,
     cx: &App,
     disabled: bool,
+    invalid: bool,
 ) -> Div {
     let focused = !disabled && state.read(cx).focus_handle(cx).is_focused(window);
-    focused_field_frame(focused).child(
+    focused_field_frame(focused, invalid).child(
         Textarea::new(state)
             .appearance(false)
             .disabled(disabled)
@@ -348,7 +363,7 @@ pub fn clean_select_disableable(
         .appearance(false)
         .disabled(disabled)
         .w_full();
-    focused_field_frame(focused).child(sel)
+    focused_field_frame(focused, false).child(sel)
 }
 
 pub fn clean_switch_disableable(
@@ -386,7 +401,21 @@ pub fn clean_switch_disableable(
     BaseSwitch::new(id.clone())
         .checked(checked)
         .disabled(disabled)
-        .when(!disabled, |switch| switch.cursor_pointer())
+        .when(!disabled, |switch| {
+            switch.cursor_pointer().focus_visible(|style| {
+                style
+                    .rounded(bg_height)
+                    .border_1()
+                    .border_color(theme::focus_ring())
+                    .shadow(vec![BoxShadow {
+                        color: theme::focus_ring_glow(),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(1.5),
+                        inset: false,
+                    }])
+            })
+        })
         .on_change(move |next, _, window, cx| on_toggle(&next, window, cx))
         .child(
             SwitchTrack::new((id, "track"))
@@ -534,6 +563,7 @@ pub fn download_progress_toast(
                                 .xsmall()
                                 .ghost()
                                 .icon(LucideIcon::X)
+                                .tooltip("Cancel download")
                                 .on_click(on_cancel),
                         ),
                 ),

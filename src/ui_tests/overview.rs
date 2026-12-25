@@ -6,15 +6,12 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, TestAppContext, px, size};
 
 #[gpui_kit::test]
-fn overview_start_without_model_warns_and_does_not_launch(cx: &mut TestAppContext) {
+fn overview_start_without_model_is_disabled_and_does_not_launch(cx: &mut TestAppContext) {
     let dirs = TestDirs::new("overview-no-model");
     let (window, app) = open_test_app(cx, &dirs);
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.find_all("notification").is_empty());
-        window.click("launcher-start", cx);
-        window.render_frame(cx);
-        assert_eq!(window.find_all("notification").len(), 1);
+        assert_eq!(window.find("launcher-start").disabled(), Some(true));
         assert!(app.read(cx).supervisor.is_empty());
         assert!(!app.read(cx).lan_start_pending);
     })
@@ -34,12 +31,23 @@ fn overview_start_with_lan_host_warns_before_launching(cx: &mut TestAppContext) 
                 .update(cx, |input, cx| input.set_value("0.0.0.0", window, cx));
         });
         window.render_frame(cx);
-        assert!(window.find_all("notification").is_empty());
         window.click("launcher-start", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(window.find_all("notification").len(), 1);
+        window.render_frame(cx);
+        assert!(window.try_find("lan-bind-confirm").is_some());
         assert!(app.read(cx).lan_start_pending);
         assert!(app.read(cx).supervisor.is_empty());
+        window.within("dialog").click("close", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(!app.read(cx).lan_start_pending);
     })
     .unwrap();
 }
