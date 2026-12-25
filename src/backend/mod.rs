@@ -1,6 +1,7 @@
 pub mod atomic_write;
 pub mod cmd_exec;
 pub mod download;
+mod file_ops;
 pub mod gguf_parser;
 #[cfg(windows)]
 pub mod gpu_monitor;
