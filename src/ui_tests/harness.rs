@@ -119,6 +119,7 @@ pub(super) fn open_test_app_with_size(
 ) -> (AnyWindowHandle, Entity<LlamaManagerApp>) {
     cx.update(|cx| {
         gpui_kit::init(cx);
+        crate::ui::theme::apply_llama_dark_theme(cx);
         cx.set_reduce_motion(true);
     });
     let mut app_handle = None;

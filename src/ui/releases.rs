@@ -226,7 +226,7 @@ impl LlamaManagerApp {
                                             })
                                             .child(
                                                 crate::ui::btn(("rm-ver", idx))
-                                                    .small()
+                                                    .w_8()
                                                     .danger()
                                                     .icon(LucideIcon::Trash)
                                                     .tooltip(format!(
@@ -258,6 +258,7 @@ impl LlamaManagerApp {
                         Some(
                             crate::ui::btn_disableable("check-releases-btn", self.releases_loading)
                                 .small()
+                                .loading(self.releases_loading)
                                 .label(if self.releases_loading { "Checking…" } else { "Check releases" })
                                 .icon(LucideIcon::RefreshCw)
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -350,7 +351,7 @@ impl LlamaManagerApp {
                                                     .child({
                                                         let vid = row_version_id.clone();
                                                         crate::ui::btn(("rel-del", idx))
-                                                            .small()
+                                                            .w_8()
                                                             .danger()
                                                             .icon(LucideIcon::Trash)
                                                             .tooltip(format!("Uninstall {vid}"))

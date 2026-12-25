@@ -21,6 +21,7 @@ pub struct RuntimeSnapshot {
     pub total_slots: Option<u32>,
     pub ctx_total: Option<u32>,
     pub ctx_used: Option<u32>,
+    pub decoded_tokens: Option<u64>,
     pub vision: Option<bool>,
     pub error: Option<String>,
 }
@@ -162,12 +163,13 @@ fn apply_slots(snapshot: &mut RuntimeSnapshot, json: &Value) {
     };
     let mut busy = 0u32;
     let mut used = 0u32;
+    let mut decoded_busy = 0u64;
     for slot in slots {
-        if slot
+        let is_processing = slot
             .get("is_processing")
             .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
+            .unwrap_or(false);
+        if is_processing {
             busy += 1;
         }
         let prompt = slot
@@ -180,11 +182,37 @@ fn apply_slots(snapshot: &mut RuntimeSnapshot, json: &Value) {
             .and_then(|items| items.first())
             .and_then(|item| item.get("n_decoded"))
             .and_then(Value::as_u64)
-            .unwrap_or(0) as u32;
-        used = used.max(prompt.saturating_add(decoded));
+            .unwrap_or(0);
+        if is_processing {
+            decoded_busy = decoded_busy.saturating_add(decoded);
+        }
+        used = used.max(prompt.saturating_add(decoded as u32));
     }
     snapshot.busy_slots = Some(busy);
     snapshot.ctx_used = Some(used);
+    snapshot.decoded_tokens = Some(decoded_busy);
+}
+
+pub fn live_decode_tps(prev: &RuntimeSnapshot, curr: &RuntimeSnapshot, elapsed_secs: f64) -> f32 {
+    if let (Some(prev_tok), Some(curr_tok), Some(prev_sec), Some(curr_sec)) = (
+        prev.predicted_tokens_total,
+        curr.predicted_tokens_total,
+        prev.predicted_seconds_total,
+        curr.predicted_seconds_total,
+    ) {
+        let dt = curr_tok - prev_tok;
+        let ds = curr_sec - prev_sec;
+        if dt > 0.0 && ds > 0.0 {
+            return (dt / ds) as f32;
+        }
+    }
+    if let (Some(prev_dec), Some(curr_dec)) = (prev.decoded_tokens, curr.decoded_tokens)
+        && curr_dec > prev_dec
+        && elapsed_secs > 0.0
+    {
+        return ((curr_dec - prev_dec) as f64 / elapsed_secs) as f32;
+    }
+    curr.predicted_tps.filter(|v| *v > 0.0).unwrap_or(0.0)
 }
 
 fn apply_props(snapshot: &mut RuntimeSnapshot, json: &Value) {
@@ -275,5 +303,53 @@ mod tests {
         );
         assert_eq!(snapshot.busy_slots, Some(1));
         assert_eq!(snapshot.ctx_used, Some(320));
+        assert_eq!(snapshot.decoded_tokens, Some(10));
+    }
+
+    #[test]
+    fn live_decode_tps_prefers_counter_delta() {
+        let prev = RuntimeSnapshot {
+            predicted_tokens_total: Some(100.0),
+            predicted_seconds_total: Some(2.0),
+            predicted_tps: Some(0.0),
+            ..Default::default()
+        };
+        let curr = RuntimeSnapshot {
+            predicted_tokens_total: Some(220.0),
+            predicted_seconds_total: Some(4.0),
+            predicted_tps: Some(0.0),
+            ..Default::default()
+        };
+        assert_eq!(live_decode_tps(&prev, &curr, 2.0), 60.0);
+    }
+
+    #[test]
+    fn live_decode_tps_falls_back_to_slot_decoded_delta() {
+        let prev = RuntimeSnapshot {
+            decoded_tokens: Some(100),
+            predicted_tps: Some(0.0),
+            ..Default::default()
+        };
+        let curr = RuntimeSnapshot {
+            decoded_tokens: Some(224),
+            predicted_tps: Some(0.0),
+            ..Default::default()
+        };
+        assert_eq!(live_decode_tps(&prev, &curr, 2.0), 62.0);
+    }
+
+    #[test]
+    fn live_decode_tps_returns_zero_when_idle_or_reset() {
+        let prev = RuntimeSnapshot {
+            decoded_tokens: Some(200),
+            predicted_tps: Some(0.0),
+            ..Default::default()
+        };
+        let curr = RuntimeSnapshot {
+            decoded_tokens: Some(10),
+            predicted_tps: Some(0.0),
+            ..Default::default()
+        };
+        assert_eq!(live_decode_tps(&prev, &curr, 2.0), 0.0);
     }
 }

@@ -9,6 +9,7 @@ use gpui_kit::component::{
     h_flex,
     scroll::ScrollableElement as _,
     slider::Slider,
+    spinner::Spinner,
     table::{ColumnSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow},
     tooltip::Tooltip,
     v_flex,
@@ -29,7 +30,7 @@ use crate::ui::theme::{
 };
 use crate::ui::{
     accent_badge, clean_input_disableable, clean_input_validated, clean_select_disableable,
-    clean_switch_disableable, clean_textarea_validated, status_pill, success_badge,
+    clean_switch_disableable, clean_textarea_validated, success_badge,
 };
 
 /// Context slider ladder: powers of two from 128 to 262144. The numeric
@@ -280,9 +281,12 @@ impl LlamaManagerApp {
                             )
                             .when(self.models_loading && has_model_rows, |this| {
                                 this.child(
-                                    div()
+                                    h_flex()
+                                        .gap(px(6.))
+                                        .items_center()
                                         .text_xs()
                                         .text_color(muted)
+                                        .child(Spinner::new().xsmall().color(muted))
                                         .child("Scanning models..."),
                                 )
                             }),
@@ -609,7 +613,16 @@ impl LlamaManagerApp {
                     .p(px(16.))
                     .text_xs()
                     .text_color(muted)
-                    .child(empty_message)
+                    .when(self.models_loading, |el| {
+                        el.child(
+                            h_flex()
+                                .gap(px(6.))
+                                .items_center()
+                                .child(Spinner::new().xsmall().color(muted))
+                                .child(empty_message),
+                        )
+                    })
+                    .when(!self.models_loading, |el| el.child(empty_message))
                     .into_any_element(),
                 None => div()
                     .id("models-empty")
@@ -621,7 +634,16 @@ impl LlamaManagerApp {
                     .p(px(16.))
                     .text_xs()
                     .text_color(muted)
-                    .child(empty_message)
+                    .when(self.models_loading, |el| {
+                        el.child(
+                            h_flex()
+                                .gap(px(6.))
+                                .items_center()
+                                .child(Spinner::new().xsmall().color(muted))
+                                .child(empty_message),
+                        )
+                    })
+                    .when(!self.models_loading, |el| el.child(empty_message))
                     .into_any_element(),
             })
     }
@@ -953,66 +975,8 @@ impl LlamaManagerApp {
             .border_color(border_subtle())
             .overflow_hidden();
 
-        let selected_instance = self.selected_model_path().and_then(|path| {
-            self.supervisor
-                .instances()
-                .iter()
-                .find(|instance| instance.model_path == path)
-                .map(|instance| (instance.id, instance.is_ready()))
-        });
-        let selected_badge_label = match self.selected_model_path() {
-            Some(path) => self.model_status_label(path),
-            None => "No model selected".to_string(),
-        };
-        let selected_instance_id = selected_instance.map(|(id, _)| id);
-        let selected_loading = selected_instance.is_some_and(|(_, ready)| !ready);
-        let selected_running = selected_instance_id.is_some();
-        let mut model_start_btn =
-            crate::ui::btn("models-start-stop")
-                .small()
-                .label(if selected_loading {
-                    "Loading"
-                } else if selected_running {
-                    "Stop"
-                } else {
-                    "Start"
-                });
-        if selected_running {
-            model_start_btn = model_start_btn.danger().icon(LucideIcon::Square);
-        } else {
-            model_start_btn = model_start_btn.primary();
-        }
-        if (selected_running && selected_loading)
-            || (!selected_running && (self.models_loading || self.selected_model_path().is_none()))
-        {
-            model_start_btn = model_start_btn.disabled(true);
-        }
-        let model_action_bar = h_flex()
-            .w_full()
-            .flex_shrink_0()
-            .justify_between()
-            .items_center()
-            .gap(px(8.))
-            .px(px(14.))
-            .py(px(10.))
-            .border_b_1()
-            .border_color(border_subtle())
-            .child(status_pill(
-                selected_badge_label,
-                selected_running && !selected_loading,
-            ))
-            .child(
-                model_start_btn.on_click(cx.listener(move |this, _, window, cx| {
-                    match selected_instance_id {
-                        Some(id) => this.stop_instance(id, window, cx),
-                        None => this.start_instance(window, cx),
-                    }
-                })),
-            );
-
         let Some(model) = self.selected_model().cloned() else {
             return panel
-                .child(model_action_bar)
                 .child(
                     v_flex()
                         .id("models-panel-empty")
@@ -2449,7 +2413,6 @@ impl LlamaManagerApp {
         let no_match = groups.is_empty() && !query.is_empty();
 
         panel
-            .child(model_action_bar)
             .child(
                 v_flex()
                     .flex_shrink_0()
@@ -2567,9 +2530,7 @@ impl LlamaManagerApp {
                     .py(px(2.))
                     .overflow_y_scrollbar()
                     .children(groups.into_iter().map(|(label, rows)| {
-                        let collapsed =
-                            query.trim().is_empty() && self.collapsed_panel_groups.contains(label);
-                        panel_group(label, rows, collapsed, cx)
+                        panel_group(label, rows, cx)
                     }))
                     .when(no_match, |scroll| {
                         scroll.child(
@@ -3332,60 +3293,28 @@ fn panel_row(
 fn panel_group(
     label: &'static str,
     rows: Vec<AnyElement>,
-    collapsed: bool,
     cx: &mut Context<LlamaManagerApp>,
 ) -> gpui_kit::Div {
     let muted = cx.theme().muted_foreground;
-    let chevron = if collapsed {
-        LucideIcon::ChevronRight
-    } else {
-        LucideIcon::ChevronDown
-    };
-    let count = rows.len();
     v_flex()
         .w_full()
         .min_w_0()
         .pt(px(8.))
         .child(
-            h_flex()
+            div()
                 .id(format!("panel-group:{label}"))
-                .role(Role::Button)
-                .aria_label(format!("{label} ({count})"))
-                .aria_expanded(!collapsed)
+                .role(Role::Heading)
+                .aria_label(label)
                 .test_support()
                 .w_full()
                 .px(px(8.))
                 .py(px(5.))
-                .gap(px(6.))
-                .items_center()
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(|style| style.bg(raised()))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.collapsed_panel_groups.remove(label) {
-                        this.collapsed_panel_groups.insert(label);
-                    }
-                    cx.notify();
-                }))
-                .child(Icon::new(chevron).xsmall().text_color(muted.opacity(0.75)))
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted.opacity(0.85))
-                        .child(label),
-                )
-                .when(collapsed, |row| {
-                    row.child(
-                        div()
-                            .text_xs()
-                            .font_family("Consolas")
-                            .text_color(muted.opacity(0.55))
-                            .child(format!("{count}")),
-                    )
-                }),
+                .text_xs()
+                .font_semibold()
+                .text_color(muted.opacity(0.85))
+                .child(label),
         )
-        .when(!collapsed, |group| group.children(rows))
+        .children(rows)
 }
 
 fn find_refused_extra_arg(raw: &str) -> Option<&'static str> {

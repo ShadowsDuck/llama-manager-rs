@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::backend::gguf_parser::DetectedModelParams;
 use crate::backend::log_parse::{self, MemoryPlan};
@@ -320,8 +320,20 @@ impl Supervisor {
             if let Ok(live) = inst.live.lock() {
                 if live.seq != inst.sample_seq {
                     inst.sample_seq = live.seq;
-                    inst.metrics = live.snapshot.clone();
-                    let value = inst.metrics.predicted_tps.unwrap_or(0.0);
+                    let sampled_at = live.sampled_at;
+                    let elapsed_secs = match (inst.last_sample_at, sampled_at) {
+                        (Some(prev), Some(curr)) => {
+                            curr.saturating_duration_since(prev).as_secs_f64()
+                        }
+                        _ => 0.0,
+                    };
+                    inst.last_sample_at = sampled_at;
+                    let next = live.snapshot.clone();
+                    let value = super::metrics::live_decode_tps(&inst.metrics, &next, elapsed_secs);
+                    inst.metrics = next;
+                    if inst.metrics.busy_slots.unwrap_or(0) > 0 && value > 0.0 {
+                        inst.metrics.predicted_tps = Some(value);
+                    }
                     inst.history.push_back(value);
                     if inst.history.len() > 60 {
                         inst.history.pop_front();
@@ -452,8 +464,10 @@ fn spawn_instance_poller(
             let health = fetch_health(&host, port);
             if health == HealthState::Ready && tick.is_multiple_of(4) {
                 let snapshot = sample(&host, port);
+                let sampled_at = Instant::now();
                 if let Ok(mut slot) = live.lock() {
                     slot.snapshot = snapshot;
+                    slot.sampled_at = Some(sampled_at);
                     slot.seq = slot.seq.wrapping_add(1);
                 }
             }

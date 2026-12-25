@@ -1,7 +1,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{
-    ActiveTheme, Disableable as _, button::ButtonVariants as _, h_flex, v_flex,
+    ActiveTheme, Disableable as _, Sizable as _, button::ButtonVariants as _, h_flex, v_flex,
 };
 use gpui_kit::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -96,59 +96,67 @@ impl LlamaManagerApp {
                                     .w_full()
                                     .gap(px(8.))
                                     .child(
-                                        div()
-                                            .id("settings-models-dir-path")
-                                            .role(Role::Label)
-                                            .aria_label(models_dir_display.clone())
-                                            .test_support()
+                                        h_flex()
                                             .flex_1()
                                             .min_w_0()
                                             .h_8()
-                                            .px(px(10.))
-                                            .flex()
+                                            .pl(px(10.))
+                                            .pr(px(4.))
+                                            .gap(px(6.))
                                             .items_center()
                                             .rounded(crate::ui::theme::RADIUS_FIELD)
                                             .bg(crate::ui::theme::bg_input())
                                             .border_1()
                                             .border_color(border_subtle())
-                                            .font_family("Consolas")
-                                            .text_xs()
-                                            .text_color(theme.foreground)
-                                            .truncate()
-                                            .tooltip({
-                                                let full = models_dir_display.clone();
-                                                move |window, cx| {
-                                                    let text = gpui_kit::SharedString::from(full.clone());
-                                                    gpui_kit::component::tooltip::Tooltip::element(
-                                                        move |_, _| div().child(text.clone()),
-                                                    )
-                                                    .build(window, cx)
-                                                }
-                                            })
-                                            .child(models_dir_display.clone()),
-                                    )
-                                    .child(
-                                        crate::ui::btn("copy-models-dir")
-                                            .icon(LucideIcon::Copy)
-                                            .tooltip("Copy path")
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                cx.write_to_clipboard(
-                                                    gpui_kit::ClipboardItem::new_string(
-                                                        models_dir_display.clone(),
-                                                    ),
-                                                );
-                                                this.push_toast(
-                                                    crate::models::ToastKind::Info,
-                                                    "Path copied",
-                                                    models_dir_display.clone(),
-                                                    window,
-                                                    cx,
-                                                );
-                                            })),
+                                            .child(
+                                                div()
+                                                    .id("settings-models-dir-path")
+                                                    .role(Role::Label)
+                                                    .aria_label(models_dir_display.clone())
+                                                    .test_support()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .font_family("Consolas")
+                                                    .text_xs()
+                                                    .text_color(theme.foreground)
+                                                    .truncate()
+                                                    .tooltip({
+                                                        let full = models_dir_display.clone();
+                                                        move |window, cx| {
+                                                            let text = gpui_kit::SharedString::from(full.clone());
+                                                            gpui_kit::component::tooltip::Tooltip::element(
+                                                                move |_, _| div().child(text.clone()),
+                                                            )
+                                                            .build(window, cx)
+                                                        }
+                                                    })
+                                                    .child(models_dir_display.clone()),
+                                            )
+                                            .child(
+                                                crate::ui::btn("copy-models-dir")
+                                                    .xsmall()
+                                                    .ghost()
+                                                    .icon(LucideIcon::Copy)
+                                                    .tooltip("Copy path")
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        cx.write_to_clipboard(
+                                                            gpui_kit::ClipboardItem::new_string(
+                                                                models_dir_display.clone(),
+                                                            ),
+                                                        );
+                                                        this.push_toast(
+                                                            crate::models::ToastKind::Info,
+                                                            "Path copied",
+                                                            models_dir_display.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    })),
+                                            ),
                                     )
                                     .child(
                                         crate::ui::btn("browse-models-dir")
-                                            .label("Browse…")
+                                            .label("Browse")
                                             .icon(LucideIcon::FolderInput)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.browse_models_dir_async(window, cx);
@@ -163,12 +171,6 @@ impl LlamaManagerApp {
                                                 let _ = crate::backend::cmd_exec::open_folder(&dir);
                                             })),
                                     ),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child("You can point this to an external drive or any folder containing .gguf models."),
                             ),
                     )
                     .child(
@@ -214,65 +216,72 @@ impl LlamaManagerApp {
                         v_flex()
                             .w_full()
                             .gap(px(6.))
-                            .child(div().text_xs().font_medium().child("App data directory"))
                             .child(
                                 h_flex()
                                     .w_full()
                                     .gap(px(8.))
                                     .child(
-                                        div()
-                                            .id("settings-appdata-dir-path")
-                                            .role(Role::Label)
-                                            .aria_label(appdata_dir_display.clone())
-                                            .test_support()
+                                        h_flex()
                                             .flex_1()
                                             .min_w_0()
                                             .h_8()
-                                            .px(px(10.))
-                                            .flex()
+                                            .pl(px(10.))
+                                            .pr(px(4.))
+                                            .gap(px(6.))
                                             .items_center()
                                             .rounded(crate::ui::theme::RADIUS_FIELD)
                                             .bg(crate::ui::theme::bg_input())
                                             .border_1()
                                             .border_color(border_subtle())
-                                            .font_family("Consolas")
-                                            .text_xs()
-                                            .text_color(theme.foreground)
-                                            .truncate()
-                                            .tooltip({
-                                                let full = appdata_dir_display.clone();
-                                                move |window, cx| {
-                                                    let text = gpui_kit::SharedString::from(full.clone());
-                                                    gpui_kit::component::tooltip::Tooltip::element(
-                                                        move |_, _| div().child(text.clone()),
-                                                    )
-                                                    .build(window, cx)
-                                                }
-                                            })
-                                            .child(appdata_dir_display.clone()),
-                                    )
-                                    .child(
-                                        crate::ui::btn("copy-appdata-dir")
-                                            .icon(LucideIcon::Copy)
-                                            .tooltip("Copy path")
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                cx.write_to_clipboard(
-                                                    gpui_kit::ClipboardItem::new_string(
-                                                        appdata_dir_display.clone(),
-                                                    ),
-                                                );
-                                                this.push_toast(
-                                                    crate::models::ToastKind::Info,
-                                                    "Path copied",
-                                                    appdata_dir_display.clone(),
-                                                    window,
-                                                    cx,
-                                                );
-                                            })),
+                                            .child(
+                                                div()
+                                                    .id("settings-appdata-dir-path")
+                                                    .role(Role::Label)
+                                                    .aria_label(appdata_dir_display.clone())
+                                                    .test_support()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .font_family("Consolas")
+                                                    .text_xs()
+                                                    .text_color(theme.foreground)
+                                                    .truncate()
+                                                    .tooltip({
+                                                        let full = appdata_dir_display.clone();
+                                                        move |window, cx| {
+                                                            let text = gpui_kit::SharedString::from(full.clone());
+                                                            gpui_kit::component::tooltip::Tooltip::element(
+                                                                move |_, _| div().child(text.clone()),
+                                                            )
+                                                            .build(window, cx)
+                                                        }
+                                                    })
+                                                    .child(appdata_dir_display.clone()),
+                                            )
+                                            .child(
+                                                crate::ui::btn("copy-appdata-dir")
+                                                    .xsmall()
+                                                    .ghost()
+                                                    .icon(LucideIcon::Copy)
+                                                    .tooltip("Copy path")
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        cx.write_to_clipboard(
+                                                            gpui_kit::ClipboardItem::new_string(
+                                                                appdata_dir_display.clone(),
+                                                            ),
+                                                        );
+                                                        this.push_toast(
+                                                            crate::models::ToastKind::Info,
+                                                            "Path copied",
+                                                            appdata_dir_display.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    })),
+                                            ),
                                     )
                                     .child(
                                         crate::ui::btn("browse-appdata-dir")
-                                            .label("Browse…")
+                                            .label("Browse")
                                             .icon(LucideIcon::FolderInput)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.browse_appdata_dir_async(window, cx);
@@ -291,7 +300,9 @@ impl LlamaManagerApp {
                             .child(
                                 h_flex()
                                     .w_full()
-                                    .pt(px(6.))
+                                    .pt(px(8.))
+                                    .border_t_1()
+                                    .border_color(border_subtle())
                                     .gap(px(8.))
                                     .items_center()
                                     .child(
@@ -334,7 +345,7 @@ impl LlamaManagerApp {
                 surface_card(cx)
                     .child(surface_header(
                         "Updates",
-                        "Llama Manager RS version and update controls.",
+                        "Version and update controls.",
                         LucideIcon::RefreshCw,
                         None,
                         cx,

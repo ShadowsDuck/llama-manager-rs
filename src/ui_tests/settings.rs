@@ -214,6 +214,8 @@ fn settings_shows_default_model_and_directories(cx: &mut TestAppContext) {
             assert_eq!(control.role(), Some(Role::Button), "{id} role");
             assert!(!control.disabled().unwrap_or(false), "{id} is enabled");
         }
+        assert_eq!(window.find("browse-models-dir").label(), Some("Browse"));
+        assert_eq!(window.find("browse-appdata-dir").label(), Some("Browse"));
     })
     .unwrap();
 }

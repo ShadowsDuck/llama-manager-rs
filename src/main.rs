@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, atomic::AtomicBool};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{
-    ActiveTheme, Disableable as _, Icon, IndexPath, Sizable as _, WindowExt as _,
+    ActiveTheme, Icon, IndexPath, Sizable as _, WindowExt as _,
     button::ButtonVariants as _,
     h_flex,
     input::{InputEvent, InputState, TextareaState},
@@ -102,7 +102,6 @@ pub struct LlamaManagerApp {
     pub log_instance_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub logs_pinned: bool,
     pub log_expanded: std::collections::HashSet<u64>,
-    pub collapsed_panel_groups: std::collections::HashSet<&'static str>,
     pub logs_scroll: ScrollHandle,
 
     // Sliders
@@ -392,7 +391,6 @@ impl LlamaManagerApp {
             }),
             logs_pinned: true,
             log_expanded: std::collections::HashSet::new(),
-            collapsed_panel_groups: std::collections::HashSet::new(),
             logs_scroll: ScrollHandle::new(),
 
             ngl_slider,
@@ -1118,22 +1116,23 @@ impl Render for LlamaManagerApp {
                                                     .aria_label(pill_label)
                                                     .test_support(),
                                             )
-                                            .child(
-                                                btn("topbar-stop-all")
-                                                    .small()
-                                                    .px(px(12.))
-                                                    .danger()
-                                                    .icon(LucideIcon::Square)
-                                                    .label("Stop all")
-                                                    .disabled(!pill_active)
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.confirm_stop_all_instances(
-                                                                window, cx,
-                                                            );
-                                                        },
-                                                    )),
-                                            ),
+                                            .when(pill_active, |el| {
+                                                el.child(
+                                                    btn("topbar-stop-all")
+                                                        .small()
+                                                        .px(px(12.))
+                                                        .danger()
+                                                        .icon(LucideIcon::Square)
+                                                        .label("Stop all")
+                                                        .on_click(cx.listener(
+                                                            |this, _, window, cx| {
+                                                                this.confirm_stop_all_instances(
+                                                                    window, cx,
+                                                                );
+                                                            },
+                                                        )),
+                                                )
+                                            }),
                                     ),
                             )
                             // View Body
@@ -1275,6 +1274,10 @@ fn main() {
 
     gpui_kit::application().with_assets(AppAssets).run(|cx| {
         gpui_kit::init(cx);
+        gpui_kit::base::set_reduce_motion_preference(
+            gpui_kit::base::ReduceMotionPreference::Allow,
+            cx,
+        );
         apply_llama_dark_theme(cx);
         let bounds = Bounds::centered(None, size(px(1160.), px(760.)), cx);
         gpui_kit::open_window(
