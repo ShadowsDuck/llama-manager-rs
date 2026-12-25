@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Decouple settings from hardware and release structs, 02: Extract OS file identity and symlink helpers from models manager, 03: Narrow download transport boundary for app self-updater
 
-**Status:** resolved
+**Status:** ready-for-human
 
 - [x] The action dispatcher is organized as a directory module with cohesive feature submodules rather than a single multi-thousand-line file
 - [x] Each submodule owns one clear feature area (shared helpers, server, models, profiles, config, releases, updater) with no unnecessary tiny pass-through files

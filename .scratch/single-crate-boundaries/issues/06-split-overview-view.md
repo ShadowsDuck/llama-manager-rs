@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** resolved
+**Status:** ready-for-human
 
 - [x] The overview view is organized as a directory module with cohesive visual submodules rather than a single multi-thousand-line file
 - [x] Each submodule owns one clear visual area (overview framing/tabs/launcher, detail and stats strip, chart and memory card, recent logs)
