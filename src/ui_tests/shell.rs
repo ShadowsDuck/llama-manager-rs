@@ -175,7 +175,19 @@ fn topbar_pill_counts_instances_and_stop_all_clears_them(cx: &mut TestAppContext
         assert_ne!(window.find("topbar-stop-all").disabled(), Some(true));
 
         window.click("topbar-stop-all", cx);
-
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(window.try_find("stop-all-confirm").is_some());
+        window.within("dialog").click("stop-all-confirm", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
         assert!(app.read(cx).supervisor.is_empty());
         assert_eq!(
             window.find("topbar-status-pill").label(),

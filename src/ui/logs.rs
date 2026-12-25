@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledText, UnderlineStyle, Window, div, px,
+    StyledText, Window, div, px,
 };
 
 use crate::LlamaManagerApp;
@@ -148,199 +148,224 @@ impl LlamaManagerApp {
                 .child(
                     div()
                         .font_family("Consolas")
-                        .text_size(px(11.))
+                        .text_xs()
                         .text_color(theme::text_muted())
                         .child(count.to_string()),
                 )
         };
 
-        let toolbar = h_flex()
+        let toolbar = v_flex()
             .w_full()
-            .flex_wrap()
-            .items_center()
             .gap(px(8.))
             .child(
                 h_flex()
-                    .bg(theme::bg_segment())
-                    .border_1()
-                    .border_color(theme::border_input())
-                    .rounded(px(8.))
-                    .p(px(2.))
-                    .child(segment_button(
-                        "logs-seg-all",
-                        "All",
-                        total,
-                        segment == LogSegment::All,
-                        LogSegment::All,
-                    ))
-                    .child(segment_button(
-                        "logs-seg-app",
-                        "App",
-                        app_count,
-                        segment == LogSegment::App,
-                        LogSegment::App,
-                    ))
-                    .child(segment_button(
-                        "logs-seg-server",
-                        "Server",
-                        server_count,
-                        segment == LogSegment::Server,
-                        LogSegment::Server,
-                    )),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(180.))
-                    .child(crate::ui::clean_input(&self.log_search, window, cx)),
-            )
-            .child(
-                div()
-                    .w(px(210.))
-                    .flex_none()
-                    .child(crate::ui::clean_select_disableable(
-                        &self.log_instance_select,
-                        false,
-                        window,
-                        cx,
-                        instance_disabled,
-                    )),
-            )
-            .child(
-                div()
-                    .w(px(190.))
-                    .flex_none()
-                    .child(crate::ui::clean_select(&self.log_level_select, false, window, cx)),
-            )
-            .child(
-                h_flex()
-                    .gap(px(6.))
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .gap(px(8.))
                     .child(
-                        crate::ui::btn_disableable("logs-copy", shown == 0)
-                            .xsmall()
-                            .label("Copy")
-                            .icon(LucideIcon::Copy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let text = this.current_log_export(cx);
-                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-                            })),
+                        h_flex()
+                            .bg(theme::bg_segment())
+                            .border_1()
+                            .border_color(theme::border_input())
+                            .rounded(px(8.))
+                            .p(px(2.))
+                            .child(segment_button(
+                                "logs-seg-all",
+                                "All",
+                                total,
+                                segment == LogSegment::All,
+                                LogSegment::All,
+                            ))
+                            .child(segment_button(
+                                "logs-seg-app",
+                                "App",
+                                app_count,
+                                segment == LogSegment::App,
+                                LogSegment::App,
+                            ))
+                            .child(segment_button(
+                                "logs-seg-server",
+                                "Server",
+                                server_count,
+                                segment == LogSegment::Server,
+                                LogSegment::Server,
+                            )),
                     )
                     .child(
-                        crate::ui::btn_disableable("logs-save", shown == 0)
-                            .xsmall()
-                            .label("Save…")
-                            .icon(LucideIcon::Download)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let text = this.current_log_export(cx);
-                                cx.spawn_in(window, async move |this, cx| {
-                                    let result = cx
-                                        .background_executor()
-                                        .spawn(async move {
-                                            let path = rfd::FileDialog::new()
-                                                .set_title("Save logs")
-                                                .set_file_name("llama-manager-logs.log")
-                                                .add_filter("Log files", &["log"])
-                                                .save_file();
-                                            match path {
-                                                Some(path) => std::fs::write(&path, text)
-                                                    .map_err(|error| error.to_string()),
-                                                None => Err("cancelled".to_string()),
-                                            }
+                        h_flex()
+                            .gap(px(6.))
+                            .child(
+                                crate::ui::btn_disableable("logs-copy", shown == 0)
+                                    .xsmall()
+                                    .label("Copy")
+                                    .icon(LucideIcon::Copy)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let text = this.current_log_export(cx);
+                                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                            text,
+                                        ));
+                                    })),
+                            )
+                            .child(
+                                crate::ui::btn_disableable("logs-save", shown == 0)
+                                    .xsmall()
+                                    .label("Save…")
+                                    .icon(LucideIcon::Download)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let text = this.current_log_export(cx);
+                                        cx.spawn_in(window, async move |this, cx| {
+                                            let result = cx
+                                                .background_executor()
+                                                .spawn(async move {
+                                                    let path = rfd::FileDialog::new()
+                                                        .set_title("Save logs")
+                                                        .set_file_name("llama-manager-logs.log")
+                                                        .add_filter("Log files", &["log"])
+                                                        .save_file();
+                                                    match path {
+                                                        Some(path) => std::fs::write(&path, text)
+                                                            .map_err(|error| error.to_string()),
+                                                        None => Err("cancelled".to_string()),
+                                                    }
+                                                })
+                                                .await;
+                                            let _ = this.update_in(cx, |app, window, cx| {
+                                                match &result {
+                                                    Ok(()) => app.push_toast(
+                                                        ToastKind::Success,
+                                                        "Logs Saved",
+                                                        "Filtered log lines saved.",
+                                                        window,
+                                                        cx,
+                                                    ),
+                                                    Err(error) if error == "cancelled" => {}
+                                                    Err(error) => app.push_toast(
+                                                        ToastKind::Error,
+                                                        "Save Logs Failed",
+                                                        error.clone(),
+                                                        window,
+                                                        cx,
+                                                    ),
+                                                }
+                                                cx.notify();
+                                            });
                                         })
-                                        .await;
-                                    let _ = this.update_in(cx, |app, window, cx| {
-                                        match &result {
-                                            Ok(()) => app.push_toast(
-                                                ToastKind::Success,
-                                                "Logs Saved",
-                                                "Filtered log lines saved.",
-                                                window,
-                                                cx,
+                                        .detach();
+                                    })),
+                            )
+                            .child(
+                                crate::ui::btn_disableable("logs-clear", clear_disabled)
+                                    .xsmall()
+                                    .label("Clear")
+                                    .icon(LucideIcon::Trash)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let scope = this.log_segment;
+                                        let instance_id = this.log_instance_filter;
+                                        let (title, description) = match (scope, instance_id) {
+                                            (LogSegment::All, _) => (
+                                                "Clear all logs",
+                                                "Clear all app and server log lines? This cannot be undone.",
                                             ),
-                                            Err(error) if error == "cancelled" => {}
-                                            Err(error) => app.push_toast(
-                                                ToastKind::Error,
-                                                "Save Logs Failed",
-                                                error.clone(),
-                                                window,
-                                                cx,
+                                            (LogSegment::App, _) => (
+                                                "Clear app logs",
+                                                "Clear all application log lines? This cannot be undone.",
                                             ),
-                                        }
-                                        cx.notify();
-                                    });
-                                })
-                                .detach();
-                            })),
-                    )
-                    .child(
-                        crate::ui::btn_disableable("logs-clear", clear_disabled)
-                            .xsmall()
-                            .label("Clear")
-                            .icon(LucideIcon::Trash)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                if matches!(this.log_segment, LogSegment::Server)
-                                    && this.log_instance_filter.is_none()
-                                {
-                                    let weak = cx.weak_entity();
-                                    let margin_top = px(
-                                        ((window.viewport_size().height.as_f32() - 160.) / 2.)
-                                            .max(16.),
-                                    );
-                                    window.open_alert_dialog(cx, move |alert, _, _| {
-                                        alert
-                                            .margin_top(margin_top)
-                                            .title("Clear server logs")
-                                            .description(
+                                            (LogSegment::Server, None) => (
+                                                "Clear server logs",
                                                 "Clear log lines from every server instance? This cannot be undone.",
-                                            )
-                                            .footer(
-                                                DialogFooter::new()
-                                                    .child(
-                                                        DialogClose::new().trigger(|button| {
-                                                            button
-                                                                .cursor_pointer()
-                                                                .label("Cancel")
-                                                        }),
-                                                    )
-                                                    .child(
-                                                        DialogAction::new().child(
-                                                            crate::ui::btn("logs-clear-server-confirm")
+                                            ),
+                                            (LogSegment::Server, Some(_)) => (
+                                                "Clear instance logs",
+                                                "Clear log lines for the selected server instance? This cannot be undone.",
+                                            ),
+                                        };
+                                        let weak = cx.weak_entity();
+                                        let margin_top = px(
+                                            ((window.viewport_size().height.as_f32() - 160.) / 2.)
+                                                .max(16.),
+                                        );
+                                        window.open_alert_dialog(cx, move |alert, _, _| {
+                                            alert
+                                                .margin_top(margin_top)
+                                                .title(title)
+                                                .description(description)
+                                                .footer(
+                                                    DialogFooter::new()
+                                                        .child(
+                                                            DialogClose::new().trigger(|button| {
+                                                                button
+                                                                    .cursor_pointer()
+                                                                    .label("Cancel")
+                                                            }),
+                                                        )
+                                                        .child(
+                                                            DialogAction::new().child(
+                                                                crate::ui::btn(
+                                                                    "logs-clear-server-confirm",
+                                                                )
                                                                 .label("Clear")
                                                                 .with_variant(
                                                                     ButtonVariant::Danger,
                                                                 ),
+                                                            ),
                                                         ),
-                                                    ),
-                                            )
-                                            .on_ok({ let weak = weak.clone(); move |_, _, cx| {
-                                                if let Some(entity) = weak.upgrade() {
-                                                    entity.update(cx, |this, cx| {
-                                                        if let Ok(mut store) =
-                                                            this.log_store.lock()
-                                                        {
-                                                            store.clear_scoped(
-                                                                LogSegment::Server,
-                                                                None,
-                                                            );
+                                                )
+                                                .on_ok({
+                                                    let weak = weak.clone();
+                                                    move |_, _, cx| {
+                                                        if let Some(entity) = weak.upgrade() {
+                                                            entity.update(cx, |this, cx| {
+                                                                if let Ok(mut store) =
+                                                                    this.log_store.lock()
+                                                                {
+                                                                    store.clear_scoped(
+                                                                        scope,
+                                                                        instance_id,
+                                                                    );
+                                                                }
+                                                                if scope != LogSegment::App {
+                                                                    this.log_instance_filter = None;
+                                                                }
+                                                                cx.notify();
+                                                            });
                                                         }
-                                                        cx.notify();
-                                                    });
-                                                }
-                                                true
-                                            } })
-                                    });
-                                } else {
-                                    let scope = this.log_segment;
-                                    let instance_id = this.log_instance_filter;
-                                    if let Ok(mut store) = this.log_store.lock() {
-                                        store.clear_scoped(scope, instance_id);
-                                    }
-                                    if scope != LogSegment::App {
-                                        this.log_instance_filter = None;
-                                    }
-                                    cx.notify();
-                                }
-                            })),
+                                                        true
+                                                    }
+                                                })
+                                        });
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(180.))
+                            .child(crate::ui::clean_input(&self.log_search, window, cx)),
+                    )
+                    .child(
+                        div()
+                            .w(px(210.))
+                            .flex_none()
+                            .child(crate::ui::clean_select_disableable(
+                                &self.log_instance_select,
+                                false,
+                                window,
+                                cx,
+                                instance_disabled,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .w(px(190.))
+                            .flex_none()
+                            .child(crate::ui::clean_select(&self.log_level_select, false, window, cx)),
                     ),
             );
 
@@ -414,20 +439,14 @@ impl LlamaManagerApp {
                                             ),
                                         ))
                                         .child(
-                                            div()
-                                                .id(format!("logs-cmd-{seq}"))
-                                                .role(Role::Button)
-                                                .aria_label(if expanded {
+                                            crate::ui::btn(format!("logs-cmd-{seq}"))
+                                                .xsmall()
+                                                .ghost()
+                                                .label(if expanded {
                                                     "Hide command"
                                                 } else {
                                                     "Show command"
                                                 })
-                                                .aria_expanded(expanded)
-                                                .test_support()
-                                                .cursor_pointer()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .hover(|style| style.text_color(theme.foreground))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     if this.log_expanded.contains(&seq) {
                                                         this.log_expanded.remove(&seq);
@@ -435,11 +454,6 @@ impl LlamaManagerApp {
                                                         this.log_expanded.insert(seq);
                                                     }
                                                     cx.notify();
-                                                }))
-                                                .child(underlined_text(if expanded {
-                                                    "Hide command"
-                                                } else {
-                                                    "Show command"
                                                 })),
                                         ),
                                 )
@@ -518,7 +532,7 @@ impl LlamaManagerApp {
             )
             .child(body)
             .child(
-                div()
+                h_flex()
                     .id("logs-footer")
                     .role(Role::Status)
                     .aria_label(format!("Showing {shown} of {total} lines"))
@@ -526,11 +540,27 @@ impl LlamaManagerApp {
                     .w_full()
                     .px(px(14.))
                     .py(px(8.))
+                    .justify_between()
+                    .items_center()
                     .border_t_1()
                     .border_color(theme.border)
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(format!("Showing {shown} of {total} lines")),
+                    .child(format!("Showing {shown} of {total} lines"))
+                    .when(!self.logs_pinned && shown > 0, |el| {
+                        el.child(
+                            crate::ui::btn("logs-follow-latest")
+                                .xsmall()
+                                .ghost()
+                                .icon(LucideIcon::ArrowDown)
+                                .label("Follow latest")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.logs_pinned = true;
+                                    this.logs_scroll.scroll_to_bottom();
+                                    cx.notify();
+                                })),
+                        )
+                    }),
             )
     }
 }
@@ -551,8 +581,12 @@ fn log_row(
     message: AnyElement,
 ) -> impl IntoElement {
     let chip = match line.level {
-        crate::backend::log_store::LogLevel::Warn => Some(("WARN", theme::warning())),
-        crate::backend::log_store::LogLevel::Error => Some(("ERROR", theme::negative())),
+        crate::backend::log_store::LogLevel::Warn => {
+            Some(crate::ui::warning_badge("WARN").into_any_element())
+        }
+        crate::backend::log_store::LogLevel::Error => {
+            Some(crate::ui::error_badge("ERROR").into_any_element())
+        }
         _ => None,
     };
     let source_tooltip = match &line.source {
@@ -597,23 +631,7 @@ fn log_row(
                 .flex()
                 .flex_none()
                 .w(px(52.))
-                .when_some(chip, |this, (label, color)| {
-                    this.child(
-                        div()
-                            .flex_none()
-                            .mt(px(2.))
-                            .rounded(px(4.))
-                            .bg(theme::raised())
-                            .px(px(6.))
-                            .py(px(0.))
-                            .text_size(px(10.))
-                            .line_height(px(16.))
-                            .font_medium()
-                            .text_center()
-                            .text_color(color)
-                            .child(label),
-                    )
-                }),
+                .when_some(chip, |this, badge| this.child(badge)),
         )
         .child(
             div()
@@ -641,22 +659,6 @@ fn launching_display(message: &str) -> Option<(String, String)> {
         format!("Launching llama-server (pid {pid})"),
         command.to_string(),
     ))
-}
-
-fn underlined_text(text: &str) -> AnyElement {
-    StyledText::new(SharedString::from(text.to_string()))
-        .with_highlights([(
-            0..text.len(),
-            HighlightStyle {
-                underline: Some(UnderlineStyle {
-                    thickness: px(1.),
-                    color: None,
-                    wavy: false,
-                }),
-                ..HighlightStyle::default()
-            },
-        )])
-        .into_any_element()
 }
 
 fn styled_text(text: &str, needle: Option<&str>, highlight_bg: gpui_kit::Hsla) -> AnyElement {

@@ -361,10 +361,7 @@ impl LlamaManagerApp {
                 return;
             }
             server::PreflightOutcome::LanConfirmationRequired { message } => {
-                self.lan_start_pending = true;
-                self.push_log(format!("[warn] {message}"));
-                self.push_toast(ToastKind::Warning, "LAN Binding", message, window, cx);
-                cx.notify();
+                self.confirm_lan_start(message, window, cx);
                 return;
             }
             server::PreflightOutcome::Ready => {}
@@ -1733,24 +1730,133 @@ impl LlamaManagerApp {
 
     /// True when the given installed backend directory is the one the running
     /// server was launched from.
-    fn is_backend_in_use(&self, target_dir: &Path) -> bool {
-        if let Some(bin_dir) = self
+    pub fn confirm_lan_start(
+        &mut self,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.lan_start_pending = true;
+        self.push_log(format!("[warn] {message}"));
+        let weak = cx.weak_entity();
+        let margin_top = px(((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.));
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let weak_ok = weak.clone();
+            let weak_cancel = weak.clone();
+            alert
+                .margin_top(margin_top)
+                .title("Start server on LAN?")
+                .description(message.clone())
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new()
+                                .trigger(|button| button.cursor_pointer().label("Cancel")),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("lan-bind-confirm")
+                                    .label("Start on LAN")
+                                    .cursor_pointer()
+                                    .with_variant(ButtonVariant::Danger),
+                            ),
+                        ),
+                )
+                .on_cancel(move |_, _, cx| {
+                    if let Some(entity) = weak_cancel.upgrade() {
+                        entity.update(cx, |this, cx| {
+                            this.lan_start_pending = false;
+                            cx.notify();
+                        });
+                    }
+                    true
+                })
+                .on_ok(move |_, window, cx| {
+                    if let Some(entity) = weak_ok.upgrade() {
+                        entity.update(cx, |this, cx| {
+                            this.lan_start_pending = true;
+                            this.start_instance(window, cx);
+                        });
+                    }
+                    true
+                })
+        });
+        cx.notify();
+    }
+
+    pub fn confirm_stop_all_instances(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.supervisor.len();
+        if count == 0 {
+            return;
+        }
+        let any_generating = self
             .supervisor
             .instances()
             .iter()
-            .find_map(|i| i.runtime.running_bin_dir())
-        {
-            return same_dir(&bin_dir, target_dir);
+            .any(|i| i.is_generating());
+        if count == 1 && !any_generating {
+            self.stop_all_instances(window, cx);
+            return;
         }
-        if !self.supervisor.is_empty() {
+        let weak = cx.weak_entity();
+        let description = if any_generating {
+            format!("Stop {count} running server(s)? Active generation will be interrupted.")
+        } else {
+            format!("Stop all {count} running servers?")
+        };
+        let margin_top = px(((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.));
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let weak = weak.clone();
+            alert
+                .margin_top(margin_top)
+                .title(format!("Stop {count} servers?"))
+                .description(description.clone())
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new()
+                                .trigger(|button| button.cursor_pointer().label("Cancel")),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("stop-all-confirm")
+                                    .label("Stop all")
+                                    .cursor_pointer()
+                                    .with_variant(ButtonVariant::Danger),
+                            ),
+                        ),
+                )
+                .on_ok(move |_, window, cx| {
+                    if let Some(entity) = weak.upgrade() {
+                        entity.update(cx, |this, cx| this.stop_all_instances(window, cx));
+                    }
+                    true
+                })
+        });
+    }
+
+    fn instances_using_backend(&self, target_dir: &Path) -> Vec<u64> {
+        let mut matched = Vec::new();
+        let mut any_reported_bin = false;
+        for instance in self.supervisor.instances() {
+            if let Some(bin_dir) = instance.runtime.running_bin_dir() {
+                any_reported_bin = true;
+                if same_dir(&bin_dir, target_dir) {
+                    matched.push(instance.id);
+                }
+            }
+        }
+        if !any_reported_bin && !self.supervisor.is_empty() {
             let resolved = release::resolve_active_bin_dir(
                 &self.app_data_dir,
                 &self.app_settings.active_version,
                 &self.app_settings.active_backend,
             );
-            return same_dir(&resolved, target_dir);
+            if same_dir(&resolved, target_dir) {
+                matched.extend(self.supervisor.instances().iter().map(|i| i.id));
+            }
         }
-        false
+        matched
     }
 
     fn sync_release_installed_flags(&mut self, installed: &[release::InstalledVersionInfo]) {
@@ -1769,11 +1875,15 @@ impl LlamaManagerApp {
         cx: &mut Context<Self>,
     ) -> bool {
         let target_dir = self.app_data_dir.join("backends").join(id);
-        if self.is_backend_in_use(&target_dir) {
+        let in_use_ids = self.instances_using_backend(&target_dir);
+        if !in_use_ids.is_empty() {
             self.push_log(format!(
-                "[release] Stopping server before uninstalling {id}"
+                "[release] Stopping {} server instance(s) before uninstalling {id}",
+                in_use_ids.len()
             ));
-            self.stop_all_instances(window, cx);
+            for instance_id in in_use_ids {
+                self.stop_instance(instance_id, window, cx);
+            }
         }
 
         match release::uninstall_version(&self.app_data_dir, id) {

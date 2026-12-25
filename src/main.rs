@@ -23,10 +23,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, InteractiveElement as _,
+    AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render, Role, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TaskExt as _,
-    TitlebarOptions, Window, WindowBounds, WindowOptions, canvas, div, img, px, size,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, div, img, px, size,
 };
 
 use backend::log_store::{LevelFilter, LogSegment, LogSource, LogStore};
@@ -102,6 +102,7 @@ pub struct LlamaManagerApp {
     pub log_instance_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub logs_pinned: bool,
     pub log_expanded: std::collections::HashSet<u64>,
+    pub collapsed_panel_groups: std::collections::HashSet<&'static str>,
     pub logs_scroll: ScrollHandle,
 
     // Sliders
@@ -390,6 +391,7 @@ impl LlamaManagerApp {
             }),
             logs_pinned: true,
             log_expanded: std::collections::HashSet::new(),
+            collapsed_panel_groups: std::collections::HashSet::new(),
             logs_scroll: ScrollHandle::new(),
 
             ngl_slider,
@@ -720,7 +722,7 @@ impl LlamaManagerApp {
                 let _ = this.update_in(cx, |app, window, cx| {
                     app.push_toast(
                         ToastKind::Warning,
-                        "Data Dir Not Found",
+                        "App data directory not found",
                         message,
                         window,
                         cx,
@@ -772,9 +774,13 @@ impl LlamaManagerApp {
                 .id1::<ToastNotification>(notification_id),
             cx,
         );
+        let duration_secs = match kind {
+            ToastKind::Success | ToastKind::Info => 4,
+            ToastKind::Warning | ToastKind::Error => 7,
+        };
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
-                .timer(std::time::Duration::from_secs(3))
+                .timer(std::time::Duration::from_secs(duration_secs))
                 .await;
             let _ = this.update_in(cx, |_app, window, cx| {
                 window.remove_notification1::<ToastNotification>(notification_id, cx);
@@ -901,10 +907,47 @@ impl Render for LlamaManagerApp {
                     .size_full()
                     .overflow_hidden()
                     .track_focus(&self.focus_handle)
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                        if event.keystroke.key == "escape" && this.stats_open {
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        let key = event.keystroke.key.as_str();
+                        if key == "escape" && this.stats_open {
                             this.stats_open = false;
                             cx.notify();
+                        } else if event.keystroke.modifiers.control {
+                            match key {
+                                "1" => {
+                                    this.active_tab = Tab::Overview;
+                                    cx.notify();
+                                }
+                                "2" => {
+                                    this.active_tab = Tab::Models;
+                                    cx.notify();
+                                }
+                                "3" => {
+                                    this.active_tab = Tab::Logs;
+                                    cx.notify();
+                                }
+                                "4" => {
+                                    this.active_tab = Tab::Releases;
+                                    cx.notify();
+                                }
+                                "5" => {
+                                    this.active_tab = Tab::Settings;
+                                    cx.notify();
+                                }
+                                "f" => match this.active_tab {
+                                    Tab::Models => {
+                                        this.models_search
+                                            .read(cx)
+                                            .focus_handle(cx)
+                                            .focus(window, cx);
+                                    }
+                                    Tab::Logs => {
+                                        this.log_search.read(cx).focus_handle(cx).focus(window, cx);
+                                    }
+                                    _ => {}
+                                },
+                                _ => {}
+                            }
                         }
                     }))
                     .on_mouse_down(
@@ -1054,29 +1097,29 @@ impl Render for LlamaManagerApp {
                                         h_flex()
                                             .gap(px(10.))
                                             .items_center()
-                                            .when(!is_models_tab, |row| {
-                                                row.child(
-                                                    status_pill(pill_label.clone(), pill_active)
-                                                        .id("topbar-status-pill")
-                                                        .role(Role::Status)
-                                                        .aria_label(pill_label)
-                                                        .test_support(),
-                                                )
-                                                .child(
-                                                    btn("topbar-stop-all")
-                                                        .small()
-                                                        .px(px(12.))
-                                                        .danger()
-                                                        .icon(LucideIcon::Square)
-                                                        .label("Stop all")
-                                                        .disabled(!pill_active)
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.stop_all_instances(window, cx);
-                                                            },
-                                                        )),
-                                                )
-                                            })
+                                            .child(
+                                                status_pill(pill_label.clone(), pill_active)
+                                                    .id("topbar-status-pill")
+                                                    .role(Role::Status)
+                                                    .aria_label(pill_label)
+                                                    .test_support(),
+                                            )
+                                            .child(
+                                                btn("topbar-stop-all")
+                                                    .small()
+                                                    .px(px(12.))
+                                                    .danger()
+                                                    .icon(LucideIcon::Square)
+                                                    .label("Stop all")
+                                                    .disabled(!pill_active)
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.confirm_stop_all_instances(
+                                                                window, cx,
+                                                            );
+                                                        },
+                                                    )),
+                                            )
                                             .when(is_models_tab, |row| {
                                                 let running = models_instance_id.is_some();
                                                 let mut start_btn = btn("topbar-model-start-stop")
@@ -1088,7 +1131,10 @@ impl Render for LlamaManagerApp {
                                                     } else {
                                                         "Start"
                                                     });
-                                                if !running {
+                                                if running {
+                                                    start_btn =
+                                                        start_btn.danger().icon(LucideIcon::Square);
+                                                } else {
                                                     start_btn = start_btn.primary();
                                                 }
                                                 if (running && models_loading)
@@ -1101,6 +1147,9 @@ impl Render for LlamaManagerApp {
                                                     start_btn = start_btn.disabled(true);
                                                 }
                                                 row.child(
+                                                    div().w(px(1.)).h(px(18.)).bg(border_subtle()),
+                                                )
+                                                .child(
                                                     div()
                                                         .text_xs()
                                                         .text_color(theme.muted_foreground)
@@ -1189,17 +1238,7 @@ impl Render for LlamaManagerApp {
                         ))
                     }),
             )
-            .when(self.models_loading, |root| root.child(scan_cursor_canvas()))
     }
-}
-
-fn scan_cursor_canvas() -> gpui_kit::Canvas<()> {
-    canvas(
-        |_, _, _| {},
-        |_, _, window, _| {
-            window.set_window_cursor_style(CursorStyle::OperationNotAllowed);
-        },
-    )
 }
 
 fn hw_row(

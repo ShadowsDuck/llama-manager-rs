@@ -166,7 +166,6 @@ pub fn neutral_badge(label: impl Into<SharedString>) -> Tag {
     )
 }
 
-#[allow(dead_code)]
 pub fn warning_badge(label: impl Into<SharedString>) -> Tag {
     badge(
         theme::warning_soft(),
@@ -176,7 +175,6 @@ pub fn warning_badge(label: impl Into<SharedString>) -> Tag {
     )
 }
 
-#[allow(dead_code)]
 pub fn error_badge(label: impl Into<SharedString>) -> Tag {
     badge(
         theme::negative_soft(),
@@ -186,7 +184,6 @@ pub fn error_badge(label: impl Into<SharedString>) -> Tag {
     )
 }
 
-#[allow(dead_code)]
 pub fn info_badge(label: impl Into<SharedString>) -> Tag {
     badge(
         theme::info_soft(),
@@ -386,7 +383,21 @@ pub fn clean_switch_disableable(
     BaseSwitch::new(id.clone())
         .checked(checked)
         .disabled(disabled)
-        .when(!disabled, |switch| switch.cursor_pointer())
+        .when(!disabled, |switch| {
+            switch.cursor_pointer().focus_visible(|style| {
+                style
+                    .rounded(bg_height)
+                    .border_1()
+                    .border_color(theme::focus_ring())
+                    .shadow(vec![BoxShadow {
+                        color: theme::focus_ring_glow(),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(1.5),
+                        inset: false,
+                    }])
+            })
+        })
         .on_change(move |next, _, window, cx| on_toggle(&next, window, cx))
         .child(
             SwitchTrack::new((id, "track"))
@@ -534,6 +545,7 @@ pub fn download_progress_toast(
                                 .xsmall()
                                 .ghost()
                                 .icon(LucideIcon::X)
+                                .tooltip("Cancel download")
                                 .on_click(on_cancel),
                         ),
                 ),

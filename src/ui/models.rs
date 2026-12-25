@@ -1181,7 +1181,7 @@ impl LlamaManagerApp {
                             .min_w_0()
                             .items_center()
                             .gap(px(4.))
-                            .child(div().text_size(px(13.)).text_color(text_primary()).child("Context"))
+                            .child(div().text_xs().text_color(text_primary()).child("Context"))
                             .child(
                                 div()
                                     .id("panel-ctx-info")
@@ -1298,7 +1298,7 @@ impl LlamaManagerApp {
                             .items_center()
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_xs()
                                     .text_color(text_primary())
                                     .child("GPU layers"),
                             )
@@ -1500,7 +1500,7 @@ impl LlamaManagerApp {
                             .items_center()
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_xs()
                                     .text_color(text_primary())
                                     .child("CPU threads"),
                             )
@@ -1950,7 +1950,7 @@ impl LlamaManagerApp {
                                 .items_center()
                                 .child(
                                     div()
-                                        .text_size(px(13.))
+                                        .text_xs()
                                         .text_color(text_primary())
                                         .child("Max tokens"),
                                 )
@@ -2399,11 +2399,11 @@ impl LlamaManagerApp {
                     .px(px(6.))
                     .py(px(2.))
                     .overflow_y_scrollbar()
-                    .children(
-                        groups
-                            .into_iter()
-                            .map(|(label, rows)| panel_group(label, rows, cx)),
-                    )
+                    .children(groups.into_iter().map(|(label, rows)| {
+                        let collapsed =
+                            query.trim().is_empty() && self.collapsed_panel_groups.contains(label);
+                        panel_group(label, rows, collapsed, cx)
+                    }))
                     .when(no_match, |scroll| {
                         scroll.child(
                             div()
@@ -2472,8 +2472,40 @@ impl LlamaManagerApp {
                                                         .map(|instance| instance.id)
                                                 });
                                             if let Some(id) = running_id {
-                                                this.stop_instance(id, window, cx);
-                                                this.start_instance(window, cx);
+                                                let cfg = this.collect_server_config(cx);
+                                                match crate::backend::server::Supervisor::preflight(
+                                                    &cfg,
+                                                    this.lan_start_pending,
+                                                ) {
+                                                    crate::backend::server::PreflightOutcome::Ready => {
+                                                        this.stop_instance(id, window, cx);
+                                                        this.start_instance(window, cx);
+                                                    }
+                                                    crate::backend::server::PreflightOutcome::Blocked {
+                                                        title,
+                                                        message,
+                                                        log,
+                                                        warning,
+                                                    } => {
+                                                        if let Some(line) = log {
+                                                            this.push_log(line);
+                                                        }
+                                                        let kind = if warning {
+                                                            crate::models::ToastKind::Warning
+                                                        } else {
+                                                            crate::models::ToastKind::Error
+                                                        };
+                                                        this.push_toast(
+                                                            kind, title, message, window, cx,
+                                                        );
+                                                        cx.notify();
+                                                    }
+                                                    crate::backend::server::PreflightOutcome::LanConfirmationRequired {
+                                                        message,
+                                                    } => {
+                                                        this.confirm_lan_start(message, window, cx);
+                                                    }
+                                                }
                                             }
                                         })),
                                 )
@@ -2503,7 +2535,7 @@ impl LlamaManagerApp {
                                 )
                                 .small()
                                 .label("Save as new profile")
-                                .tooltip("Save the current form values as a new profile")
+                                .tooltip("Save the current form values as a new per-model profile")
                                 .on_click(cx.listener(
                                     |this, _, window, cx| {
                                         this.open_create_profile_dialog(window, cx);
@@ -3108,7 +3140,7 @@ fn panel_row(
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(13.))
+                        .text_xs()
                         .text_color(text_primary())
                         .child(label),
                 )
@@ -3129,22 +3161,63 @@ fn panel_row(
         .child(div().flex_shrink_0().child(control))
 }
 
-fn panel_group(label: &'static str, rows: Vec<AnyElement>, cx: &gpui_kit::App) -> gpui_kit::Div {
+fn panel_group(
+    label: &'static str,
+    rows: Vec<AnyElement>,
+    collapsed: bool,
+    cx: &mut Context<LlamaManagerApp>,
+) -> gpui_kit::Div {
     let muted = cx.theme().muted_foreground;
+    let chevron = if collapsed {
+        LucideIcon::ChevronRight
+    } else {
+        LucideIcon::ChevronDown
+    };
+    let count = rows.len();
     v_flex()
         .w_full()
         .min_w_0()
-        .pt(px(10.))
+        .pt(px(8.))
         .child(
-            div()
+            h_flex()
+                .id(format!("panel-group:{label}"))
+                .role(Role::Button)
+                .aria_label(format!("{label} ({count})"))
+                .aria_expanded(!collapsed)
+                .test_support()
+                .w_full()
                 .px(px(8.))
-                .py(px(4.))
-                .text_xs()
-                .font_semibold()
-                .text_color(muted.opacity(0.7))
-                .child(label),
+                .py(px(5.))
+                .gap(px(6.))
+                .items_center()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(|style| style.bg(raised()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.collapsed_panel_groups.remove(label) {
+                        this.collapsed_panel_groups.insert(label);
+                    }
+                    cx.notify();
+                }))
+                .child(Icon::new(chevron).xsmall().text_color(muted.opacity(0.75)))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted.opacity(0.85))
+                        .child(label),
+                )
+                .when(collapsed, |row| {
+                    row.child(
+                        div()
+                            .text_xs()
+                            .font_family("Consolas")
+                            .text_color(muted.opacity(0.55))
+                            .child(format!("{count}")),
+                    )
+                }),
         )
-        .children(rows)
+        .when(!collapsed, |group| group.children(rows))
 }
 
 fn preset_pill(

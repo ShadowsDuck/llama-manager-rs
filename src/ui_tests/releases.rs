@@ -150,7 +150,7 @@ fn releases_available_table_states_variants_and_activation_persistence(cx: &mut 
         assert!(window.try_find("releases-empty-guidance").is_some());
         assert_eq!(
             window.find("check-releases-btn").label(),
-            Some("Check Releases")
+            Some("Check releases")
         );
         assert_ne!(window.find("check-releases-btn").disabled(), Some(true));
 
@@ -159,10 +159,7 @@ fn releases_available_table_states_variants_and_activation_persistence(cx: &mut 
             cx.notify();
         });
         window.render_frame(cx);
-        assert_eq!(
-            window.find("check-releases-btn").label(),
-            Some("Checking...")
-        );
+        assert_eq!(window.find("check-releases-btn").label(), Some("Checking…"));
         assert_eq!(window.find("check-releases-btn").disabled(), Some(true));
 
         app.update(cx, |app, cx| {
@@ -244,7 +241,7 @@ fn releases_available_table_states_variants_and_activation_persistence(cx: &mut 
         );
         assert_eq!(
             window.find(("rel-set-current", 1usize)).label(),
-            Some("Set Current")
+            Some("Set current")
         );
         assert_eq!(
             window.find(("install-rel", 2usize)).label(),

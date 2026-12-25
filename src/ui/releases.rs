@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 
 use crate::LlamaManagerApp;
-use crate::ui::theme::{bg_input, border_subtle, primary};
+use crate::ui::theme::{bg_input, border_subtle};
 use crate::ui::{
     accent_badge, metric_box, neutral_badge, success_badge, surface_card, surface_header,
     table_container, table_header_row, table_row,
@@ -112,14 +112,17 @@ impl LlamaManagerApp {
                                         })),
                                 )
                                 .child(
-                                    crate::ui::btn("uninstall-all-vers")
-                                        .small()
-                                        .danger()
-                                        .label("Uninstall All")
-                                        .icon(LucideIcon::Trash)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.confirm_uninstall_all_backends(window, cx);
-                                        })),
+                                    crate::ui::btn_disableable(
+                                        "uninstall-all-vers",
+                                        self.installed_versions.is_empty(),
+                                    )
+                                    .small()
+                                    .danger()
+                                    .label("Uninstall all")
+                                    .icon(LucideIcon::Trash)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.confirm_uninstall_all_backends(window, cx);
+                                    })),
                                 )
                                 .into_any_element(),
                         ),
@@ -161,9 +164,17 @@ impl LlamaManagerApp {
                                     .items_center()
                                     .gap(px(8.))
                                     .rounded(px(8.))
-                                    .bg(bg_input())
+                                    .bg(if v.active {
+                                        crate::ui::theme::raised()
+                                    } else {
+                                        bg_input()
+                                    })
                                     .border_1()
-                                    .border_color(if v.active { primary() } else { border_subtle() })
+                                    .border_color(if v.active {
+                                        crate::ui::theme::border_input()
+                                    } else {
+                                        border_subtle()
+                                    })
                                     .child(
                                         v_flex()
                                             .flex_1()
@@ -193,7 +204,7 @@ impl LlamaManagerApp {
                                                 r.child(
                                                     crate::ui::btn(("set-ver-active", idx))
                                                         .small()
-                                                        .label("Set Active")
+                                                        .label("Set active")
                                                         .on_click(cx.listener(move |this, _, _, cx| {
                                                             if let Some(v) = this.installed_versions.get(idx).cloned() {
                                                                 this.activate_version(&v.id);
@@ -207,6 +218,10 @@ impl LlamaManagerApp {
                                                     .small()
                                                     .danger()
                                                     .icon(LucideIcon::Trash)
+                                                    .tooltip(format!(
+                                                        "Uninstall {} {}",
+                                                        v.version, v.backend
+                                                    ))
                                                     .on_click(cx.listener(move |this, _, window, cx| {
                                                         if let Some(id) = this
                                                             .installed_versions
@@ -232,7 +247,7 @@ impl LlamaManagerApp {
                         Some(
                             crate::ui::btn_disableable("check-releases-btn", self.releases_loading)
                                 .small()
-                                .label(if self.releases_loading { "Checking..." } else { "Check Releases" })
+                                .label(if self.releases_loading { "Checking…" } else { "Check releases" })
                                 .icon(LucideIcon::RefreshCw)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.fetch_releases_async(window, cx);
@@ -313,7 +328,7 @@ impl LlamaManagerApp {
                                                         let vid = row_version_id.clone();
                                                         crate::ui::btn(("rel-set-current", idx))
                                                             .small()
-                                                            .label("Set Current")
+                                                            .label("Set current")
                                                             .icon(LucideIcon::Check)
                                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                                 this.activate_version(&vid);
@@ -327,8 +342,9 @@ impl LlamaManagerApp {
                                                             .small()
                                                             .danger()
                                                             .icon(LucideIcon::Trash)
+                                                            .tooltip(format!("Uninstall {vid}"))
                                                             .on_click(cx.listener(move |this, _, window, cx| {
-                                                                this.uninstall_backend_version(&vid, window, cx);
+                                                                this.confirm_uninstall_backend(&vid, window, cx);
                                                             }))
                                                     })
                                                     .into_any_element()

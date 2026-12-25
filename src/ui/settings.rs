@@ -59,6 +59,14 @@ impl LlamaManagerApp {
         let auto_update_weak = cx.weak_entity();
 
         let default_model = self.app_settings.default_model.clone();
+        let settings_file_path = self
+            .bootstrap_dir
+            .join("settings.json")
+            .display()
+            .to_string();
+        let portable_mode = self.bootstrap_dir.join(".portable").exists();
+        let models_dir_display = self.models_dir_input.read(cx).value().to_string();
+        let appdata_dir_display = self.appdata_dir_input.read(cx).value().to_string();
         let default_missing = !self.models_loading
             && !default_model.is_empty()
             && !self
@@ -87,10 +95,50 @@ impl LlamaManagerApp {
                                 h_flex()
                                     .w_full()
                                     .gap(px(8.))
-                                    .child(div().flex_1().min_w_0().child(crate::ui::clean_input_disableable(&self.models_dir_input, window, cx, true)))
+                                    .child(
+                                        div()
+                                            .id("settings-models-dir-path")
+                                            .role(Role::Label)
+                                            .aria_label(models_dir_display.clone())
+                                            .test_support()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .h_8()
+                                            .px(px(10.))
+                                            .flex()
+                                            .items_center()
+                                            .rounded(crate::ui::theme::RADIUS_FIELD)
+                                            .bg(crate::ui::theme::bg_input())
+                                            .border_1()
+                                            .border_color(border_subtle())
+                                            .font_family("Consolas")
+                                            .text_xs()
+                                            .text_color(theme.foreground)
+                                            .truncate()
+                                            .child(models_dir_display.clone()),
+                                    )
+                                    .child(
+                                        crate::ui::btn("copy-models-dir")
+                                            .icon(LucideIcon::Copy)
+                                            .tooltip("Copy path")
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                cx.write_to_clipboard(
+                                                    gpui_kit::ClipboardItem::new_string(
+                                                        models_dir_display.clone(),
+                                                    ),
+                                                );
+                                                this.push_toast(
+                                                    crate::models::ToastKind::Info,
+                                                    "Path copied",
+                                                    models_dir_display.clone(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            })),
+                                    )
                                     .child(
                                         crate::ui::btn("browse-models-dir")
-                                            .label("Browse...")
+                                            .label("Browse…")
                                             .icon(LucideIcon::FolderInput)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.browse_models_dir_async(window, cx);
@@ -117,7 +165,7 @@ impl LlamaManagerApp {
                         v_flex()
                             .w_full()
                             .gap(px(6.))
-                            .child(div().text_xs().font_medium().child("Default Startup Model"))
+                            .child(div().text_xs().font_medium().child("Default model"))
                             .child(crate::ui::clean_select(&self.default_model_select, false, window, cx))
                             .child(
                                 div()
@@ -156,15 +204,55 @@ impl LlamaManagerApp {
                         v_flex()
                             .w_full()
                             .gap(px(6.))
-                            .child(div().text_xs().font_medium().child("Working App Data Path"))
+                            .child(div().text_xs().font_medium().child("App data directory"))
                             .child(
                                 h_flex()
                                     .w_full()
                                     .gap(px(8.))
-                                    .child(div().flex_1().min_w_0().child(crate::ui::clean_input_disableable(&self.appdata_dir_input, window, cx, true)))
+                                    .child(
+                                        div()
+                                            .id("settings-appdata-dir-path")
+                                            .role(Role::Label)
+                                            .aria_label(appdata_dir_display.clone())
+                                            .test_support()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .h_8()
+                                            .px(px(10.))
+                                            .flex()
+                                            .items_center()
+                                            .rounded(crate::ui::theme::RADIUS_FIELD)
+                                            .bg(crate::ui::theme::bg_input())
+                                            .border_1()
+                                            .border_color(border_subtle())
+                                            .font_family("Consolas")
+                                            .text_xs()
+                                            .text_color(theme.foreground)
+                                            .truncate()
+                                            .child(appdata_dir_display.clone()),
+                                    )
+                                    .child(
+                                        crate::ui::btn("copy-appdata-dir")
+                                            .icon(LucideIcon::Copy)
+                                            .tooltip("Copy path")
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                cx.write_to_clipboard(
+                                                    gpui_kit::ClipboardItem::new_string(
+                                                        appdata_dir_display.clone(),
+                                                    ),
+                                                );
+                                                this.push_toast(
+                                                    crate::models::ToastKind::Info,
+                                                    "Path copied",
+                                                    appdata_dir_display.clone(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            })),
+                                    )
                                     .child(
                                         crate::ui::btn("browse-appdata-dir")
-                                            .label("Browse...")
+                                            .label("Browse…")
                                             .icon(LucideIcon::FolderInput)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.browse_appdata_dir_async(window, cx);
@@ -179,6 +267,36 @@ impl LlamaManagerApp {
                                                 let _ = crate::backend::cmd_exec::open_folder(&dir);
                                             })),
                                     ),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .pt(px(6.))
+                                    .gap(px(8.))
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .child("Settings file:"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("settings-file-path")
+                                            .role(Role::Label)
+                                            .aria_label(settings_file_path.clone())
+                                            .test_support()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .font_family("Consolas")
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .child(settings_file_path),
+                                    )
+                                    .when(portable_mode, |el| {
+                                        el.child(crate::ui::info_badge("Portable mode"))
+                                    }),
                             ),
                     ),
             )

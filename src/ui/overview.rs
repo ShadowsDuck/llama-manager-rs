@@ -36,7 +36,7 @@ impl LlamaManagerApp {
 
         v_flex()
             .w_full()
-            .gap(px(16.))
+            .gap(px(14.))
             .child(tabs)
             .child(hero)
             .child(stats)
@@ -54,6 +54,7 @@ impl LlamaManagerApp {
             let selected = self.selected_instance == Some(id) && !self.show_launcher;
             let ready = server.is_ready();
             let busy = server.is_generating();
+            let phase = server.state();
             let short = server.short_name.clone();
             let port = server.port;
             let status = if ready {
@@ -70,7 +71,7 @@ impl LlamaManagerApp {
                     .w(px(240.))
                     .p(px(12.))
                     .gap(px(4.))
-                    .rounded(px(12.))
+                    .rounded(theme::RADIUS_CARD)
                     .border_1()
                     .border_color(if selected {
                         theme::border_subtle()
@@ -78,11 +79,18 @@ impl LlamaManagerApp {
                         theme::border_subtle().opacity(0.0)
                     })
                     .bg(if selected {
-                        theme::bg_card()
+                        theme::step()
                     } else {
                         theme::bg_card().opacity(0.0)
                     })
                     .cursor_pointer()
+                    .hover(move |style| {
+                        if !selected {
+                            style.bg(theme::raised())
+                        } else {
+                            style
+                        }
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected_instance = Some(id);
                         this.show_launcher = false;
@@ -92,7 +100,7 @@ impl LlamaManagerApp {
                         h_flex()
                             .gap(px(8.))
                             .items_center()
-                            .child(live_dot(ready, busy, accent, theme::step()))
+                            .child(live_dot(phase, ready, busy, accent, theme::step()))
                             .child(div().text_sm().font_medium().child(short)),
                     )
                     .child(
@@ -118,13 +126,13 @@ impl LlamaManagerApp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(12.))
+                .rounded(theme::RADIUS_CARD)
                 .border_1()
                 .border_dashed()
-                .border_color(theme::step())
+                .border_color(theme::border_input())
                 .text_color(theme::text_secondary())
                 .cursor_pointer()
-                .hover(move |style| style.text_color(theme::text_primary()))
+                .hover(move |style| style.bg(theme::raised()).text_color(theme::text_primary()))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.show_launcher = true;
                     cx.notify();
@@ -138,7 +146,6 @@ impl LlamaManagerApp {
         let multi = self.gpu_devices.len() > 1;
         let has_instances = !self.supervisor.is_empty();
         let muted = theme::text_muted();
-        let secondary = theme::text_secondary();
         let warn = theme::warning();
 
         let gpu_label = match plan.gpu {
@@ -151,7 +158,12 @@ impl LlamaManagerApp {
                 .unwrap_or_else(|| "Auto".to_string()),
         };
 
-        let message: (SharedString, gpui_kit::Hsla) =
+        let message: (SharedString, gpui_kit::Hsla) = if self.local_models.is_empty() {
+            (
+                "Add or link a .gguf model in Models to start.".into(),
+                muted,
+            )
+        } else {
             match (plan.estimate.total, plan.free, plan.fits) {
                 (Some(total), Some(free), Some(true)) => (
                     format!(
@@ -172,7 +184,8 @@ impl LlamaManagerApp {
                     warn,
                 ),
                 _ => ("Memory estimate unavailable for this model.".into(), muted),
-            };
+            }
+        };
 
         v_flex()
             .w_full()
@@ -204,7 +217,7 @@ impl LlamaManagerApp {
                             .primary()
                             .label("Start server")
                             .icon(LucideIcon::Play)
-                            .disabled(self.models_loading)
+                            .disabled(self.models_loading || self.local_models.is_empty())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.start_instance(window, cx);
                             })),
@@ -221,23 +234,16 @@ impl LlamaManagerApp {
                     .when(multi, |el| el.child(chip("Estimate on", gpu_label)))
                     .child(chip("Port", plan.port.to_string()))
                     .child(
-                        div()
-                            .id("launcher-edit-model")
-                            .role(Role::Button)
-                            .aria_label("Edit in Model")
-                            .test_support()
-                            .text_xs()
-                            .underline()
-                            .text_color(secondary)
-                            .cursor_pointer()
-                            .hover(move |style| style.text_color(theme::text_primary()))
+                        crate::ui::btn("launcher-edit-model")
+                            .xsmall()
+                            .ghost()
+                            .label("Edit in Model")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if let Some(path) = this.active_model_path(cx) {
                                     this.open_model_settings(&path, window, cx);
                                 }
                                 cx.notify();
-                            }))
-                            .child("Edit in Model"),
+                            })),
                     ),
             )
             .child(div().text_xs().text_color(message.1).child(message.0))
@@ -268,7 +274,7 @@ impl LlamaManagerApp {
         let secondary = theme::text_secondary();
         let accent = theme::accent();
         let warning = theme::warning();
-        let negative = theme::negative();
+        let negative = theme::negative_text();
         let endpoint_for_copy = endpoint.clone();
         let edit_path = server.model_path.clone();
 
@@ -289,7 +295,13 @@ impl LlamaManagerApp {
                                 h_flex()
                                     .gap(px(12.))
                                     .items_center()
-                                    .child(live_dot(ready, busy, accent, theme::step()))
+                                    .child(live_dot(
+                                        server.state(),
+                                        ready,
+                                        busy,
+                                        accent,
+                                        theme::step(),
+                                    ))
                                     .child(
                                         div()
                                             .text_2xl()
@@ -347,21 +359,14 @@ impl LlamaManagerApp {
                     .child(chip("Layers", layers.to_string()))
                     .child(chip("KV", kv))
                     .child(
-                        div()
-                            .id("detail-edit-model")
-                            .role(Role::Button)
-                            .aria_label("Edit in Model")
-                            .test_support()
-                            .text_xs()
-                            .underline()
-                            .text_color(secondary)
-                            .cursor_pointer()
-                            .hover(move |style| style.text_color(theme::text_primary()))
+                        crate::ui::btn("detail-edit-model")
+                            .xsmall()
+                            .ghost()
+                            .label("Edit in Model")
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_model_settings(&edit_path, window, cx);
                                 cx.notify();
-                            }))
-                            .child("Edit in Model"),
+                            })),
                     ),
             )
             .child(
@@ -391,7 +396,7 @@ impl LlamaManagerApp {
                                         ));
                                         this.push_toast(
                                             crate::models::ToastKind::Info,
-                                            "Endpoint Copied",
+                                            "Endpoint copied",
                                             endpoint_for_copy.clone(),
                                             window,
                                             cx,
@@ -401,6 +406,7 @@ impl LlamaManagerApp {
                             .child(
                                 crate::ui::btn(("open-webui", id as usize))
                                     .xsmall()
+                                    .primary()
                                     .label("Open WebUI")
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.open_webui(id, window, cx);
@@ -827,7 +833,7 @@ impl LlamaManagerApp {
                             .font_medium()
                             .font_family("Consolas")
                             .text_color(if latest.is_some() {
-                                theme::text_secondary()
+                                theme::text_primary()
                             } else {
                                 theme::text_muted()
                             })
@@ -1217,7 +1223,7 @@ impl LlamaManagerApp {
                         .raw_lines(server.id)
                         .iter()
                         .rev()
-                        .take(6)
+                        .take(5)
                         .rev()
                         .map(|line| SharedString::from(log_parse::strip_ansi(line)))
                         .collect::<Vec<_>>()
@@ -1228,8 +1234,9 @@ impl LlamaManagerApp {
 
         v_flex()
             .w_full()
-            .gap(px(12.))
-            .pt(px(16.))
+            .gap(px(10.))
+            .pt(px(14.))
+            .pb(px(12.))
             .border_t_1()
             .border_color(theme::border_subtle())
             .child(
@@ -1260,7 +1267,7 @@ impl LlamaManagerApp {
                     .text_xs()
                     .text_color(muted)
                     .children(if lines.is_empty() {
-                        vec![div().child("No runtime is loaded").into_any_element()]
+                        vec![div().child("No server instance running").into_any_element()]
                     } else {
                         lines
                             .into_iter()
@@ -1326,22 +1333,22 @@ fn chip(label: &str, value: impl Into<SharedString>) -> impl IntoElement {
 }
 
 fn live_dot(
+    phase: crate::models::RuntimePhase,
     ready: bool,
     busy: bool,
     accent: gpui_kit::Hsla,
     idle: gpui_kit::Hsla,
 ) -> gpui_kit::Div {
-    div()
-        .size(px(8.))
-        .flex_shrink_0()
-        .rounded_full()
-        .bg(if ready {
-            accent
-        } else if busy {
-            accent.opacity(0.5)
-        } else {
-            idle
-        })
+    let color = match phase {
+        crate::models::RuntimePhase::Error => theme::negative_text(),
+        crate::models::RuntimePhase::Starting | crate::models::RuntimePhase::Loading => {
+            theme::warning()
+        }
+        _ if ready => accent,
+        _ if busy => accent.opacity(0.65),
+        _ => idle,
+    };
+    div().size(px(8.)).flex_shrink_0().rounded_full().bg(color)
 }
 
 fn stat_cell(
