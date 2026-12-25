@@ -2,16 +2,16 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable as _, ThemeStyled as _, button::ButtonVariants as _,
-    chart::LineChart, h_flex, v_flex,
+    chart::LineChart, h_flex, spinner::Spinner, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Element, ElementId, GlobalElementId, InspectorElementId,
-    InteractiveElement as _, IntoElement, LayoutId, MouseDownEvent, ParentElement as _, Pixels,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
-    relative,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Element, ElementId,
+    GlobalElementId, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
+    MouseDownEvent, ParentElement as _, Pixels, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, ease_in_out, px, relative,
 };
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use crate::LlamaManagerApp;
 use crate::backend::log_parse::{self, format_bytes};
@@ -114,7 +114,14 @@ impl LlamaManagerApp {
                         h_flex()
                             .gap(px(8.))
                             .items_center()
-                            .child(live_dot(phase, ready, busy, accent, theme::step()))
+                            .child(live_dot(
+                                ElementId::Name(SharedString::from(format!("tab-dot-{id}"))),
+                                phase,
+                                ready,
+                                busy,
+                                accent,
+                                theme::step(),
+                            ))
                             .child(div().text_sm().font_medium().child(short)),
                     )
                     .child(
@@ -335,6 +342,7 @@ impl LlamaManagerApp {
                                     .gap(px(12.))
                                     .items_center()
                                     .child(live_dot(
+                                        "detail-dot",
                                         server.state(),
                                         ready,
                                         busy,
@@ -719,9 +727,14 @@ impl LlamaManagerApp {
                     .text_sm()
                     .text_color(theme::text_muted())
                     .child(if selected.is_some() {
-                        "Loading model…"
+                        h_flex()
+                            .gap(px(6.))
+                            .items_center()
+                            .child(Spinner::new().xsmall().color(theme::text_muted()))
+                            .child("Loading model…")
+                            .into_any_element()
                     } else {
-                        "Start a model to measure speed"
+                        "Start a model to measure speed".into_any_element()
                     }),
             );
         }
@@ -834,13 +847,25 @@ impl LlamaManagerApp {
                     );
                 }
             }
-            column.child(
-                div()
-                    .pt(px(10.))
-                    .text_xs()
-                    .text_color(muted)
-                    .child("Read from llama-server /metrics"),
-            )
+            let motion = cx.theme().motion_tokens().clone();
+            let easing = motion.easing_enter.clone();
+            column
+                .child(
+                    div()
+                        .pt(px(10.))
+                        .text_xs()
+                        .text_color(muted)
+                        .child("Read from llama-server /metrics"),
+                )
+                .with_animation(
+                    "overview-stats-entrance",
+                    Animation::new(motion.duration_fast)
+                        .with_easing(move |delta| easing.sample(delta)),
+                    |el, delta| {
+                        let clamped = delta.clamp(0., 1.);
+                        el.opacity(clamped).top(px(60. + (1. - clamped) * 4.))
+                    },
+                )
         });
 
         let mut card = v_flex()
@@ -1436,12 +1461,13 @@ fn chip(label: &str, value: impl Into<SharedString>) -> impl IntoElement {
 }
 
 fn live_dot(
+    id: impl Into<ElementId>,
     phase: crate::models::RuntimePhase,
     ready: bool,
     busy: bool,
     accent: gpui_kit::Hsla,
     idle: gpui_kit::Hsla,
-) -> gpui_kit::Div {
+) -> AnyElement {
     let color = match phase {
         crate::models::RuntimePhase::Error => theme::negative_text(),
         crate::models::RuntimePhase::Starting | crate::models::RuntimePhase::Loading => {
@@ -1451,7 +1477,25 @@ fn live_dot(
         _ if busy => accent.opacity(0.65),
         _ => idle,
     };
-    div().size(px(8.)).flex_shrink_0().rounded_full().bg(color)
+    let dot = div().size(px(8.)).flex_shrink_0().rounded_full().bg(color);
+    if matches!(
+        phase,
+        crate::models::RuntimePhase::Starting | crate::models::RuntimePhase::Loading
+    ) {
+        dot.with_animation(
+            id,
+            Animation::new(Duration::from_millis(1200))
+                .repeat()
+                .with_easing(ease_in_out),
+            |el, delta| {
+                let pulse = 1.0 - 0.55 * (1.0 - (delta * 2.0 - 1.0).abs());
+                el.opacity(pulse)
+            },
+        )
+        .into_any_element()
+    } else {
+        dot.into_any_element()
+    }
 }
 
 fn stat_cell(

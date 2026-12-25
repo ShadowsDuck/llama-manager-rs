@@ -1,7 +1,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::{InteractiveElementExt as _, StyledExt as _, TestSupportExt as _};
+use gpui_kit::base::{InteractiveElementExt as _, StyledExt as _, TestSupportExt as _, spring};
 use gpui_kit::component::button::{ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
+use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogEntrance, DialogFooter};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Sizable as _, WindowExt as _, h_flex, v_flex};
@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledText, Window, div, px,
+    StyledText, Window, canvas, div, px,
 };
 
 use crate::LlamaManagerApp;
@@ -116,16 +116,48 @@ impl LlamaManagerApp {
         let segment = self.log_segment;
         let instance_disabled = !has_instances || segment == LogSegment::App;
 
-        let segment_button = |id: &'static str,
+        let seg_state_entity = window.use_keyed_state("logs-seg-widths", cx, |_, _| {
+            std::rc::Rc::new(std::cell::Cell::new(([0.0_f32; 3], false)))
+        });
+        let seg_state_cell = seg_state_entity.read(cx).clone();
+        let (seg_widths, seg_animate) = seg_state_cell.get();
+        let has_measured = seg_widths.iter().all(|&w| w > 0.0);
+        let active_idx = match segment {
+            LogSegment::All => 0,
+            LogSegment::App => 1,
+            LogSegment::Server => 2,
+        };
+        let target_x: f32 = seg_widths[..active_idx].iter().sum();
+        let target_w: f32 = seg_widths[active_idx];
+        let seg_motion = cx
+            .theme()
+            .motion_tokens()
+            .spring_move
+            .with_travel(has_measured && seg_animate);
+        let pill_x = spring("logs-seg-pill-x", px(target_x), seg_motion, window, cx);
+        let pill_w = spring("logs-seg-pill-w", px(target_w), seg_motion, window, cx);
+        if seg_animate
+            && has_measured
+            && (pill_x - px(target_x)).abs() < px(0.5)
+            && (pill_w - px(target_w)).abs() < px(0.5)
+        {
+            seg_state_cell.set((seg_widths, false));
+        }
+
+        let segment_button = |index: usize,
+                              id: &'static str,
                               label: &'static str,
                               count: usize,
                               active: bool,
                               target: LogSegment| {
+            let click_state_cell = seg_state_cell.clone();
+            let canvas_state_cell = seg_state_cell.clone();
             div()
                 .id(id)
                 .role(Role::Button)
                 .aria_label(format!("{label} {count}"))
                 .test_support()
+                .relative()
                 .h(px(28.))
                 .px(px(12.))
                 .rounded(theme::RADIUS_FIELD)
@@ -145,17 +177,32 @@ impl LlamaManagerApp {
                             inset: false,
                         }])
                 })
-                .when(active, |this| {
-                    this.bg(theme::step()).text_color(theme::text_primary())
-                })
+                .when(active && !has_measured, |this| this.bg(theme::step()))
+                .when(active, |this| this.text_color(theme::text_primary()))
                 .when(!active, |this| {
                     this.text_color(theme::text_secondary())
                         .hover(|style| style.text_color(theme::text_primary()))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.log_segment = target;
-                    cx.notify();
+                    if this.log_segment != target {
+                        let (widths, _) = click_state_cell.get();
+                        click_state_cell.set((widths, true));
+                        this.log_segment = target;
+                        cx.notify();
+                    }
                 }))
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            let (mut widths, animate) = canvas_state_cell.get();
+                            widths[index] = bounds.size.width.as_f32();
+                            canvas_state_cell.set((widths, animate));
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
                 .child(div().text_xs().font_medium().child(label))
                 .child(
                     div()
@@ -177,12 +224,26 @@ impl LlamaManagerApp {
                     .gap(px(8.))
                     .child(
                         h_flex()
+                            .relative()
                             .bg(theme::bg_segment())
                             .border_1()
                             .border_color(theme::border_input())
                             .rounded(theme::RADIUS_CARD)
                             .p(px(2.))
+                            .when(has_measured, |this| {
+                                this.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(2.))
+                                        .bottom(px(2.))
+                                        .left(px(2.) + pill_x)
+                                        .w(pill_w)
+                                        .rounded(theme::RADIUS_FIELD)
+                                        .bg(theme::step()),
+                                )
+                            })
                             .child(segment_button(
+                                0,
                                 "logs-seg-all",
                                 "All",
                                 total,
@@ -190,6 +251,7 @@ impl LlamaManagerApp {
                                 LogSegment::All,
                             ))
                             .child(segment_button(
+                                1,
                                 "logs-seg-app",
                                 "App",
                                 app_count,
@@ -197,6 +259,7 @@ impl LlamaManagerApp {
                                 LogSegment::App,
                             ))
                             .child(segment_button(
+                                2,
                                 "logs-seg-server",
                                 "Server",
                                 server_count,
@@ -299,6 +362,7 @@ impl LlamaManagerApp {
                                         );
                                         window.open_alert_dialog(cx, move |alert, _, _| {
                                             alert
+                                                .entrance(DialogEntrance::FadeSlide)
                                                 .margin_top(margin_top)
                                                 .title(title)
                                                 .description(description)

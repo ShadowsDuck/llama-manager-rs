@@ -9,6 +9,7 @@ use gpui_kit::component::{
     h_flex,
     scroll::ScrollableElement as _,
     slider::Slider,
+    spinner::Spinner,
     table::{ColumnSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow},
     tooltip::Tooltip,
     v_flex,
@@ -280,9 +281,12 @@ impl LlamaManagerApp {
                             )
                             .when(self.models_loading && has_model_rows, |this| {
                                 this.child(
-                                    div()
+                                    h_flex()
+                                        .gap(px(6.))
+                                        .items_center()
                                         .text_xs()
                                         .text_color(muted)
+                                        .child(Spinner::new().xsmall().color(muted))
                                         .child("Scanning models..."),
                                 )
                             }),
@@ -609,7 +613,16 @@ impl LlamaManagerApp {
                     .p(px(16.))
                     .text_xs()
                     .text_color(muted)
-                    .child(empty_message)
+                    .when(self.models_loading, |el| {
+                        el.child(
+                            h_flex()
+                                .gap(px(6.))
+                                .items_center()
+                                .child(Spinner::new().xsmall().color(muted))
+                                .child(empty_message),
+                        )
+                    })
+                    .when(!self.models_loading, |el| el.child(empty_message))
                     .into_any_element(),
                 None => div()
                     .id("models-empty")
@@ -621,7 +634,16 @@ impl LlamaManagerApp {
                     .p(px(16.))
                     .text_xs()
                     .text_color(muted)
-                    .child(empty_message)
+                    .when(self.models_loading, |el| {
+                        el.child(
+                            h_flex()
+                                .gap(px(6.))
+                                .items_center()
+                                .child(Spinner::new().xsmall().color(muted))
+                                .child(empty_message),
+                        )
+                    })
+                    .when(!self.models_loading, |el| el.child(empty_message))
                     .into_any_element(),
             })
     }

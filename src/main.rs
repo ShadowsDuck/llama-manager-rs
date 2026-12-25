@@ -1273,6 +1273,10 @@ fn main() {
 
     gpui_kit::application().with_assets(AppAssets).run(|cx| {
         gpui_kit::init(cx);
+        gpui_kit::base::set_reduce_motion_preference(
+            gpui_kit::base::ReduceMotionPreference::Allow,
+            cx,
+        );
         apply_llama_dark_theme(cx);
         let bounds = Bounds::centered(None, size(px(1160.), px(760.)), cx);
         gpui_kit::open_window(

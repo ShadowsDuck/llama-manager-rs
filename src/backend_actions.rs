@@ -22,7 +22,7 @@ use crate::backend::{
 use gpui_kit::component::{
     Sizable as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
-    dialog::{DialogAction, DialogClose, DialogFooter},
+    dialog::{DialogAction, DialogClose, DialogEntrance, DialogFooter},
 };
 
 use crate::models::{ExecMode, InstalledVersion, LocalModel, ReleaseEntry, Tab, ToastKind};
@@ -1297,6 +1297,7 @@ impl LlamaManagerApp {
             let weak = weak.clone();
             let dialog_path = dialog_path.clone();
             alert
+                .entrance(DialogEntrance::FadeSlide)
                 .margin_top(margin_top)
                 .title("Delete model")
                 .description(description.clone())
@@ -1517,6 +1518,7 @@ impl LlamaManagerApp {
             let weak = weak.clone();
             let dialog_id = dialog_id.clone();
             alert
+                .entrance(DialogEntrance::FadeSlide)
                 .margin_top(margin_top)
                 .title("Delete profile")
                 .description(description.clone())
@@ -1565,6 +1567,7 @@ impl LlamaManagerApp {
             let weak = weak.clone();
             let input = input.clone();
             dialog
+                .entrance(DialogEntrance::FadeSlide)
                 .margin_top(px(
                     ((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.)
                 ))
@@ -1631,6 +1634,7 @@ impl LlamaManagerApp {
             let input = input.clone();
             let target_id = target_id.clone();
             dialog
+                .entrance(DialogEntrance::FadeSlide)
                 .margin_top(px(
                     ((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.)
                 ))
@@ -1744,6 +1748,7 @@ impl LlamaManagerApp {
             let weak_ok = weak.clone();
             let weak_cancel = weak.clone();
             alert
+                .entrance(DialogEntrance::FadeSlide)
                 .margin_top(margin_top)
                 .title("Start server on LAN?")
                 .description(message.clone())
@@ -1808,6 +1813,7 @@ impl LlamaManagerApp {
         window.open_alert_dialog(cx, move |alert, _, _| {
             let weak = weak.clone();
             alert
+                .entrance(DialogEntrance::FadeSlide)
                 .margin_top(margin_top)
                 .title(format!("Stop {count} servers?"))
                 .description(description.clone())
@@ -1985,6 +1991,7 @@ impl LlamaManagerApp {
             let weak = weak.clone();
             let dialog_id = dialog_id.clone();
             alert
+                .entrance(DialogEntrance::FadeSlide)
                 .margin_top(margin_top)
                 .title("Uninstall backend")
                 .description(description.clone())
@@ -2027,6 +2034,7 @@ impl LlamaManagerApp {
         window.open_alert_dialog(cx, move |alert, _, _| {
             let weak = weak.clone();
             alert
+                .entrance(DialogEntrance::FadeSlide)
                 .margin_top(margin_top)
                 .title("Uninstall all backends")
                 .description(description.clone())
@@ -2879,6 +2887,7 @@ impl LlamaManagerApp {
         window.open_alert_dialog(cx, move |alert, _, _| {
             let weak = weak.clone();
             alert
+                .entrance(DialogEntrance::FadeSlide)
                 .margin_top(margin_top)
                 .title("Restart to update")
                 .description(description.clone())

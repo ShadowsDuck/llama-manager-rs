@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+use std::time::Duration;
+
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{Anchor, App, Hsla, Pixels, px, rgb};
 
@@ -162,6 +164,8 @@ pub fn apply_llama_dark_theme(cx: &mut App) {
         theme.focus_ring = true;
         theme.shadow = false;
         theme.list.active_highlight = true;
+        theme.motion.duration_normal = Duration::from_millis(250);
+        theme.motion.duration_slow = Duration::from_millis(280);
 
         theme.colors.background = bg_app();
         theme.colors.foreground = fg;
@@ -173,6 +177,7 @@ pub fn apply_llama_dark_theme(cx: &mut App) {
         theme.colors.popover_foreground = fg;
         theme.colors.border = border_subtle();
         theme.colors.input = border_input();
+        theme.colors.overlay = Hsla::black().opacity(0.68);
         theme.colors.primary = primary();
         theme.colors.primary_foreground = dark_fg;
         theme.colors.primary_hover = primary_hover();

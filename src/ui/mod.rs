@@ -7,13 +7,15 @@ use gpui_kit::component::{
     input::{Input, InputState, Textarea, TextareaState},
     progress::Progress,
     select::{SearchableVec, Select, SelectState},
+    spinner::Spinner,
     tag::Tag,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, BoxShadow, DefiniteLength, Div, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, MouseButton, ParentElement as _, SharedString, Styled as _, Window,
-    div, point, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt as _, AnyElement, App, BoxShadow, DefiniteLength, Div, ElementId,
+    Entity, Focusable as _, InteractiveElement as _, IntoElement as _, MouseButton,
+    ParentElement as _, SharedString, Styled as _, Window, div, point, prelude::FluentBuilder as _,
+    px,
 };
 
 pub mod logs;
@@ -379,24 +381,24 @@ pub fn clean_switch_disableable(
     let bg_height = px(20.);
     let thumb_size = px(16.);
     let inset = px(2.);
-    let thumb_x = spring(
-        (id.clone(), "thumb"),
-        if checked {
-            bg_width - thumb_size - inset * 2.
-        } else {
-            px(0.)
-        },
-        cx.theme().motion_tokens().spring_move,
+    let travel = bg_width - thumb_size - inset * 2.;
+    let progress = spring(
+        (id.clone(), "progress"),
+        if checked { 1.0_f32 } else { 0.0_f32 },
+        cx.theme()
+            .motion_tokens()
+            .spring_move
+            .with_epsilon(0.005)
+            .with_travel(!disabled),
         window,
         cx,
-    );
-    let checked_bg: gpui_kit::Background = theme::primary().into();
-    let unchecked_bg: gpui_kit::Background = cx.theme().tokens.switch.into();
-    let thumb_bg = if checked {
-        theme::on_primary()
-    } else {
-        theme::text_muted()
-    };
+    )
+    .clamp(0.0, 1.0);
+    let thumb_x = travel * progress;
+    let checked_bg = theme::primary();
+    let unchecked_bg = theme::step();
+    let track_bg: gpui_kit::Background = unchecked_bg.blend(checked_bg.opacity(progress)).into();
+    let thumb_bg = theme::text_muted().blend(theme::on_primary().opacity(progress));
 
     BaseSwitch::new(id.clone())
         .checked(checked)
@@ -430,7 +432,7 @@ pub fn clean_switch_disableable(
                 .border_1()
                 .border_color(cx.theme().transparent)
                 .p(inset - px(1.))
-                .bg(if checked { checked_bg } else { unchecked_bg })
+                .bg(track_bg)
                 .child(
                     SwitchThumb::new(checked)
                         .disabled(disabled)
@@ -490,7 +492,7 @@ pub fn download_progress_toast(
     prog: &crate::backend::models_mgr::DownloadProgress,
     on_cancel: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
-) -> Div {
+) -> AnyElement {
     let theme = cx.theme();
     let downloaded_str = crate::backend::log_parse::format_bytes(prog.downloaded);
     let total_str = if prog.total > 0 {
@@ -512,6 +514,8 @@ pub fn download_progress_toast(
         "Starting...".into()
     };
 
+    let motion = cx.theme().motion_tokens().clone();
+    let easing = motion.easing_enter.clone();
     v_flex()
         .occlude()
         .w_full()
@@ -535,11 +539,17 @@ pub fn download_progress_toast(
                 .items_center()
                 .gap(px(8.))
                 .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(theme.foreground)
-                        .child("Downloading..."),
+                    h_flex()
+                        .gap(px(6.))
+                        .items_center()
+                        .child(Spinner::new().xsmall().color(theme.muted_foreground))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(theme.foreground)
+                                .child("Downloading..."),
+                        ),
                 )
                 .child(
                     h_flex()
@@ -588,6 +598,15 @@ pub fn download_progress_toast(
                 .child(speed_str)
                 .child(total_str),
         )
+        .with_animation(
+            "download-toast-entrance",
+            Animation::new(motion.duration_fast).with_easing(move |delta| easing.sample(delta)),
+            |el, delta| {
+                let clamped = delta.clamp(0., 1.);
+                el.opacity(clamped).mt(px((1. - clamped) * 6.))
+            },
+        )
+        .into_any_element()
 }
 
 pub fn update_ready_toast(

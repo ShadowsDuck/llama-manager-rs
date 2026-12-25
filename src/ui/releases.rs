@@ -258,6 +258,7 @@ impl LlamaManagerApp {
                         Some(
                             crate::ui::btn_disableable("check-releases-btn", self.releases_loading)
                                 .small()
+                                .loading(self.releases_loading)
                                 .label(if self.releases_loading { "Checking…" } else { "Check releases" })
                                 .icon(LucideIcon::RefreshCw)
                                 .on_click(cx.listener(|this, _, window, cx| {
