@@ -5,6 +5,8 @@ mod backend_actions;
 mod models;
 mod ui;
 
+pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 

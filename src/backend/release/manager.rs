@@ -496,13 +496,16 @@ pub fn uninstall_version(app_data_dir: &Path, id: &str) -> Result<(), String> {
 
 pub fn fetch_github_releases(active_tag: &str) -> Result<Vec<ReleaseInfo>, String> {
     let url = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15";
-    let agent = download::http_agent(download::API_READ_TIMEOUT);
-    let resp = agent
-        .get(url)
-        .set("User-Agent", "llama-manager")
-        .set("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|e| format!("GitHub API request failed: {e}"))?;
+    let body = download::fetch_text(url, "llama-manager", "application/vnd.github+json").map_err(
+        |error| match error {
+            download::FetchError::Request(error) => {
+                format!("GitHub API request failed: {error}")
+            }
+            download::FetchError::Read(error) => {
+                format!("Failed to parse GitHub releases: {error}")
+            }
+        },
+    )?;
 
     #[derive(Deserialize)]
     struct GhAsset {
@@ -519,9 +522,8 @@ pub fn fetch_github_releases(active_tag: &str) -> Result<Vec<ReleaseInfo>, Strin
         assets: Vec<GhAsset>,
     }
 
-    let raw: Vec<GhRelease> = resp
-        .into_json()
-        .map_err(|e| format!("Failed to parse GitHub releases: {e}"))?;
+    let raw: Vec<GhRelease> =
+        serde_json::from_str(&body).map_err(|e| format!("Failed to parse GitHub releases: {e}"))?;
 
     let releases = raw
         .into_iter()

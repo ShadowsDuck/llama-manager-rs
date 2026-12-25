@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use super::download::{API_READ_TIMEOUT, download_to_part, http_agent};
+use super::download::{self, FetchError, download_to_part};
 
 pub const APP_DISPLAY_NAME: &str = "Llama Manager RS";
 pub const ASSET_NAME: &str = "llama-manager-rs.exe";
@@ -21,7 +21,7 @@ pub const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(2);
 pub const AUTO_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub fn current_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    crate::APP_VERSION
 }
 
 pub fn updates_supported() -> bool {
@@ -214,24 +214,14 @@ pub fn check_for_update(current_version: &str) -> Result<CheckOutcome, UpdateErr
 }
 
 pub fn check_for_update_at(url: &str, current_version: &str) -> Result<CheckOutcome, UpdateError> {
-    let agent = http_agent(API_READ_TIMEOUT);
-    let response = agent
-        .get(url)
-        .set("User-Agent", "llama-manager-rs")
-        .set("Accept", "application/vnd.github+json")
-        .call()
+    let body = download::fetch_text(url, "llama-manager-rs", "application/vnd.github+json")
         .map_err(|error| {
-            UpdateError::new(
-                format!("Update check failed: {error}"),
-                Some(RELEASES_PAGE_URL.to_string()),
-            )
+            let message = match error {
+                FetchError::Request(error) => format!("Update check failed: {error}"),
+                FetchError::Read(error) => format!("Failed to read update response: {error}"),
+            };
+            UpdateError::new(message, Some(RELEASES_PAGE_URL.to_string()))
         })?;
-    let body = response.into_string().map_err(|error| {
-        UpdateError::new(
-            format!("Failed to read update response: {error}"),
-            Some(RELEASES_PAGE_URL.to_string()),
-        )
-    })?;
     parse_latest_release(current_version, &body)
 }
 
