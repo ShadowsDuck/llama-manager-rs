@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The models view is organized as a directory module with cohesive visual submodules rather than a single multi-thousand-line file
-- [ ] Each submodule owns one clear visual area (page framing/command bar, table delegates and action cells, profiles card, model settings panel)
-- [ ] Module visibility stays as narrow as possible and no visual, layout, copy, or accessibility properties change
-- [ ] Existing unit tests move alongside the helpers they test and all models headless UI integration tests pass unchanged
-- [ ] Offline verification (`cargo test --offline`, `cargo clippy --offline --all-targets`, `cargo fmt --check`) matches or improves on baseline with no new warnings
+- [x] The models view is organized as a directory module with cohesive visual submodules rather than a single multi-thousand-line file
+- [x] Each submodule owns one clear visual area (page framing/command bar, table delegates and action cells, profiles card, model settings panel)
+- [x] Module visibility stays as narrow as possible and no visual, layout, copy, or accessibility properties change
+- [x] Existing unit tests move alongside the helpers they test and all models headless UI integration tests pass unchanged
+- [x] Offline verification (`cargo test --offline`, `cargo clippy --offline --all-targets`, `cargo fmt --check`) matches or improves on baseline with no new warnings
