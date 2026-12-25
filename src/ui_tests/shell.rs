@@ -15,7 +15,7 @@ fn topbar_idle_pill_disables_stop_all(cx: &mut TestAppContext) {
             window.find("topbar-status-pill").label(),
             Some("No server running")
         );
-        assert_eq!(window.find("topbar-stop-all").disabled(), Some(true));
+        assert!(window.try_find("topbar-stop-all").is_none());
         assert!(app.read(cx).supervisor.is_empty());
     })
     .unwrap();
@@ -136,7 +136,7 @@ fn topbar_pill_counts_instances_and_stop_all_clears_them(cx: &mut TestAppContext
             window.find("topbar-status-pill").label(),
             Some("No server running")
         );
-        assert_eq!(window.find("topbar-stop-all").disabled(), Some(true));
+        assert!(window.try_find("topbar-stop-all").is_none());
     })
     .unwrap();
 }

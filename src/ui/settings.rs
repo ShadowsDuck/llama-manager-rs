@@ -171,12 +171,6 @@ impl LlamaManagerApp {
                                                 let _ = crate::backend::cmd_exec::open_folder(&dir);
                                             })),
                                     ),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child("You can point this to an external drive or any folder containing .gguf models."),
                             ),
                     )
                     .child(
@@ -222,7 +216,6 @@ impl LlamaManagerApp {
                         v_flex()
                             .w_full()
                             .gap(px(6.))
-                            .child(div().text_xs().font_medium().child("App data directory"))
                             .child(
                                 h_flex()
                                     .w_full()
@@ -307,7 +300,9 @@ impl LlamaManagerApp {
                             .child(
                                 h_flex()
                                     .w_full()
-                                    .pt(px(6.))
+                                    .pt(px(8.))
+                                    .border_t_1()
+                                    .border_color(border_subtle())
                                     .gap(px(8.))
                                     .items_center()
                                     .child(
@@ -350,7 +345,7 @@ impl LlamaManagerApp {
                 surface_card(cx)
                     .child(surface_header(
                         "Updates",
-                        "Llama Manager RS version and update controls.",
+                        "Version and update controls.",
                         LucideIcon::RefreshCw,
                         None,
                         cx,

@@ -112,6 +112,7 @@ impl LlamaManagerApp {
                     }))
                     .child(
                         h_flex()
+                            .min_w_0()
                             .gap(px(8.))
                             .items_center()
                             .child(live_dot(
@@ -122,7 +123,15 @@ impl LlamaManagerApp {
                                 accent,
                                 theme::step(),
                             ))
-                            .child(div().text_sm().font_medium().child(short)),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_medium()
+                                    .child(short),
+                            ),
                     )
                     .child(
                         h_flex()
@@ -316,7 +325,6 @@ impl LlamaManagerApp {
         let layers = server.layers;
         let kv = server.kv_type.clone();
         let test_pending = server.test_pending();
-        let muted = theme::text_muted();
         let secondary = theme::text_secondary();
         let accent = theme::accent();
         let warning = theme::warning();
@@ -330,15 +338,19 @@ impl LlamaManagerApp {
             .child(
                 h_flex()
                     .w_full()
+                    .min_w_0()
                     .justify_between()
                     .items_start()
                     .gap(px(16.))
                     .flex_wrap()
                     .child(
                         v_flex()
+                            .flex_1()
+                            .min_w_0()
                             .gap(px(4.))
                             .child(
                                 h_flex()
+                                    .min_w_0()
                                     .gap(px(12.))
                                     .items_center()
                                     .child(live_dot(
@@ -351,6 +363,9 @@ impl LlamaManagerApp {
                                     ))
                                     .child(
                                         div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
                                             .text_2xl()
                                             .font_medium()
                                             .text_color(theme.foreground)
@@ -402,7 +417,6 @@ impl LlamaManagerApp {
                     .flex_wrap()
                     .items_center()
                     .child(chip("Context", format_context(context)))
-                    .child(chip("Port", port.to_string()))
                     .child(chip("Layers", layers.to_string()))
                     .child(chip("KV", kv))
                     .child(
@@ -432,6 +446,7 @@ impl LlamaManagerApp {
             .child(
                 h_flex()
                     .w_full()
+                    .min_w_0()
                     .justify_between()
                     .items_center()
                     .gap(px(12.))
@@ -441,7 +456,7 @@ impl LlamaManagerApp {
                     .bg(theme::raised())
                     .font_family("Consolas")
                     .text_sm()
-                    .child(endpoint)
+                    .child(div().flex_1().min_w_0().truncate().child(endpoint))
                     .child(
                         h_flex()
                             .gap(px(6.))
@@ -474,16 +489,14 @@ impl LlamaManagerApp {
                             ),
                     ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(if ready { muted } else { warning })
-                    .child(if ready {
-                        format!("Listening on port {port}")
-                    } else {
-                        format!("Waiting for llama-server on port {port}…")
-                    }),
-            )
+            .when(!ready, |el| {
+                el.child(
+                    div()
+                        .text_xs()
+                        .text_color(warning)
+                        .child(format!("Waiting for llama-server on port {port}…")),
+                )
+            })
             .when(server.state() == crate::models::RuntimePhase::Error, |el| {
                 el.child(
                     div().text_xs().text_color(negative).child(
@@ -782,7 +795,7 @@ impl LlamaManagerApp {
                 .absolute()
                 .top(px(60.))
                 .right(px(20.))
-                .w(px(340.))
+                .w(px(268.))
                 .gap(px(2.))
                 .p(px(12.))
                 .popover_style(cx)
@@ -870,7 +883,8 @@ impl LlamaManagerApp {
 
         let mut card = v_flex()
             .flex_1()
-            .min_w(px(420.))
+            .flex_basis(px(0.))
+            .min_w(px(340.))
             .p(px(20.))
             .gap(px(4.))
             .relative()
@@ -881,17 +895,29 @@ impl LlamaManagerApp {
             .child(
                 h_flex()
                     .w_full()
+                    .min_w_0()
                     .justify_between()
                     .items_center()
                     .gap(px(12.))
                     .child(
                         h_flex()
+                            .flex_1()
+                            .min_w_0()
                             .gap(px(8.))
                             .items_center()
-                            .child(div().text_sm().font_medium().child("Generation speed"))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_sm()
+                                    .font_medium()
+                                    .child("Generation speed"),
+                            )
                             .when(!short.is_empty(), |el| {
                                 el.child(
                                     div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
                                         .text_xs()
                                         .text_color(theme::text_muted())
                                         .child(format!("· {short}")),
@@ -900,6 +926,7 @@ impl LlamaManagerApp {
                     )
                     .child(
                         h_flex()
+                            .flex_shrink_0()
                             .gap(px(10.))
                             .items_center()
                             .child(
@@ -923,6 +950,7 @@ impl LlamaManagerApp {
                     .child(
                         div()
                             .text_2xl()
+                            .line_height(px(24.))
                             .font_medium()
                             .font_family("Consolas")
                             .text_color(if latest.is_some() {
@@ -942,6 +970,8 @@ impl LlamaManagerApp {
                         el.child(
                             div()
                                 .text_sm()
+                                .line_height(px(14.))
+                                .pb(px(1.))
                                 .text_color(theme::text_muted())
                                 .child("tok/s"),
                         )
@@ -987,7 +1017,8 @@ impl LlamaManagerApp {
 
         let mut card = v_flex()
             .flex_1()
-            .min_w(px(300.))
+            .flex_basis(px(0.))
+            .min_w(px(340.))
             .p(px(20.))
             .gap(px(4.))
             .rounded(theme::RADIUS_SURFACE)
@@ -1067,7 +1098,7 @@ impl LlamaManagerApp {
                         .border_color(if fits { accent } else { theme::warning() }),
                 );
             }
-            let other = used.saturating_sub(reserved);
+            let other = other_vram_bytes(used, reserved, multi, live.llama_vram);
             segments.push(
                 div()
                     .h_full()
@@ -1094,21 +1125,28 @@ impl LlamaManagerApp {
                     .child(
                         h_flex()
                             .w_full()
+                            .min_w_0()
+                            .gap(px(12.))
                             .justify_between()
                             .items_center()
                             .child(
                                 h_flex()
+                                    .flex_1()
+                                    .min_w_0()
                                     .gap(px(8.))
                                     .items_center()
                                     .text_sm()
                                     .text_color(secondary)
-                                    .child(if multi {
+                                    .child(div().flex_shrink_0().child(if multi {
                                         format!("GPU {index}")
                                     } else {
                                         "VRAM".to_string()
-                                    })
+                                    }))
                                     .child(
                                         div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
                                             .text_xs()
                                             .text_color(muted)
                                             .child(device.name.clone()),
@@ -1116,6 +1154,7 @@ impl LlamaManagerApp {
                             )
                             .child(
                                 div()
+                                    .flex_shrink_0()
                                     .font_family("Consolas")
                                     .text_xs()
                                     .text_color(secondary)
@@ -1186,7 +1225,12 @@ impl LlamaManagerApp {
                     } else {
                         vram_used_for_display(Some(list_used), live.vram_used).unwrap_or(list_used)
                     };
-                    format_bytes(used.saturating_sub(reserved_first))
+                    format_bytes(other_vram_bytes(
+                        used,
+                        reserved_first,
+                        multi,
+                        live.llama_vram,
+                    ))
                 })
                 .unwrap_or_else(|| "N/A".into()),
             theme::step(),
@@ -1516,7 +1560,7 @@ fn stat_cell(
     };
     v_flex()
         .flex_1()
-        .min_w(px(170.))
+        .min_w(px(150.))
         .p(px(18.))
         .gap(px(8.))
         .when(!first, |el| {
@@ -1748,6 +1792,15 @@ fn format_count(value: u64) -> String {
     out
 }
 
+fn other_vram_bytes(used: u64, reserved: u64, multi: bool, live_llama_vram: Option<u64>) -> u64 {
+    let llama = if !multi {
+        live_llama_vram.unwrap_or(reserved)
+    } else {
+        reserved
+    };
+    used.saturating_sub(llama)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1777,6 +1830,19 @@ mod tests {
     #[test]
     fn empty_sources_report_no_vram() {
         assert_eq!(vram_used_for_display(None, None), None);
+    }
+
+    #[test]
+    fn other_vram_prefers_live_process_vram_on_single_gpu() {
+        let used = 3_500_000_000;
+        let reserved = 4_600_000_000;
+        let live_llama = Some(2_700_000_000);
+        assert_eq!(
+            other_vram_bytes(used, reserved, false, live_llama),
+            800_000_000
+        );
+        assert_eq!(other_vram_bytes(used, reserved, true, live_llama), 0);
+        assert_eq!(other_vram_bytes(used, reserved, false, None), 0);
     }
 
     #[test]

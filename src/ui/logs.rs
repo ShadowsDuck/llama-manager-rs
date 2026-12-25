@@ -275,11 +275,19 @@ impl LlamaManagerApp {
                                     .xsmall()
                                     .label("Copy")
                                     .icon(LucideIcon::Copy)
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                    .on_click(cx.listener(|this, _, window, cx| {
                                         let text = this.current_log_export(cx);
+                                        let line_count = text.lines().count();
                                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                                             text,
                                         ));
+                                        this.push_toast(
+                                            ToastKind::Info,
+                                            "Logs copied",
+                                            format!("{line_count} lines copied to clipboard."),
+                                            window,
+                                            cx,
+                                        );
                                     })),
                             )
                             .child(
@@ -425,18 +433,20 @@ impl LlamaManagerApp {
                             .min_w(px(180.))
                             .child(crate::ui::clean_input(&self.log_search, window, cx)),
                     )
-                    .child(
-                        div()
-                            .w(px(210.))
-                            .flex_none()
-                            .child(crate::ui::clean_select_disableable(
-                                &self.log_instance_select,
-                                false,
-                                window,
-                                cx,
-                                instance_disabled,
-                            )),
-                    )
+                    .when(segment != LogSegment::App, |el| {
+                        el.child(
+                            div()
+                                .w(px(210.))
+                                .flex_none()
+                                .child(crate::ui::clean_select_disableable(
+                                    &self.log_instance_select,
+                                    false,
+                                    window,
+                                    cx,
+                                    instance_disabled,
+                                )),
+                        )
+                    })
                     .child(
                         div()
                             .w(px(190.))
@@ -514,14 +524,30 @@ impl LlamaManagerApp {
                                                 highlight_bg,
                                             ),
                                         ))
-                                        .child(
-                                            crate::ui::btn(format!("logs-cmd-{seq}"))
-                                                .xsmall()
-                                                .ghost()
-                                                .label(if expanded {
-                                                    "Hide command"
-                                                } else {
-                                                    "Show command"
+                                        .child({
+                                            let cmd_label = if expanded {
+                                                "Hide command"
+                                            } else {
+                                                "Show command"
+                                            };
+                                            div()
+                                                .id(format!("logs-cmd-{seq}"))
+                                                .role(Role::Button)
+                                                .aria_label(cmd_label)
+                                                .test_support()
+                                                .cursor_pointer()
+                                                .flex_none()
+                                                .text_xs()
+                                                .text_color(theme::text_secondary())
+                                                .underline()
+                                                .hover(|style| {
+                                                    style.text_color(theme::text_primary())
+                                                })
+                                                .focus_visible(|style| {
+                                                    style
+                                                        .rounded(theme::RADIUS_FIELD)
+                                                        .border_1()
+                                                        .border_color(theme::focus_ring())
                                                 })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     if this.log_expanded.contains(&seq) {
@@ -530,8 +556,9 @@ impl LlamaManagerApp {
                                                         this.log_expanded.insert(seq);
                                                     }
                                                     cx.notify();
-                                                })),
-                                        ),
+                                                }))
+                                                .child(cmd_label)
+                                        }),
                                 )
                                 .when(expanded, |this| {
                                     this.child(
