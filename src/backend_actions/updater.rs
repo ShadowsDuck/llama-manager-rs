@@ -18,6 +18,29 @@ use crate::models::ToastKind;
 
 impl LlamaManagerApp {
     pub fn init_update_runtime(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if updater::updates_supported() {
+            let mut state = updater::UpdaterStateFile::load(&self.bootstrap_dir);
+            let old_exists = self
+                .app_exe_path
+                .as_ref()
+                .is_some_and(|exe_path| updater::old_executable_path(exe_path).exists());
+            let decision = updater::startup_update_decision(
+                updater::current_version(),
+                state.last_run_version.as_deref(),
+                old_exists,
+            );
+            if decision.show_toast {
+                self.post_update_version = Some(updater::current_version_label());
+            }
+            if decision.save_current {
+                state.last_run_version = Some(updater::current_version().to_string());
+                if let Err(error) = state.save(&self.bootstrap_dir) {
+                    self.push_log(format!(
+                        "[warn] [update] Failed to save updater state: {error}"
+                    ));
+                }
+            }
+        }
         if let Some(exe_path) = self.app_exe_path.clone() {
             let old_path = updater::old_executable_path(&exe_path);
             if old_path.exists() {
@@ -91,12 +114,34 @@ impl LlamaManagerApp {
         }
         self.push_log("[update] Checking for updates");
         cx.notify();
+        let bootstrap_dir = self.bootstrap_dir.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx
+            let (result, save_error) = cx
                 .background_executor()
-                .spawn(async move { updater::check_for_update(updater::current_version()) })
+                .spawn(async move {
+                    let mut state = updater::UpdaterStateFile::load(&bootstrap_dir);
+                    let before = state.clone();
+                    let result = updater::check_for_update_with_state(
+                        &mut state,
+                        updater::current_version(),
+                        updater::LATEST_RELEASE_REDIRECT_URL,
+                        updater::LATEST_RELEASE_URL,
+                        updater::now_unix_secs(),
+                    );
+                    let save_error = if state != before {
+                        state.save(&bootstrap_dir).err()
+                    } else {
+                        None
+                    };
+                    (result, save_error)
+                })
                 .await;
             let _ = this.update_in(cx, |app, window, cx| {
+                if let Some(error) = save_error {
+                    app.push_log(format!(
+                        "[warn] [update] Failed to save updater state: {error}"
+                    ));
+                }
                 let outcome = app.update_state.apply_check_result(result);
                 match outcome {
                     Some(updater::CheckOutcome::UpToDate) => {
@@ -177,12 +222,6 @@ impl LlamaManagerApp {
             cx.notify();
             return;
         };
-        if update.asset.digest.is_none() {
-            self.push_log(format!(
-                "[warn] [update] {} publishes no SHA-256 digest; the download cannot be verified",
-                update.version_label()
-            ));
-        }
         self.push_log(format!("[update] Downloading {}", update.version_label()));
         let version = update.version_label();
         let release_url = update.release_url.clone();
@@ -211,12 +250,14 @@ impl LlamaManagerApp {
         let version_bg = version.clone();
         let filename_bg = filename.clone();
         let update_for_download = update.clone();
+        let bootstrap_dir = self.bootstrap_dir.clone();
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     let started = std::time::Instant::now();
-                    updater::download_and_stage_update(
+                    updater::download_and_stage_update_with_state(
+                        &bootstrap_dir,
                         &exe_path,
                         &update_for_download,
                         &cancel,
@@ -282,13 +323,16 @@ impl LlamaManagerApp {
         if !updater::updates_supported() {
             return;
         }
-        let action =
-            updater::primary_action(&self.update_state.phase, self.app_settings.auto_update);
+        let Some(action) = updater::primary_action(&self.update_state.phase) else {
+            return;
+        };
         match action {
-            updater::PrimaryAction::CheckForUpdates => self.check_for_updates_async(window, cx),
-            updater::PrimaryAction::Download(_) => self.download_update_async(window, cx),
-            updater::PrimaryAction::RestartToUpdate => self.restart_to_update(window, cx),
-            updater::PrimaryAction::Checking | updater::PrimaryAction::Downloading(_) => {}
+            updater::PrimaryAction::CheckForUpdates | updater::PrimaryAction::UpToDate => {
+                self.check_for_updates_async(window, cx)
+            }
+            updater::PrimaryAction::Download => self.download_update_async(window, cx),
+            updater::PrimaryAction::Install => self.restart_to_update(window, cx),
+            updater::PrimaryAction::Checking | updater::PrimaryAction::Downloading => {}
         }
     }
 
@@ -320,9 +364,9 @@ impl LlamaManagerApp {
         }
         let weak = cx.weak_entity();
         let description = if running == 1 {
-            "1 server is running. Restarting stops it and applies the update.".to_string()
+            "1 server is running. Installing stops it and applies the update.".to_string()
         } else {
-            format!("{running} servers are running. Restarting stops them and applies the update.")
+            format!("{running} servers are running. Installing stops them and applies the update.")
         };
         let margin_top = px(((window.viewport_size().height.as_f32() - 160.) / 2.).max(16.));
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -330,7 +374,7 @@ impl LlamaManagerApp {
             alert
                 .entrance(DialogEntrance::FadeSlide)
                 .margin_top(margin_top)
-                .title("Restart to update")
+                .title("Install update")
                 .description(description.clone())
                 .footer(
                     DialogFooter::new()
@@ -341,7 +385,7 @@ impl LlamaManagerApp {
                         .child(
                             DialogAction::new().child(
                                 Button::new("update-restart-confirm")
-                                    .label("Restart")
+                                    .label("Install")
                                     .cursor_pointer()
                                     .with_variant(ButtonVariant::Danger),
                             ),
@@ -366,7 +410,7 @@ impl LlamaManagerApp {
         let Some(exe_path) = self.app_exe_path.clone() else {
             let message = "Cannot locate the running executable.".to_string();
             self.push_log(format!("[error] [update] {message}"));
-            self.push_toast(ToastKind::Error, "Restart Failed", message, window, cx);
+            self.push_toast(ToastKind::Error, "Install Failed", message, window, cx);
             return;
         };
         match updater::spawn_restarted_app(&exe_path) {
@@ -377,7 +421,7 @@ impl LlamaManagerApp {
             }
             Err(message) => {
                 self.push_log(format!("[error] [update] {message}"));
-                self.push_toast(ToastKind::Error, "Restart Failed", message, window, cx);
+                self.push_toast(ToastKind::Error, "Install Failed", message, window, cx);
                 cx.notify();
             }
         }
@@ -387,9 +431,23 @@ impl LlamaManagerApp {
         let url = self
             .update_state
             .phase
-            .error_release_url()
+            .release_page_url()
             .unwrap_or(updater::RELEASES_PAGE_URL)
             .to_string();
+        self.open_update_url(url, window, cx);
+    }
+
+    pub fn open_post_update_release_page(
+        &mut self,
+        version: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let url = updater::release_tag_url(version);
+        self.open_update_url(url, window, cx);
+    }
+
+    fn open_update_url(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
         match open_url_in_browser(&url) {
             Ok(()) => self.push_log(format!("[update] Opening release page {url}")),
             Err(error) => {

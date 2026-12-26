@@ -1,5 +1,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::base::{StyledExt as _, Switch as BaseSwitch, SwitchThumb, SwitchTrack, spring};
+use gpui_kit::base::{
+    StyledExt as _, Switch as BaseSwitch, SwitchThumb, SwitchTrack, TestSupportExt as _, spring,
+};
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -14,8 +16,8 @@ use gpui_kit::component::{
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, BoxShadow, DefiniteLength, Div, ElementId,
     Entity, Focusable as _, InteractiveElement as _, IntoElement as _, MouseButton,
-    ParentElement as _, SharedString, Styled as _, Window, div, point, prelude::FluentBuilder as _,
-    px,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, point, prelude::FluentBuilder as _, px,
 };
 
 pub mod logs;
@@ -609,6 +611,70 @@ pub fn download_progress_toast(
         .into_any_element()
 }
 
+pub fn post_update_toast(
+    version: &str,
+    on_whats_new: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    on_dismiss: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    v_flex()
+        .occlude()
+        .w_full()
+        .p(px(14.))
+        .gap(px(8.))
+        .rounded(theme::RADIUS_SURFACE)
+        .bg(theme::bg_card())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .shadow(vec![BoxShadow {
+            color: gpui_kit::Hsla::black().opacity(0.45),
+            offset: point(px(0.), px(6.)),
+            blur_radius: px(16.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .child(
+            div()
+                .id("post-update-toast-title")
+                .role(Role::Status)
+                .aria_label(format!("Updated to {version}"))
+                .test_support()
+                .text_xs()
+                .font_semibold()
+                .text_color(theme.foreground)
+                .child(format!("Updated to {version}")),
+        )
+        .child(
+            div()
+                .id("post-update-toast-subtitle")
+                .role(Role::Status)
+                .aria_label("See what changed in this release.")
+                .test_support()
+                .w_full()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child("See what changed in this release."),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .justify_between()
+                .gap(px(8.))
+                .child(
+                    btn("dismiss-post-update-toast")
+                        .ghost()
+                        .label("Dismiss")
+                        .on_click(on_dismiss),
+                )
+                .child(
+                    btn("whats-new-update-toast")
+                        .label("What's new")
+                        .on_click(on_whats_new),
+                ),
+        )
+}
+
 pub fn update_ready_toast(
     version: &str,
     on_restart: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
@@ -634,6 +700,10 @@ pub fn update_ready_toast(
         }])
         .child(
             div()
+                .id("update-ready-toast-title")
+                .role(Role::Status)
+                .aria_label(format!("Update {version} is ready"))
+                .test_support()
                 .text_xs()
                 .font_semibold()
                 .text_color(theme.foreground)
@@ -641,10 +711,14 @@ pub fn update_ready_toast(
         )
         .child(
             div()
+                .id("update-ready-toast-subtitle")
+                .role(Role::Status)
+                .aria_label("Install to apply it.")
+                .test_support()
                 .w_full()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child("Restart to apply it."),
+                .child("Install to apply it."),
         )
         .child(
             h_flex()
@@ -659,7 +733,7 @@ pub fn update_ready_toast(
                 )
                 .child(
                     btn("restart-update-toast")
-                        .label("Restart to update")
+                        .label("Install")
                         .on_click(on_restart),
                 ),
         )

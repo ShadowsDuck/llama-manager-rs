@@ -70,6 +70,15 @@ pub(super) enum FetchError {
     Read(String),
 }
 
+pub(super) struct FetchResponse {
+    pub(super) status: u16,
+    pub(super) location: Option<String>,
+    pub(super) retry_after: Option<String>,
+    pub(super) rate_limit_remaining: Option<String>,
+    pub(super) rate_limit_reset: Option<String>,
+    pub(super) body: String,
+}
+
 pub(super) fn fetch_text(url: &str, user_agent: &str, accept: &str) -> Result<String, FetchError> {
     let agent = http_agent(API_READ_TIMEOUT);
     let response = agent
@@ -81,6 +90,46 @@ pub(super) fn fetch_text(url: &str, user_agent: &str, accept: &str) -> Result<St
     response
         .into_string()
         .map_err(|error| FetchError::Read(error.to_string()))
+}
+
+pub(super) fn fetch_response(
+    url: &str,
+    user_agent: &str,
+    accept: &str,
+    follow_redirects: bool,
+) -> Result<FetchResponse, FetchError> {
+    let mut builder = ureq::AgentBuilder::new()
+        .timeout_connect(CONNECT_TIMEOUT)
+        .timeout_read(API_READ_TIMEOUT);
+    if !follow_redirects {
+        builder = builder.redirects(0);
+    }
+    let agent = builder.build();
+    let request = agent
+        .get(url)
+        .set("User-Agent", user_agent)
+        .set("Accept", accept);
+    let response = match request.call() {
+        Ok(response) => response,
+        Err(ureq::Error::Status(_, response)) => response,
+        Err(error) => return Err(FetchError::Request(error.to_string())),
+    };
+    let status = response.status();
+    let location = response.header("location").map(str::to_string);
+    let retry_after = response.header("retry-after").map(str::to_string);
+    let rate_limit_remaining = response.header("x-ratelimit-remaining").map(str::to_string);
+    let rate_limit_reset = response.header("x-ratelimit-reset").map(str::to_string);
+    let body = response
+        .into_string()
+        .map_err(|error| FetchError::Read(error.to_string()))?;
+    Ok(FetchResponse {
+        status,
+        location,
+        retry_after,
+        rate_limit_remaining,
+        rate_limit_reset,
+        body,
+    })
 }
 
 /// Downloads `url` into `part_path`, resuming an existing partial file when the

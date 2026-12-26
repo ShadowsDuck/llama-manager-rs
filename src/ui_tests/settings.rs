@@ -53,38 +53,37 @@ fn settings_version_update_phases_and_auto_update_persistence(cx: &mut TestAppCo
             ..valid_update.clone()
         };
 
-        let phases: Vec<(UpdatePhase, Option<&str>, bool)> = vec![
-            (UpdatePhase::Idle, None, false),
-            (UpdatePhase::Checking, None, false),
-            (UpdatePhase::UpToDate, Some("You are up to date."), false),
-            (
-                UpdatePhase::Available(valid_update),
-                Some("Update v9.9.9 is available."),
-                false,
-            ),
+        let current = "Current version of the application.";
+        let available = "Update available.";
+        let unverified = "This update can't be verified. Download it from the release page.";
+        let phases: Vec<(UpdatePhase, &str, bool)> = vec![
+            (UpdatePhase::Idle, current, false),
+            (UpdatePhase::Checking, current, false),
+            (UpdatePhase::UpToDate, current, false),
+            (UpdatePhase::Available(valid_update), available, false),
             (
                 UpdatePhase::Available(missing_digest_update),
-                Some("Update v9.9.9 is available. This release publishes no SHA-256 digest, so the download cannot be verified."),
-                false,
+                unverified,
+                true,
             ),
             (
                 UpdatePhase::Available(malformed_digest_update),
-                Some("Update v9.9.9 is available. The published SHA-256 digest is malformed, so installation will be rejected."),
-                false,
+                unverified,
+                true,
             ),
             (
                 UpdatePhase::Downloading {
                     version: "v9.9.9".into(),
                     percent: 42,
                 },
-                Some("Downloading v9.9.9 (42%)…"),
+                available,
                 false,
             ),
             (
                 UpdatePhase::Staged {
                     version: "v9.9.9".into(),
                 },
-                Some("Update v9.9.9 is ready. Restart to apply it."),
+                available,
                 false,
             ),
             (
@@ -92,34 +91,40 @@ fn settings_version_update_phases_and_auto_update_persistence(cx: &mut TestAppCo
                     message: "Network timeout".into(),
                     release_url: Some("https://example.invalid/releases/v9.9.9".into()),
                 },
-                Some("Network timeout"),
+                "Network timeout",
+                true,
+            ),
+            (
+                UpdatePhase::Error {
+                    message: backend::updater::RATE_LIMIT_MESSAGE.into(),
+                    release_url: Some(backend::updater::RELEASES_PAGE_URL.into()),
+                },
+                backend::updater::RATE_LIMIT_MESSAGE,
                 true,
             ),
         ];
 
         for (phase, expected_status, expect_release_link) in phases {
-            let expected_action =
-                backend::updater::primary_action(&phase, app.read(cx).app_settings.auto_update);
-            let expected_disabled = !supported || expected_action.is_disabled();
+            let expected_action = backend::updater::primary_action(&phase);
             app.update(cx, |app, cx| {
                 app.update_state.phase = phase;
                 cx.notify();
             });
             window.render_frame(cx);
+            match expected_action {
+                Some(action) => {
+                    let button = window.find("updates-primary-action");
+                    assert_eq!(button.label(), Some(action.label().as_str()));
+                    assert_eq!(
+                        button.disabled() == Some(true),
+                        !supported || action.is_disabled()
+                    );
+                }
+                None => assert!(window.try_find("updates-primary-action").is_none()),
+            }
             assert_eq!(
-                window.find("updates-primary-action").label(),
-                Some(expected_action.label()).as_deref()
-            );
-            assert_eq!(
-                window.find("updates-primary-action").disabled() == Some(true),
-                expected_disabled
-            );
-            assert_eq!(
-                window
-                    .try_find("settings-update-status")
-                    .and_then(|el| el.label().map(str::to_string))
-                    .as_deref(),
-                expected_status
+                window.find("settings-update-status").label(),
+                Some(expected_status)
             );
             assert_eq!(
                 window.try_find("updates-open-release-page").is_some(),

@@ -89,13 +89,58 @@ fn staged_update_toast_not_now_dismisses_it(cx: &mut TestAppContext) {
     });
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
+        assert_eq!(
+            window.find("update-ready-toast-title").label(),
+            Some("Update 0.2.0 is ready")
+        );
+        assert_eq!(
+            window.find("update-ready-toast-subtitle").label(),
+            Some("Install to apply it.")
+        );
         assert_eq!(window.find("dismiss-update-toast").label(), Some("Not now"));
+        assert_eq!(window.find("restart-update-toast").label(), Some("Install"));
+        assert!(window.try_find("whats-new-update-toast").is_none());
         assert!(!app.read(cx).update_ready_dismissed);
 
         window.click("dismiss-update-toast", cx);
 
         assert!(app.read(cx).update_ready_dismissed);
         assert!(window.try_find("dismiss-update-toast").is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn post_update_toast_shows_actions_and_dismisses(cx: &mut TestAppContext) {
+    let dirs = TestDirs::new("post-update-toast");
+    let (window, app) = open_test_app(cx, &dirs);
+    app.update(cx, |app, cx| {
+        app.post_update_version = Some("v0.2.0".into());
+        cx.notify();
+    });
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("post-update-toast-title").label(),
+            Some("Updated to v0.2.0")
+        );
+        assert_eq!(
+            window.find("post-update-toast-subtitle").label(),
+            Some("See what changed in this release.")
+        );
+        assert_eq!(
+            window.find("dismiss-post-update-toast").label(),
+            Some("Dismiss")
+        );
+        assert_eq!(
+            window.find("whats-new-update-toast").label(),
+            Some("What's new")
+        );
+
+        window.click("dismiss-post-update-toast", cx);
+
+        assert!(app.read(cx).post_update_version.is_none());
+        assert!(window.try_find("dismiss-post-update-toast").is_none());
     })
     .unwrap();
 }

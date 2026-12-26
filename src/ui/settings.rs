@@ -30,14 +30,14 @@ impl LlamaManagerApp {
             updater::current_version()
         );
         let updates_supported = updater::updates_supported();
-        let update_action =
-            updater::primary_action(&self.update_state.phase, self.app_settings.auto_update);
-        let update_primary_label = update_action.label();
-        let update_primary_disabled = !updates_supported || update_action.is_disabled();
+        let update_action = updater::primary_action(&self.update_state.phase).map(|action| {
+            let disabled = !updates_supported || action.is_disabled();
+            (action.label(), disabled)
+        });
         let update_error_url = self
             .update_state
             .phase
-            .error_release_url()
+            .release_page_url()
             .map(str::to_string);
         let platform_note = if !cfg!(target_os = "windows") {
             Some("App updates are Windows-only for now.")
@@ -46,16 +46,13 @@ impl LlamaManagerApp {
         } else {
             None
         };
-        let update_status = self.update_state.status_summary().map(|summary| {
-            let color = match summary.tone {
-                UpdateStatusTone::Muted => theme.muted_foreground,
-                UpdateStatusTone::Foreground => theme.foreground,
-                UpdateStatusTone::Info => info(),
-                UpdateStatusTone::Warning => warning(),
-                UpdateStatusTone::Error => negative_text(),
-            };
-            (summary.text, color)
-        });
+        let update_status = self.update_state.status_summary();
+        let update_status_color = match update_status.tone {
+            UpdateStatusTone::Muted => theme.muted_foreground,
+            UpdateStatusTone::Info => info(),
+            UpdateStatusTone::Warning => warning(),
+            UpdateStatusTone::Error => negative_text(),
+        };
         let auto_update_weak = cx.weak_entity();
 
         let default_model = self.app_settings.default_model.clone();
@@ -388,32 +385,39 @@ impl LlamaManagerApp {
                                                         .child(note),
                                                 )
                                             })
-                                            .when_some(update_status, |el, (text, color)| {
-                                                el.child(
-                                                    div()
-                                                        .id("settings-update-status")
-                                                        .role(Role::Status)
-                                                        .aria_label(text.clone())
-                                                        .test_support()
-                                                        .text_xs()
-                                                        .text_color(color)
-                                                        .child(text),
-                                                )
-                                            }),
+                                            .child(
+                                                div()
+                                                    .id("settings-update-status")
+                                                    .role(Role::Status)
+                                                    .aria_label(update_status.text.clone())
+                                                    .test_support()
+                                                    .text_xs()
+                                                    .text_color(update_status_color)
+                                                    .child(update_status.text),
+                                            ),
                                     )
                                     .child(
                                         h_flex()
                                             .flex_shrink_0()
                                             .gap(px(8.))
                                             .items_center()
-                                            .child(
-                                                crate::ui::btn("updates-primary-action")
-                                                    .primary()
-                                                    .label(update_primary_label)
-                                                    .disabled(update_primary_disabled)
-                                                    .on_click(cx.listener(|this, _, window, cx| {
-                                                        this.on_update_primary_click(window, cx);
-                                                    })),
+                                            .when_some(
+                                                update_action,
+                                                |el, (label, disabled)| {
+                                                    el.child(
+                                                        crate::ui::btn("updates-primary-action")
+                                                            .primary()
+                                                            .label(label)
+                                                            .disabled(disabled)
+                                                            .on_click(cx.listener(
+                                                                |this, _, window, cx| {
+                                                                    this.on_update_primary_click(
+                                                                        window, cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                    )
+                                                },
                                             )
                                             .when_some(update_error_url, |el, _| {
                                                 el.child(
