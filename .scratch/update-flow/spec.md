@@ -61,11 +61,11 @@ The Updates card shows state in its subtitle and button: Up to Date can be press
 
 ### Update check flow, cache, and rate limit
 
-- The same bootstrap-directory state file holds the update check cache: latest release data (tag, release URL, asset download URL, size, digest), `checked_at`, `retry_at`, and the API `etag`. The cache never stores an UpToDate/Available phase; each read compares the cached release against the running version so an update is never reported after the app has already updated.
+- The same bootstrap-directory state file holds the update check cache: latest release data (tag, release URL, asset download URL, size, digest), `checked_at`, and `retry_at`. The cache never stores an UpToDate/Available phase; each read compares the cached release against the running version so an update is never reported after the app has already updated. Existing state files that still contain a removed `etag` field must load normally.
 - Only successful checks are cached. Clicking Check again within 5 minutes reuses the cached result without a network call. A failed download or failed digest verification clears the cached release so the next check fetches fresh data.
 - Redirect-first check: request `https://github.com/ShadowsDuck/llama-manager-rs/releases/latest` without following redirects and read the tag from `Location`. Tag equal to or older than current is UpToDate without calling the API. Newer tag needs the API for asset details (digest, size, download URL).
 - If the redirect cannot provide a parseable tag, fall back to the API.
-- API request sends `User-Agent`, GitHub JSON `Accept`, and `If-None-Match` with the cached etag when present. `304 Not Modified` reuses cached release data; `200` stores release data and etag.
+- API request sends `User-Agent` and GitHub JSON `Accept`; a successful `200` response stores the release data and check time. No `If-None-Match` or `304` handling is used.
 - `retry_at` blocks only API calls, never the redirect check. Before `retry_at`, the redirect check still runs; a newer version that still needs the API is shown as the rate-limit error with Open release page.
 - Rate limit responses (`403`/`429` that indicate a rate or abuse limit):
   - With `retry-after`: `retry_at` = now + that duration.
@@ -76,7 +76,7 @@ The Updates card shows state in its subtitle and button: Up to Date can be press
 
 ## Testing Decisions
 
-- Unit tests on the updater own: primary label/disabled/subtitle mapping for every phase and digest state; unavailable-digest hiding Download/Install and offering only Open release page; download/stage rejecting absent and malformed digest; `last_run_version` comparison table including missing and corrupt state files; state file atomic write; redirect `Location` tag parsing; cache reuse within 5 minutes and stale behavior; rate-limit header parsing (`retry-after`, `x-ratelimit-reset`, neither, non-rate-limit 403); etag/304 reuse; cache clearing after download or digest failure.
+- Unit tests on the updater own: primary label/disabled/subtitle mapping for every phase and digest state; unavailable-digest hiding Download/Install and offering only Open release page; download/stage rejecting absent and malformed digest; `last_run_version` comparison table including missing and corrupt state files; state file atomic write; redirect `Location` tag parsing; cache reuse within 5 minutes and stale behavior; rate-limit header parsing (`retry-after`, `x-ratelimit-reset`, neither, non-rate-limit 403); cache not reused when `checked_at` is in the future; legacy state files with an `etag` field still loading; cache clearing after download or digest failure.
 - Headless UI tests cover the Settings updates card states and button labels, the post-update toast buttons existing and Dismiss hiding it, and the staged toast showing Not now and Install.
 - Opening the real release page in a browser and a real GitHub redirect/update/restart are manual checks.
 
