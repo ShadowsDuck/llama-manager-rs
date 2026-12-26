@@ -99,8 +99,6 @@ pub struct UpdaterStateFile {
     pub checked_at: Option<u64>,
     #[serde(default)]
     pub retry_at: Option<u64>,
-    #[serde(default)]
-    pub etag: Option<String>,
 }
 
 impl UpdaterStateFile {
@@ -122,7 +120,6 @@ impl UpdaterStateFile {
     pub fn clear_cached_release(&mut self) {
         self.cached_release = None;
         self.checked_at = None;
-        self.etag = None;
     }
 }
 
@@ -393,7 +390,7 @@ struct RedirectTag {
 }
 
 fn fetch_redirect_tag(url: &str) -> Option<RedirectTag> {
-    let response = download::fetch_response(url, USER_AGENT, "text/html", None, false).ok()?;
+    let response = download::fetch_response(url, USER_AGENT, "text/html", false).ok()?;
     if !(300..400).contains(&response.status) {
         return None;
     }
@@ -468,11 +465,7 @@ fn fetch_api_update(
     api_url: &str,
     now: u64,
 ) -> Result<CheckOutcome, UpdateError> {
-    let etag = state
-        .etag
-        .as_deref()
-        .filter(|_| state.cached_release.is_some());
-    let response = download::fetch_response(api_url, USER_AGENT, GITHUB_ACCEPT, etag, true)
+    let response = download::fetch_response(api_url, USER_AGENT, GITHUB_ACCEPT, true)
         .map_err(update_fetch_error)?;
     match response.status {
         200 => {
@@ -487,27 +480,6 @@ fn fetch_api_update(
             };
             state.cached_release = Some(cached);
             state.checked_at = Some(now);
-            state.etag = response.etag;
-            state.retry_at = None;
-            Ok(outcome)
-        }
-        304 => {
-            let Some(cached) = state.cached_release.as_ref() else {
-                return Err(UpdateError::new(
-                    "Update check failed: HTTP 304 without cached release data",
-                    Some(RELEASES_PAGE_URL.to_string()),
-                ));
-            };
-            let outcome = evaluate_cached_release(current, cached).ok_or_else(|| {
-                UpdateError::new(
-                    "Update check failed: cached release data is incomplete",
-                    Some(RELEASES_PAGE_URL.to_string()),
-                )
-            })?;
-            state.checked_at = Some(now);
-            if response.etag.is_some() {
-                state.etag = response.etag;
-            }
             state.retry_at = None;
             Ok(outcome)
         }
@@ -543,27 +515,23 @@ pub fn check_for_update_with_state(
 ) -> Result<CheckOutcome, UpdateError> {
     let current = parse_current_version(current_version)?;
     if let (Some(checked_at), Some(cached)) = (state.checked_at, state.cached_release.as_ref())
-        && now.saturating_sub(checked_at) < CHECK_CACHE_TTL_SECS
+        && now
+            .checked_sub(checked_at)
+            .is_some_and(|elapsed| elapsed < CHECK_CACHE_TTL_SECS)
         && let Some(outcome) = evaluate_cached_release(current, cached)
     {
         return Ok(outcome);
     }
     if let Some(redirect) = fetch_redirect_tag(redirect_url)
         && let Some(latest) = parse_version_tag(&redirect.tag)
+        && !latest.is_newer_than(&current)
     {
-        if !latest.is_newer_than(&current) {
-            state.cached_release = Some(CachedRelease::tag_only(
-                &redirect.tag,
-                &redirect.release_url,
-            ));
-            state.checked_at = Some(now);
-            state.etag = None;
-            return Ok(CheckOutcome::UpToDate);
-        }
-        if api_retry_blocked(state, now) {
-            return Err(rate_limit_error());
-        }
-        return fetch_api_update(state, current, api_url, now);
+        state.cached_release = Some(CachedRelease::tag_only(
+            &redirect.tag,
+            &redirect.release_url,
+        ));
+        state.checked_at = Some(now);
+        return Ok(CheckOutcome::UpToDate);
     }
     if api_retry_blocked(state, now) {
         return Err(rate_limit_error());
@@ -797,7 +765,6 @@ impl UpdatePhase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdateStatusTone {
     Muted,
-    Foreground,
     Info,
     Warning,
     Error,
@@ -933,8 +900,8 @@ impl UpdateState {
         self.phase = UpdatePhase::Available(update);
     }
 
-    pub fn status_summary(&self) -> Option<UpdateStatusSummary> {
-        let summary = match &self.phase {
+    pub fn status_summary(&self) -> UpdateStatusSummary {
+        match &self.phase {
             UpdatePhase::Idle | UpdatePhase::Checking | UpdatePhase::UpToDate => {
                 UpdateStatusSummary {
                     text: "Current version of the application.".to_string(),
@@ -956,8 +923,7 @@ impl UpdateState {
                 text: message.clone(),
                 tone: UpdateStatusTone::Error,
             },
-        };
-        Some(summary)
+        }
     }
 }
 
@@ -1115,18 +1081,20 @@ mod tests {
             ))),
             checked_at: Some(1000),
             retry_at: Some(2000),
-            etag: Some("\"release-1\"".into()),
         };
         saved.save(&dir).unwrap();
         assert_eq!(UpdaterStateFile::load(&dir), saved);
 
-        fs::write(&path, r#"{"last_run_version":"0.1.0"}"#).unwrap();
+        fs::write(
+            &path,
+            r#"{"last_run_version":"0.1.0","etag":"\"legacy-etag\""}"#,
+        )
+        .unwrap();
         let loaded = UpdaterStateFile::load(&dir);
         assert_eq!(loaded.last_run_version.as_deref(), Some("0.1.0"));
         assert_eq!(loaded.cached_release, None);
         assert_eq!(loaded.checked_at, None);
         assert_eq!(loaded.retry_at, None);
-        assert_eq!(loaded.etag, None);
 
         fs::write(&path, "{not json").unwrap();
         assert_eq!(UpdaterStateFile::load(&dir), UpdaterStateFile::default());
@@ -1576,10 +1544,10 @@ mod tests {
     #[test]
     fn status_summary_covers_every_phase_and_digest_warning() {
         let mut state = UpdateState::new();
-        let current = Some(UpdateStatusSummary {
+        let current = UpdateStatusSummary {
             text: "Current version of the application.".to_string(),
             tone: UpdateStatusTone::Muted,
-        });
+        };
         assert_eq!(state.status_summary(), current);
 
         state.begin_check().unwrap();
@@ -1592,16 +1560,16 @@ mod tests {
         state.phase = UpdatePhase::Available(valid);
         assert_eq!(
             state.status_summary(),
-            Some(UpdateStatusSummary {
+            UpdateStatusSummary {
                 text: "Update available.".to_string(),
                 tone: UpdateStatusTone::Info,
-            })
+            }
         );
 
-        let unusable = Some(UpdateStatusSummary {
+        let unusable = UpdateStatusSummary {
             text: "This update can't be verified. Download it from the release page.".to_string(),
             tone: UpdateStatusTone::Warning,
-        });
+        };
         state.phase = UpdatePhase::Available(available_update("v0.2.0", None));
         assert_eq!(state.status_summary(), unusable);
 
@@ -1614,19 +1582,19 @@ mod tests {
         };
         assert_eq!(
             state.status_summary(),
-            Some(UpdateStatusSummary {
+            UpdateStatusSummary {
                 text: "Update available.".to_string(),
                 tone: UpdateStatusTone::Info,
-            })
+            }
         );
 
         state.mark_staged("v0.2.0");
         assert_eq!(
             state.status_summary(),
-            Some(UpdateStatusSummary {
+            UpdateStatusSummary {
                 text: "Update available.".to_string(),
                 tone: UpdateStatusTone::Info,
-            })
+            }
         );
 
         state.phase = UpdatePhase::Error {
@@ -1635,10 +1603,10 @@ mod tests {
         };
         assert_eq!(
             state.status_summary(),
-            Some(UpdateStatusSummary {
+            UpdateStatusSummary {
                 text: "Network offline".to_string(),
                 tone: UpdateStatusTone::Error,
-            })
+            }
         );
     }
 
@@ -1756,14 +1724,7 @@ mod tests {
         );
         let (base, server) = serve_sequence(vec![
             redirect_response(&release_tag_location("v0.2.0")),
-            response_with(
-                "200 OK",
-                &[
-                    ("Content-Type", "application/json"),
-                    ("ETag", "\"release-1\""),
-                ],
-                &body,
-            ),
+            response_with("200 OK", &[("Content-Type", "application/json")], &body),
         ]);
         let mut state = UpdaterStateFile::default();
         let outcome = check_for_update_with_state(
@@ -1797,13 +1758,11 @@ mod tests {
             "{}",
             requests[1]
         );
-        assert!(!api_request.contains("if-none-match"), "{}", requests[1]);
         let CheckOutcome::Available(update) = outcome else {
             panic!("expected available update");
         };
         assert_eq!(update.version_label(), "v0.2.0");
         assert_eq!(update.tag, "v0.2.0");
-        assert_eq!(state.etag.as_deref(), Some("\"release-1\""));
         assert_eq!(state.checked_at, Some(1000));
         assert_eq!(state.retry_at, None);
         let cached = state.cached_release.expect("release cached");
@@ -1839,7 +1798,6 @@ mod tests {
             assert_eq!(cached.release_url, location);
             assert_eq!(cached.asset_download_url, None);
             assert_eq!(state.checked_at, Some(500));
-            assert_eq!(state.etag, None);
         }
     }
 
@@ -1859,11 +1817,7 @@ mod tests {
         for redirect in redirects {
             let (base, server) = serve_sequence(vec![
                 redirect,
-                response_with(
-                    "200 OK",
-                    &[("Content-Type", "application/json"), ("ETag", "\"r\"")],
-                    &body,
-                ),
+                response_with("200 OK", &[("Content-Type", "application/json")], &body),
             ]);
             let mut state = UpdaterStateFile::default();
             let outcome = check_for_update_with_state(
@@ -1961,41 +1915,26 @@ mod tests {
     }
 
     #[test]
-    fn conditional_api_request_reuses_cached_release_on_304() {
+    fn cache_is_not_reused_when_checked_at_is_in_the_future() {
         let cached_update = available_update("v0.2.0", Some(HELLO_DIGEST));
         let mut state = UpdaterStateFile {
             cached_release: Some(CachedRelease::from_update(&cached_update)),
-            checked_at: Some(1000),
-            etag: Some("W/\"release-1\"".into()),
+            checked_at: Some(2000),
             ..Default::default()
         };
-        let (base, server) = serve_sequence(vec![
-            redirect_response(&release_tag_location("v0.2.0")),
-            response_with("304 Not Modified", &[], ""),
-        ]);
-        let now = 1000 + CHECK_CACHE_TTL_SECS;
-        let outcome = check_for_update_with_state(
+        let base = unreachable_base();
+        let error = check_for_update_with_state(
             &mut state,
             "0.1.0",
             &format!("{base}/releases/latest"),
             &format!("{base}/api/releases/latest"),
-            now,
+            1000,
         )
-        .unwrap();
-        let requests = server.join().unwrap();
-        assert_eq!(requests.len(), 2);
-        let api_request = requests[1].to_lowercase();
+        .unwrap_err();
         assert!(
-            api_request.contains("if-none-match: w/\"release-1\""),
+            error.message.contains("Update check failed"),
             "{}",
-            requests[1]
-        );
-        assert_eq!(outcome, CheckOutcome::Available(cached_update.clone()));
-        assert_eq!(state.checked_at, Some(now));
-        assert_eq!(state.etag.as_deref(), Some("W/\"release-1\""));
-        assert_eq!(
-            state.cached_release,
-            Some(CachedRelease::from_update(&cached_update))
+            error.message
         );
     }
 
@@ -2227,7 +2166,6 @@ mod tests {
             ))),
             checked_at: Some(1000),
             retry_at: Some(2000),
-            etag: Some("\"etag\"".into()),
         };
         state.save(&dir).unwrap();
         clear_cached_release_file(&dir).unwrap();
@@ -2236,7 +2174,6 @@ mod tests {
         assert_eq!(loaded.cached_release, None);
         assert_eq!(loaded.checked_at, None);
         assert_eq!(loaded.retry_at, Some(2000));
-        assert_eq!(loaded.etag, None);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2252,7 +2189,6 @@ mod tests {
                 Some(HELLO_DIGEST),
             ))),
             checked_at: Some(1000),
-            etag: Some("\"etag\"".into()),
             ..Default::default()
         };
 

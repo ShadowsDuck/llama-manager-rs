@@ -46,16 +46,13 @@ impl LlamaManagerApp {
         } else {
             None
         };
-        let update_status = self.update_state.status_summary().map(|summary| {
-            let color = match summary.tone {
-                UpdateStatusTone::Muted => theme.muted_foreground,
-                UpdateStatusTone::Foreground => theme.foreground,
-                UpdateStatusTone::Info => info(),
-                UpdateStatusTone::Warning => warning(),
-                UpdateStatusTone::Error => negative_text(),
-            };
-            (summary.text, color)
-        });
+        let update_status = self.update_state.status_summary();
+        let update_status_color = match update_status.tone {
+            UpdateStatusTone::Muted => theme.muted_foreground,
+            UpdateStatusTone::Info => info(),
+            UpdateStatusTone::Warning => warning(),
+            UpdateStatusTone::Error => negative_text(),
+        };
         let auto_update_weak = cx.weak_entity();
 
         let default_model = self.app_settings.default_model.clone();
@@ -388,18 +385,16 @@ impl LlamaManagerApp {
                                                         .child(note),
                                                 )
                                             })
-                                            .when_some(update_status, |el, (text, color)| {
-                                                el.child(
-                                                    div()
-                                                        .id("settings-update-status")
-                                                        .role(Role::Status)
-                                                        .aria_label(text.clone())
-                                                        .test_support()
-                                                        .text_xs()
-                                                        .text_color(color)
-                                                        .child(text),
-                                                )
-                                            }),
+                                            .child(
+                                                div()
+                                                    .id("settings-update-status")
+                                                    .role(Role::Status)
+                                                    .aria_label(update_status.text.clone())
+                                                    .test_support()
+                                                    .text_xs()
+                                                    .text_color(update_status_color)
+                                                    .child(update_status.text),
+                                            ),
                                     )
                                     .child(
                                         h_flex()

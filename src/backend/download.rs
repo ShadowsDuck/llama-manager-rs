@@ -73,7 +73,6 @@ pub(super) enum FetchError {
 pub(super) struct FetchResponse {
     pub(super) status: u16,
     pub(super) location: Option<String>,
-    pub(super) etag: Option<String>,
     pub(super) retry_after: Option<String>,
     pub(super) rate_limit_remaining: Option<String>,
     pub(super) rate_limit_reset: Option<String>,
@@ -97,7 +96,6 @@ pub(super) fn fetch_response(
     url: &str,
     user_agent: &str,
     accept: &str,
-    if_none_match: Option<&str>,
     follow_redirects: bool,
 ) -> Result<FetchResponse, FetchError> {
     let mut builder = ureq::AgentBuilder::new()
@@ -107,13 +105,10 @@ pub(super) fn fetch_response(
         builder = builder.redirects(0);
     }
     let agent = builder.build();
-    let mut request = agent
+    let request = agent
         .get(url)
         .set("User-Agent", user_agent)
         .set("Accept", accept);
-    if let Some(etag) = if_none_match {
-        request = request.set("If-None-Match", etag);
-    }
     let response = match request.call() {
         Ok(response) => response,
         Err(ureq::Error::Status(_, response)) => response,
@@ -121,7 +116,6 @@ pub(super) fn fetch_response(
     };
     let status = response.status();
     let location = response.header("location").map(str::to_string);
-    let etag = response.header("etag").map(str::to_string);
     let retry_after = response.header("retry-after").map(str::to_string);
     let rate_limit_remaining = response.header("x-ratelimit-remaining").map(str::to_string);
     let rate_limit_reset = response.header("x-ratelimit-reset").map(str::to_string);
@@ -131,7 +125,6 @@ pub(super) fn fetch_response(
     Ok(FetchResponse {
         status,
         location,
-        etag,
         retry_after,
         rate_limit_remaining,
         rate_limit_reset,
