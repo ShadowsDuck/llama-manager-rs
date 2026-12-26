@@ -94,6 +94,14 @@ fn settings_version_update_phases_and_auto_update_persistence(cx: &mut TestAppCo
                 "Network timeout",
                 true,
             ),
+            (
+                UpdatePhase::Error {
+                    message: backend::updater::RATE_LIMIT_MESSAGE.into(),
+                    release_url: Some(backend::updater::RELEASES_PAGE_URL.into()),
+                },
+                backend::updater::RATE_LIMIT_MESSAGE,
+                true,
+            ),
         ];
 
         for (phase, expected_status, expect_release_link) in phases {

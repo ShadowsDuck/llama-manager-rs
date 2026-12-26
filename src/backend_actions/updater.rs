@@ -114,12 +114,34 @@ impl LlamaManagerApp {
         }
         self.push_log("[update] Checking for updates");
         cx.notify();
+        let bootstrap_dir = self.bootstrap_dir.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx
+            let (result, save_error) = cx
                 .background_executor()
-                .spawn(async move { updater::check_for_update(updater::current_version()) })
+                .spawn(async move {
+                    let mut state = updater::UpdaterStateFile::load(&bootstrap_dir);
+                    let before = state.clone();
+                    let result = updater::check_for_update_with_state(
+                        &mut state,
+                        updater::current_version(),
+                        updater::LATEST_RELEASE_REDIRECT_URL,
+                        updater::LATEST_RELEASE_URL,
+                        updater::now_unix_secs(),
+                    );
+                    let save_error = if state != before {
+                        state.save(&bootstrap_dir).err()
+                    } else {
+                        None
+                    };
+                    (result, save_error)
+                })
                 .await;
             let _ = this.update_in(cx, |app, window, cx| {
+                if let Some(error) = save_error {
+                    app.push_log(format!(
+                        "[warn] [update] Failed to save updater state: {error}"
+                    ));
+                }
                 let outcome = app.update_state.apply_check_result(result);
                 match outcome {
                     Some(updater::CheckOutcome::UpToDate) => {
@@ -228,12 +250,14 @@ impl LlamaManagerApp {
         let version_bg = version.clone();
         let filename_bg = filename.clone();
         let update_for_download = update.clone();
+        let bootstrap_dir = self.bootstrap_dir.clone();
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     let started = std::time::Instant::now();
-                    updater::download_and_stage_update(
+                    updater::download_and_stage_update_with_state(
+                        &bootstrap_dir,
                         &exe_path,
                         &update_for_download,
                         &cancel,

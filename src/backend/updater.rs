@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, atomic::AtomicBool};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -13,6 +13,8 @@ use super::download::{self, FetchError, download_to_part};
 
 pub const APP_DISPLAY_NAME: &str = "Llama Manager RS";
 pub const ASSET_NAME: &str = "llama-manager-rs.exe";
+pub const LATEST_RELEASE_REDIRECT_URL: &str =
+    "https://github.com/ShadowsDuck/llama-manager-rs/releases/latest";
 pub const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/ShadowsDuck/llama-manager-rs/releases/latest";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/ShadowsDuck/llama-manager-rs/releases";
@@ -21,6 +23,19 @@ pub const RESTART_MARKER: &str = "--restart-update";
 pub const OLD_CLEANUP_DELAY: Duration = Duration::from_secs(30);
 pub const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(2);
 pub const AUTO_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+pub const CHECK_CACHE_TTL_SECS: u64 = 5 * 60;
+pub const MIN_RATE_LIMIT_RETRY_SECS: u64 = 60;
+pub const RATE_LIMIT_MESSAGE: &str =
+    "GitHub is temporarily limiting update checks. Try again later.";
+const USER_AGENT: &str = "llama-manager-rs";
+const GITHUB_ACCEPT: &str = "application/vnd.github+json";
+
+pub fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
 
 pub fn current_version() -> &'static str {
     crate::APP_VERSION
@@ -41,9 +56,51 @@ pub fn updates_supported() -> bool {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CachedRelease {
+    #[serde(default)]
+    pub tag: String,
+    #[serde(default)]
+    pub release_url: String,
+    #[serde(default)]
+    pub asset_download_url: Option<String>,
+    #[serde(default)]
+    pub asset_size: Option<u64>,
+    #[serde(default)]
+    pub asset_digest: Option<String>,
+}
+
+impl CachedRelease {
+    fn from_update(update: &AvailableUpdate) -> Self {
+        Self {
+            tag: update.tag.clone(),
+            release_url: update.release_url.clone(),
+            asset_download_url: Some(update.asset.download_url.clone()),
+            asset_size: Some(update.asset.size),
+            asset_digest: update.asset.digest.clone(),
+        }
+    }
+
+    fn tag_only(tag: &str, release_url: &str) -> Self {
+        Self {
+            tag: tag.to_string(),
+            release_url: release_url.to_string(),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdaterStateFile {
     #[serde(default)]
     pub last_run_version: Option<String>,
+    #[serde(default)]
+    pub cached_release: Option<CachedRelease>,
+    #[serde(default)]
+    pub checked_at: Option<u64>,
+    #[serde(default)]
+    pub retry_at: Option<u64>,
+    #[serde(default)]
+    pub etag: Option<String>,
 }
 
 impl UpdaterStateFile {
@@ -61,6 +118,18 @@ impl UpdaterStateFile {
         write_atomic(&bootstrap_dir.join(UPDATE_STATE_FILE), data.as_bytes())
             .map_err(|error| error.to_string())
     }
+
+    pub fn clear_cached_release(&mut self) {
+        self.cached_release = None;
+        self.checked_at = None;
+        self.etag = None;
+    }
+}
+
+pub fn clear_cached_release_file(bootstrap_dir: &Path) -> Result<(), String> {
+    let mut state = UpdaterStateFile::load(bootstrap_dir);
+    state.clear_cached_release();
+    state.save(bootstrap_dir)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,7 +264,7 @@ pub enum CheckOutcome {
     Available(AvailableUpdate),
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct GithubAsset {
     name: String,
     #[serde(default)]
@@ -205,7 +274,7 @@ struct GithubAsset {
     digest: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct GithubRelease {
     tag_name: String,
     #[serde(default)]
@@ -218,48 +287,47 @@ struct GithubRelease {
     assets: Vec<GithubAsset>,
 }
 
-pub fn parse_latest_release(
-    current_version: &str,
-    body: &str,
-) -> Result<CheckOutcome, UpdateError> {
-    let release: GithubRelease = serde_json::from_str(body).map_err(|error| {
-        UpdateError::new(
-            format!("Failed to parse latest release: {error}"),
-            Some(RELEASES_PAGE_URL.to_string()),
-        )
-    })?;
-    evaluate_release(current_version, release)
-}
-
-fn evaluate_release(
-    current_version: &str,
-    release: GithubRelease,
-) -> Result<CheckOutcome, UpdateError> {
-    let release_url = if release.html_url.trim().is_empty() {
-        RELEASES_PAGE_URL.to_string()
-    } else {
-        release.html_url.clone()
-    };
-    if release.prerelease || release.draft {
-        return Ok(CheckOutcome::UpToDate);
-    }
-    let current = Version::parse(current_version).ok_or_else(|| {
+fn parse_current_version(current_version: &str) -> Result<Version, UpdateError> {
+    Version::parse(current_version).ok_or_else(|| {
         UpdateError::new(
             format!("Invalid current version '{current_version}'"),
             Some(RELEASES_PAGE_URL.to_string()),
         )
-    })?;
+    })
+}
+
+fn parse_release(body: &str) -> Result<GithubRelease, UpdateError> {
+    serde_json::from_str(body).map_err(|error| {
+        UpdateError::new(
+            format!("Failed to parse latest release: {error}"),
+            Some(RELEASES_PAGE_URL.to_string()),
+        )
+    })
+}
+
+fn release_url_or_default(html_url: &str) -> String {
+    if html_url.trim().is_empty() {
+        RELEASES_PAGE_URL.to_string()
+    } else {
+        html_url.to_string()
+    }
+}
+
+fn evaluate_release(
+    current: Version,
+    release: &GithubRelease,
+) -> Result<CheckOutcome, UpdateError> {
+    let release_url = release_url_or_default(&release.html_url);
+    if release.prerelease || release.draft {
+        return Ok(CheckOutcome::UpToDate);
+    }
     let Some(latest) = parse_version_tag(&release.tag_name) else {
         return Ok(CheckOutcome::UpToDate);
     };
     if !latest.is_newer_than(&current) {
         return Ok(CheckOutcome::UpToDate);
     }
-    let Some(asset) = release
-        .assets
-        .into_iter()
-        .find(|asset| asset.name == ASSET_NAME)
-    else {
+    let Some(asset) = release.assets.iter().find(|asset| asset.name == ASSET_NAME) else {
         return Err(UpdateError::new(
             format!(
                 "Release {} does not include the Windows x64 asset {}",
@@ -270,31 +338,237 @@ fn evaluate_release(
     };
     Ok(CheckOutcome::Available(AvailableUpdate {
         version: latest,
-        tag: release.tag_name,
+        tag: release.tag_name.clone(),
         release_url,
         asset: UpdateAsset {
-            name: asset.name,
+            name: asset.name.clone(),
             size: asset.size,
-            download_url: asset.browser_download_url,
-            digest: asset.digest,
+            download_url: asset.browser_download_url.clone(),
+            digest: asset.digest.clone(),
         },
     }))
 }
 
-pub fn check_for_update(current_version: &str) -> Result<CheckOutcome, UpdateError> {
-    check_for_update_at(LATEST_RELEASE_URL, current_version)
+fn evaluate_cached_release(current: Version, cached: &CachedRelease) -> Option<CheckOutcome> {
+    let Some(latest) = parse_version_tag(&cached.tag) else {
+        return Some(CheckOutcome::UpToDate);
+    };
+    if !latest.is_newer_than(&current) {
+        return Some(CheckOutcome::UpToDate);
+    }
+    let download_url = cached.asset_download_url.clone()?;
+    let size = cached.asset_size?;
+    let release_url = if cached.release_url.trim().is_empty() {
+        RELEASES_PAGE_URL.to_string()
+    } else {
+        cached.release_url.clone()
+    };
+    Some(CheckOutcome::Available(AvailableUpdate {
+        version: latest,
+        tag: cached.tag.clone(),
+        release_url,
+        asset: UpdateAsset {
+            name: ASSET_NAME.to_string(),
+            size,
+            download_url,
+            digest: cached.asset_digest.clone(),
+        },
+    }))
 }
 
-pub fn check_for_update_at(url: &str, current_version: &str) -> Result<CheckOutcome, UpdateError> {
-    let body = download::fetch_text(url, "llama-manager-rs", "application/vnd.github+json")
-        .map_err(|error| {
-            let message = match error {
-                FetchError::Request(error) => format!("Update check failed: {error}"),
-                FetchError::Read(error) => format!("Failed to read update response: {error}"),
+pub fn parse_redirect_tag(location: &str) -> Option<String> {
+    let path = location.trim().split(['?', '#']).next()?;
+    let (_, tag) = path.rsplit_once("/releases/tag/")?;
+    let tag = tag.trim_end_matches('/');
+    if tag.is_empty() || tag.contains('/') {
+        return None;
+    }
+    parse_version_tag(tag)?;
+    Some(tag.to_string())
+}
+
+struct RedirectTag {
+    tag: String,
+    release_url: String,
+}
+
+fn fetch_redirect_tag(url: &str) -> Option<RedirectTag> {
+    let response = download::fetch_response(url, USER_AGENT, "text/html", None, false).ok()?;
+    if !(300..400).contains(&response.status) {
+        return None;
+    }
+    let location = response.location?;
+    let tag = parse_redirect_tag(&location)?;
+    Some(RedirectTag {
+        tag,
+        release_url: location,
+    })
+}
+
+fn update_fetch_error(error: FetchError) -> UpdateError {
+    let message = match error {
+        FetchError::Request(error) => format!("Update check failed: {error}"),
+        FetchError::Read(error) => format!("Failed to read update response: {error}"),
+    };
+    UpdateError::new(message, Some(RELEASES_PAGE_URL.to_string()))
+}
+
+fn rate_limit_error() -> UpdateError {
+    UpdateError::new(RATE_LIMIT_MESSAGE, Some(RELEASES_PAGE_URL.to_string()))
+}
+
+fn api_retry_blocked(state: &UpdaterStateFile, now: u64) -> bool {
+    state.retry_at.is_some_and(|retry_at| now < retry_at)
+}
+
+fn parse_retry_after(value: &str, now: u64) -> Option<u64> {
+    let seconds = value.trim().parse::<u64>().ok()?;
+    Some(now.saturating_add(seconds))
+}
+
+fn rate_limit_retry_at(
+    now: u64,
+    retry_after: Option<&str>,
+    remaining: Option<&str>,
+    reset: Option<&str>,
+) -> u64 {
+    if let Some(retry_at) = retry_after.and_then(|value| parse_retry_after(value, now)) {
+        return retry_at;
+    }
+    if remaining.map(str::trim) == Some("0")
+        && let Some(reset) = reset.and_then(|value| value.trim().parse::<u64>().ok())
+    {
+        return reset;
+    }
+    now.saturating_add(MIN_RATE_LIMIT_RETRY_SECS)
+}
+
+fn is_rate_limit_response(
+    status: u16,
+    retry_after: Option<&str>,
+    remaining: Option<&str>,
+    body: &str,
+) -> bool {
+    if status == 429 {
+        return true;
+    }
+    if status != 403 {
+        return false;
+    }
+    if retry_after.is_some() || remaining.map(str::trim) == Some("0") {
+        return true;
+    }
+    let body = body.to_ascii_lowercase();
+    body.contains("rate limit") || body.contains("abuse")
+}
+
+fn fetch_api_update(
+    state: &mut UpdaterStateFile,
+    current: Version,
+    api_url: &str,
+    now: u64,
+) -> Result<CheckOutcome, UpdateError> {
+    let etag = state
+        .etag
+        .as_deref()
+        .filter(|_| state.cached_release.is_some());
+    let response = download::fetch_response(api_url, USER_AGENT, GITHUB_ACCEPT, etag, true)
+        .map_err(update_fetch_error)?;
+    match response.status {
+        200 => {
+            let release = parse_release(&response.body)?;
+            let outcome = evaluate_release(current, &release)?;
+            let cached = match &outcome {
+                CheckOutcome::Available(update) => CachedRelease::from_update(update),
+                CheckOutcome::UpToDate => CachedRelease::tag_only(
+                    &release.tag_name,
+                    &release_url_or_default(&release.html_url),
+                ),
             };
-            UpdateError::new(message, Some(RELEASES_PAGE_URL.to_string()))
-        })?;
-    parse_latest_release(current_version, &body)
+            state.cached_release = Some(cached);
+            state.checked_at = Some(now);
+            state.etag = response.etag;
+            state.retry_at = None;
+            Ok(outcome)
+        }
+        304 => {
+            let Some(cached) = state.cached_release.as_ref() else {
+                return Err(UpdateError::new(
+                    "Update check failed: HTTP 304 without cached release data",
+                    Some(RELEASES_PAGE_URL.to_string()),
+                ));
+            };
+            let outcome = evaluate_cached_release(current, cached).ok_or_else(|| {
+                UpdateError::new(
+                    "Update check failed: cached release data is incomplete",
+                    Some(RELEASES_PAGE_URL.to_string()),
+                )
+            })?;
+            state.checked_at = Some(now);
+            if response.etag.is_some() {
+                state.etag = response.etag;
+            }
+            state.retry_at = None;
+            Ok(outcome)
+        }
+        403 | 429
+            if is_rate_limit_response(
+                response.status,
+                response.retry_after.as_deref(),
+                response.rate_limit_remaining.as_deref(),
+                &response.body,
+            ) =>
+        {
+            state.retry_at = Some(rate_limit_retry_at(
+                now,
+                response.retry_after.as_deref(),
+                response.rate_limit_remaining.as_deref(),
+                response.rate_limit_reset.as_deref(),
+            ));
+            Err(rate_limit_error())
+        }
+        status => Err(UpdateError::new(
+            format!("Update check failed: HTTP {status}"),
+            Some(RELEASES_PAGE_URL.to_string()),
+        )),
+    }
+}
+
+pub fn check_for_update_with_state(
+    state: &mut UpdaterStateFile,
+    current_version: &str,
+    redirect_url: &str,
+    api_url: &str,
+    now: u64,
+) -> Result<CheckOutcome, UpdateError> {
+    let current = parse_current_version(current_version)?;
+    if let (Some(checked_at), Some(cached)) = (state.checked_at, state.cached_release.as_ref())
+        && now.saturating_sub(checked_at) < CHECK_CACHE_TTL_SECS
+        && let Some(outcome) = evaluate_cached_release(current, cached)
+    {
+        return Ok(outcome);
+    }
+    if let Some(redirect) = fetch_redirect_tag(redirect_url)
+        && let Some(latest) = parse_version_tag(&redirect.tag)
+    {
+        if !latest.is_newer_than(&current) {
+            state.cached_release = Some(CachedRelease::tag_only(
+                &redirect.tag,
+                &redirect.release_url,
+            ));
+            state.checked_at = Some(now);
+            state.etag = None;
+            return Ok(CheckOutcome::UpToDate);
+        }
+        if api_retry_blocked(state, now) {
+            return Err(rate_limit_error());
+        }
+        return fetch_api_update(state, current, api_url, now);
+    }
+    if api_retry_blocked(state, now) {
+        return Err(rate_limit_error());
+    }
+    fetch_api_update(state, current, api_url, now)
 }
 
 pub fn parse_sha256_digest(raw: &str) -> Result<String, String> {
@@ -447,6 +721,22 @@ pub fn download_and_stage_update(
             Err(error)
         }
     }
+}
+
+pub fn download_and_stage_update_with_state(
+    bootstrap_dir: &Path,
+    exe_path: &Path,
+    update: &AvailableUpdate,
+    cancel: &Arc<AtomicBool>,
+    on_progress: impl FnMut(u64, u64),
+) -> Result<PathBuf, String> {
+    let result = download_and_stage_update(exe_path, update, cancel, on_progress);
+    if let Err(error) = &result
+        && error.as_str() != download::DOWNLOAD_CANCELLED
+    {
+        let _ = clear_cached_release_file(bootstrap_dir);
+    }
+    result
 }
 
 pub fn spawn_restarted_app(exe_path: &Path) -> Result<(), String> {
@@ -751,6 +1041,15 @@ mod tests {
         )
     }
 
+    fn parse_latest_release(
+        current_version: &str,
+        body: &str,
+    ) -> Result<CheckOutcome, UpdateError> {
+        let current = parse_current_version(current_version)?;
+        let release = parse_release(body)?;
+        evaluate_release(current, &release)
+    }
+
     fn available_update(tag: &str, digest: Option<&str>) -> AvailableUpdate {
         match parse_latest_release(
             "0.1.0",
@@ -810,15 +1109,31 @@ mod tests {
 
         let saved = UpdaterStateFile {
             last_run_version: Some("0.2.0".into()),
+            cached_release: Some(CachedRelease::from_update(&available_update(
+                "v0.2.0",
+                Some(HELLO_DIGEST),
+            ))),
+            checked_at: Some(1000),
+            retry_at: Some(2000),
+            etag: Some("\"release-1\"".into()),
         };
         saved.save(&dir).unwrap();
         assert_eq!(UpdaterStateFile::load(&dir), saved);
+
+        fs::write(&path, r#"{"last_run_version":"0.1.0"}"#).unwrap();
+        let loaded = UpdaterStateFile::load(&dir);
+        assert_eq!(loaded.last_run_version.as_deref(), Some("0.1.0"));
+        assert_eq!(loaded.cached_release, None);
+        assert_eq!(loaded.checked_at, None);
+        assert_eq!(loaded.retry_at, None);
+        assert_eq!(loaded.etag, None);
 
         fs::write(&path, "{not json").unwrap();
         assert_eq!(UpdaterStateFile::load(&dir), UpdaterStateFile::default());
 
         let rewritten = UpdaterStateFile {
             last_run_version: Some("0.3.0".into()),
+            ..Default::default()
         };
         rewritten.save(&dir).unwrap();
         assert_eq!(UpdaterStateFile::load(&dir), rewritten);
@@ -1360,64 +1675,635 @@ mod tests {
         String::from_utf8_lossy(&request).to_string()
     }
 
-    fn serve_response(response: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
+    fn response_with(status: &str, headers: &[(&str, &str)], body: &str) -> Vec<u8> {
+        let mut response = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
+            body.len()
+        );
+        for (name, value) in headers {
+            response.push_str(&format!("{name}: {value}\r\n"));
+        }
+        response.push_str("\r\n");
+        response.push_str(body);
+        response.into_bytes()
+    }
+
+    fn redirect_response(location: &str) -> Vec<u8> {
+        response_with("302 Found", &[("Location", location)], "")
+    }
+
+    fn release_tag_location(tag: &str) -> String {
+        format!("https://github.com/ShadowsDuck/llama-manager-rs/releases/tag/{tag}")
+    }
+
+    fn serve_sequence(responses: Vec<Vec<u8>>) -> (String, std::thread::JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let request = read_request_header(&mut stream);
-            stream.write_all(&response).unwrap();
-            request
+            let mut requests = Vec::with_capacity(responses.len());
+            for response in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let request = read_request_header(&mut stream);
+                stream.write_all(&response).unwrap();
+                requests.push(request);
+            }
+            requests
         });
-        (format!("http://{addr}/releases/latest"), handle)
+        (format!("http://{addr}"), handle)
+    }
+
+    fn unreachable_base() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        format!("http://{addr}")
     }
 
     #[test]
-    fn latest_release_request_uses_user_agent_and_github_headers() {
+    fn parse_redirect_tag_extracts_semver_tag_from_location() {
+        assert_eq!(
+            parse_redirect_tag(&release_tag_location("v0.2.0")).as_deref(),
+            Some("v0.2.0")
+        );
+        assert_eq!(
+            parse_redirect_tag(&format!("{}?source=latest", release_tag_location("0.2.0")))
+                .as_deref(),
+            Some("0.2.0")
+        );
+        assert_eq!(
+            parse_redirect_tag(&format!("{}/", release_tag_location("v0.2.0"))).as_deref(),
+            Some("v0.2.0")
+        );
+        assert_eq!(
+            parse_redirect_tag("https://github.com/ShadowsDuck/llama-manager-rs/releases/latest"),
+            None
+        );
+        assert_eq!(parse_redirect_tag(&release_tag_location("latest")), None);
+        assert_eq!(parse_redirect_tag(&release_tag_location("v0.2")), None);
+        assert_eq!(
+            parse_redirect_tag(&format!("{}/extra", release_tag_location("v0.2.0"))),
+            None
+        );
+        assert_eq!(parse_redirect_tag(""), None);
+    }
+
+    #[test]
+    fn latest_release_request_uses_redirect_then_api_and_caches_release() {
         let body = release_json(
             "v0.2.0",
             false,
             &asset_json(ASSET_NAME, 5, Some(HELLO_DIGEST)),
         );
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            body.len(),
-            body
-        );
-        let (url, server) = serve_response(response.into_bytes());
-
-        let outcome = check_for_update_at(&url, "0.1.0").unwrap();
-        let request = server.join().unwrap();
-        let lower = request.to_lowercase();
+        let (base, server) = serve_sequence(vec![
+            redirect_response(&release_tag_location("v0.2.0")),
+            response_with(
+                "200 OK",
+                &[
+                    ("Content-Type", "application/json"),
+                    ("ETag", "\"release-1\""),
+                ],
+                &body,
+            ),
+        ]);
+        let mut state = UpdaterStateFile::default();
+        let outcome = check_for_update_with_state(
+            &mut state,
+            "0.1.0",
+            &format!("{base}/releases/latest"),
+            &format!("{base}/api/releases/latest"),
+            1000,
+        )
+        .unwrap();
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
         assert!(
-            request.starts_with("GET /releases/latest HTTP/1.1"),
-            "{request}"
+            requests[0].starts_with("GET /releases/latest HTTP/1.1"),
+            "{}",
+            requests[0]
         );
-        assert!(lower.contains("user-agent: llama-manager-rs"), "{request}");
+        let api_request = requests[1].to_lowercase();
         assert!(
-            lower.contains("accept: application/vnd.github+json"),
-            "{request}"
+            requests[1].starts_with("GET /api/releases/latest HTTP/1.1"),
+            "{}",
+            requests[1]
         );
+        assert!(
+            api_request.contains("user-agent: llama-manager-rs"),
+            "{}",
+            requests[1]
+        );
+        assert!(
+            api_request.contains("accept: application/vnd.github+json"),
+            "{}",
+            requests[1]
+        );
+        assert!(!api_request.contains("if-none-match"), "{}", requests[1]);
         let CheckOutcome::Available(update) = outcome else {
             panic!("expected available update");
         };
         assert_eq!(update.version_label(), "v0.2.0");
         assert_eq!(update.tag, "v0.2.0");
+        assert_eq!(state.etag.as_deref(), Some("\"release-1\""));
+        assert_eq!(state.checked_at, Some(1000));
+        assert_eq!(state.retry_at, None);
+        let cached = state.cached_release.expect("release cached");
+        assert_eq!(cached.tag, "v0.2.0");
+        assert_eq!(cached.release_url, release_tag_location("v0.2.0"));
+        assert_eq!(
+            cached.asset_download_url.as_deref(),
+            Some("https://example.test/llama-manager-rs.exe")
+        );
+        assert_eq!(cached.asset_size, Some(5));
+        assert_eq!(cached.asset_digest.as_deref(), Some(HELLO_DIGEST));
     }
 
     #[test]
-    fn network_failure_returns_error_with_release_page_link() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        drop(listener);
-        let error =
-            check_for_update_at(&format!("http://{addr}/releases/latest"), "0.1.0").unwrap_err();
+    fn redirect_up_to_date_skips_api_for_equal_or_older_tags() {
+        for tag in ["v0.1.0", "v0.0.9"] {
+            let location = release_tag_location(tag);
+            let (base, server) = serve_sequence(vec![redirect_response(&location)]);
+            let mut state = UpdaterStateFile::default();
+            let outcome = check_for_update_with_state(
+                &mut state,
+                "0.1.0",
+                &format!("{base}/releases/latest"),
+                &format!("{base}/api/releases/latest"),
+                500,
+            )
+            .unwrap();
+            let requests = server.join().unwrap();
+            assert_eq!(requests.len(), 1);
+            assert_eq!(outcome, CheckOutcome::UpToDate);
+            let cached = state.cached_release.expect("tag cached");
+            assert_eq!(cached.tag, tag);
+            assert_eq!(cached.release_url, location);
+            assert_eq!(cached.asset_download_url, None);
+            assert_eq!(state.checked_at, Some(500));
+            assert_eq!(state.etag, None);
+        }
+    }
+
+    #[test]
+    fn redirect_without_parseable_tag_falls_back_to_api() {
+        let body = release_json(
+            "v0.2.0",
+            false,
+            &asset_json(ASSET_NAME, 5, Some(HELLO_DIGEST)),
+        );
+        let redirects = vec![
+            response_with("200 OK", &[], ""),
+            redirect_response("https://github.com/ShadowsDuck/llama-manager-rs/releases"),
+            redirect_response(&release_tag_location("latest")),
+            response_with("500 Internal Server Error", &[], ""),
+        ];
+        for redirect in redirects {
+            let (base, server) = serve_sequence(vec![
+                redirect,
+                response_with(
+                    "200 OK",
+                    &[("Content-Type", "application/json"), ("ETag", "\"r\"")],
+                    &body,
+                ),
+            ]);
+            let mut state = UpdaterStateFile::default();
+            let outcome = check_for_update_with_state(
+                &mut state,
+                "0.1.0",
+                &format!("{base}/releases/latest"),
+                &format!("{base}/api/releases/latest"),
+                1000,
+            )
+            .unwrap();
+            let requests = server.join().unwrap();
+            assert_eq!(requests.len(), 2);
+            assert!(matches!(outcome, CheckOutcome::Available(_)));
+            assert!(state.cached_release.is_some());
+        }
+
+        let (base, server) = serve_sequence(vec![response_with(
+            "200 OK",
+            &[("Content-Type", "application/json")],
+            &body,
+        )]);
+        let mut state = UpdaterStateFile::default();
+        let outcome = check_for_update_with_state(
+            &mut state,
+            "0.1.0",
+            &format!("{}/releases/latest", unreachable_base()),
+            &format!("{base}/api/releases/latest"),
+            1000,
+        )
+        .unwrap();
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(matches!(outcome, CheckOutcome::Available(_)));
+    }
+
+    #[test]
+    fn cache_reuses_successful_check_for_five_minutes_and_compares_running_version() {
+        let base = unreachable_base();
+        let redirect_url = format!("{base}/releases/latest");
+        let api_url = format!("{base}/api/releases/latest");
+        let update = available_update("v0.2.0", Some(HELLO_DIGEST));
+        let mut state = UpdaterStateFile {
+            cached_release: Some(CachedRelease::from_update(&update)),
+            checked_at: Some(1000),
+            ..Default::default()
+        };
+        let fresh_now = 1000 + CHECK_CACHE_TTL_SECS - 1;
+        assert_eq!(
+            check_for_update_with_state(&mut state, "0.1.0", &redirect_url, &api_url, fresh_now)
+                .unwrap(),
+            CheckOutcome::Available(update.clone())
+        );
+        assert_eq!(
+            check_for_update_with_state(&mut state, "0.2.0", &redirect_url, &api_url, fresh_now)
+                .unwrap(),
+            CheckOutcome::UpToDate
+        );
+        assert_eq!(
+            check_for_update_with_state(&mut state, "0.3.0", &redirect_url, &api_url, fresh_now)
+                .unwrap(),
+            CheckOutcome::UpToDate
+        );
+
+        let mut up_to_date_state = UpdaterStateFile {
+            cached_release: Some(CachedRelease::tag_only("v0.1.0", RELEASES_PAGE_URL)),
+            checked_at: Some(1000),
+            ..Default::default()
+        };
+        assert_eq!(
+            check_for_update_with_state(
+                &mut up_to_date_state,
+                "0.1.0",
+                &redirect_url,
+                &api_url,
+                fresh_now
+            )
+            .unwrap(),
+            CheckOutcome::UpToDate
+        );
+
+        let error = check_for_update_with_state(
+            &mut state,
+            "0.1.0",
+            &redirect_url,
+            &api_url,
+            1000 + CHECK_CACHE_TTL_SECS,
+        )
+        .unwrap_err();
         assert!(
             error.message.contains("Update check failed"),
             "{}",
             error.message
         );
         assert_eq!(error.release_url.as_deref(), Some(RELEASES_PAGE_URL));
+    }
+
+    #[test]
+    fn conditional_api_request_reuses_cached_release_on_304() {
+        let cached_update = available_update("v0.2.0", Some(HELLO_DIGEST));
+        let mut state = UpdaterStateFile {
+            cached_release: Some(CachedRelease::from_update(&cached_update)),
+            checked_at: Some(1000),
+            etag: Some("W/\"release-1\"".into()),
+            ..Default::default()
+        };
+        let (base, server) = serve_sequence(vec![
+            redirect_response(&release_tag_location("v0.2.0")),
+            response_with("304 Not Modified", &[], ""),
+        ]);
+        let now = 1000 + CHECK_CACHE_TTL_SECS;
+        let outcome = check_for_update_with_state(
+            &mut state,
+            "0.1.0",
+            &format!("{base}/releases/latest"),
+            &format!("{base}/api/releases/latest"),
+            now,
+        )
+        .unwrap();
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        let api_request = requests[1].to_lowercase();
+        assert!(
+            api_request.contains("if-none-match: w/\"release-1\""),
+            "{}",
+            requests[1]
+        );
+        assert_eq!(outcome, CheckOutcome::Available(cached_update.clone()));
+        assert_eq!(state.checked_at, Some(now));
+        assert_eq!(state.etag.as_deref(), Some("W/\"release-1\""));
+        assert_eq!(
+            state.cached_release,
+            Some(CachedRelease::from_update(&cached_update))
+        );
+    }
+
+    #[test]
+    fn rate_limit_retry_times_follow_headers() {
+        let now = 1000;
+        assert_eq!(
+            rate_limit_retry_at(now, Some("120"), Some("0"), Some("5000")),
+            1120
+        );
+        assert_eq!(
+            rate_limit_retry_at(now, None, Some("0"), Some("5000")),
+            5000
+        );
+        assert_eq!(rate_limit_retry_at(now, Some(" 15 "), None, None), 1015);
+        assert_eq!(
+            rate_limit_retry_at(now, None, None, Some("5000")),
+            1000 + MIN_RATE_LIMIT_RETRY_SECS
+        );
+        assert_eq!(
+            rate_limit_retry_at(now, Some("not-a-number"), Some("0"), Some("5000")),
+            5000
+        );
+        assert_eq!(
+            rate_limit_retry_at(now, Some("bad"), None, None),
+            1000 + MIN_RATE_LIMIT_RETRY_SECS
+        );
+        assert_eq!(
+            rate_limit_retry_at(now, None, Some("0"), None),
+            1000 + MIN_RATE_LIMIT_RETRY_SECS
+        );
+        assert_eq!(
+            rate_limit_retry_at(now, None, Some("55"), Some("5000")),
+            1000 + MIN_RATE_LIMIT_RETRY_SECS
+        );
+        assert!(parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT", now).is_none());
+    }
+
+    #[test]
+    fn rate_limit_detection_distinguishes_non_rate_limit_403() {
+        assert!(is_rate_limit_response(429, None, None, ""));
+        assert!(is_rate_limit_response(403, Some("60"), None, ""));
+        assert!(is_rate_limit_response(403, None, Some("0"), ""));
+        assert!(is_rate_limit_response(
+            403,
+            None,
+            None,
+            "API rate limit exceeded"
+        ));
+        assert!(is_rate_limit_response(
+            403,
+            None,
+            None,
+            "You have exceeded a secondary rate limit"
+        ));
+        assert!(is_rate_limit_response(403, None, None, "abuse detection"));
+        assert!(!is_rate_limit_response(403, None, None, "Forbidden"));
+        assert!(!is_rate_limit_response(403, None, Some("5"), ""));
+        assert!(!is_rate_limit_response(500, None, Some("0"), "rate limit"));
+    }
+
+    #[test]
+    fn api_rate_limit_sets_retry_at_and_returns_rate_limit_message() {
+        let cases = vec![
+            (
+                response_with("403 Forbidden", &[("Retry-After", "120")], ""),
+                1120,
+            ),
+            (
+                response_with(
+                    "403 Forbidden",
+                    &[
+                        ("X-RateLimit-Remaining", "0"),
+                        ("X-RateLimit-Reset", "5000"),
+                    ],
+                    "",
+                ),
+                5000,
+            ),
+            (
+                response_with("403 Forbidden", &[], "API rate limit exceeded"),
+                1060,
+            ),
+            (response_with("429 Too Many Requests", &[], ""), 1060),
+        ];
+        for (api_response, expected_retry_at) in cases {
+            let (base, server) = serve_sequence(vec![
+                redirect_response(&release_tag_location("v0.2.0")),
+                api_response,
+            ]);
+            let mut state = UpdaterStateFile::default();
+            let error = check_for_update_with_state(
+                &mut state,
+                "0.1.0",
+                &format!("{base}/releases/latest"),
+                &format!("{base}/api/releases/latest"),
+                1000,
+            )
+            .unwrap_err();
+            let requests = server.join().unwrap();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(error.message, RATE_LIMIT_MESSAGE);
+            assert_eq!(error.release_url.as_deref(), Some(RELEASES_PAGE_URL));
+            assert_eq!(state.retry_at, Some(expected_retry_at));
+            assert_eq!(state.cached_release, None);
+        }
+    }
+
+    #[test]
+    fn non_rate_limit_403_is_a_normal_error_without_retry_cooldown() {
+        let (base, server) = serve_sequence(vec![
+            redirect_response(&release_tag_location("v0.2.0")),
+            response_with(
+                "403 Forbidden",
+                &[("X-RateLimit-Remaining", "42")],
+                "Forbidden",
+            ),
+        ]);
+        let mut state = UpdaterStateFile::default();
+        let error = check_for_update_with_state(
+            &mut state,
+            "0.1.0",
+            &format!("{base}/releases/latest"),
+            &format!("{base}/api/releases/latest"),
+            1000,
+        )
+        .unwrap_err();
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(
+            error.message.contains("Update check failed"),
+            "{}",
+            error.message
+        );
+        assert_ne!(error.message, RATE_LIMIT_MESSAGE);
+        assert_eq!(error.release_url.as_deref(), Some(RELEASES_PAGE_URL));
+        assert_eq!(state.retry_at, None);
+        assert_eq!(state.cached_release, None);
+    }
+
+    #[test]
+    fn retry_at_blocks_api_but_not_redirect_check() {
+        let (base, server) =
+            serve_sequence(vec![redirect_response(&release_tag_location("v0.2.0"))]);
+        let mut state = UpdaterStateFile {
+            retry_at: Some(2000),
+            ..Default::default()
+        };
+        let error = check_for_update_with_state(
+            &mut state,
+            "0.1.0",
+            &format!("{base}/releases/latest"),
+            &format!("{base}/api/releases/latest"),
+            1000,
+        )
+        .unwrap_err();
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(error.message, RATE_LIMIT_MESSAGE);
+        assert_eq!(error.release_url.as_deref(), Some(RELEASES_PAGE_URL));
+        assert_eq!(state.retry_at, Some(2000));
+        assert_eq!(state.cached_release, None);
+
+        let (base, server) =
+            serve_sequence(vec![redirect_response(&release_tag_location("v0.1.0"))]);
+        let mut state = UpdaterStateFile {
+            retry_at: Some(2000),
+            ..Default::default()
+        };
+        let outcome = check_for_update_with_state(
+            &mut state,
+            "0.1.0",
+            &format!("{base}/releases/latest"),
+            &format!("{base}/api/releases/latest"),
+            1000,
+        )
+        .unwrap();
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(outcome, CheckOutcome::UpToDate);
+        assert_eq!(state.retry_at, Some(2000));
+        assert_eq!(state.cached_release.unwrap().tag, "v0.1.0");
+
+        assert!(api_retry_blocked(
+            &UpdaterStateFile {
+                retry_at: Some(2000),
+                ..Default::default()
+            },
+            1999
+        ));
+        assert!(!api_retry_blocked(
+            &UpdaterStateFile {
+                retry_at: Some(2000),
+                ..Default::default()
+            },
+            2000
+        ));
+        assert!(!api_retry_blocked(&UpdaterStateFile::default(), 1000));
+    }
+
+    #[test]
+    fn network_failure_returns_error_with_release_page_link() {
+        let base = unreachable_base();
+        let mut state = UpdaterStateFile::default();
+        let error = check_for_update_with_state(
+            &mut state,
+            "0.1.0",
+            &format!("{base}/releases/latest"),
+            &format!("{base}/api/releases/latest"),
+            1000,
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("Update check failed"),
+            "{}",
+            error.message
+        );
+        assert_eq!(error.release_url.as_deref(), Some(RELEASES_PAGE_URL));
+    }
+
+    #[test]
+    fn clearing_cached_release_preserves_version_and_retry_state() {
+        let dir = temp_dir("clear-cache");
+        let state = UpdaterStateFile {
+            last_run_version: Some("0.1.0".into()),
+            cached_release: Some(CachedRelease::from_update(&available_update(
+                "v0.2.0",
+                Some(HELLO_DIGEST),
+            ))),
+            checked_at: Some(1000),
+            retry_at: Some(2000),
+            etag: Some("\"etag\"".into()),
+        };
+        state.save(&dir).unwrap();
+        clear_cached_release_file(&dir).unwrap();
+        let loaded = UpdaterStateFile::load(&dir);
+        assert_eq!(loaded.last_run_version.as_deref(), Some("0.1.0"));
+        assert_eq!(loaded.cached_release, None);
+        assert_eq!(loaded.checked_at, None);
+        assert_eq!(loaded.retry_at, Some(2000));
+        assert_eq!(loaded.etag, None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_download_or_digest_verification_clears_cached_release() {
+        let dir = temp_dir("download-clears-cache");
+        let bootstrap = dir.join("bootstrap");
+        let exe = dir.join("llama-manager-rs.exe");
+        fs::write(&exe, b"old").unwrap();
+        let cached_state = || UpdaterStateFile {
+            cached_release: Some(CachedRelease::from_update(&available_update(
+                "v0.2.0",
+                Some(HELLO_DIGEST),
+            ))),
+            checked_at: Some(1000),
+            etag: Some("\"etag\"".into()),
+            ..Default::default()
+        };
+
+        cached_state().save(&bootstrap).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_request_header(&mut stream);
+            let _ = stream.write_all(&response_with("200 OK", &[], "hello"));
+        });
+        let bad_digest = format!("sha256:{}", "0".repeat(64));
+        let mut update = available_update("v0.2.0", Some(&bad_digest));
+        update.asset.size = 5;
+        update.asset.download_url = format!("http://{addr}/llama-manager-rs.exe");
+        let error = download_and_stage_update_with_state(
+            &bootstrap,
+            &exe,
+            &update,
+            &Arc::new(AtomicBool::new(false)),
+            |_, _| {},
+        )
+        .unwrap_err();
+        server.join().unwrap();
+        assert!(error.contains("mismatch"), "{error}");
+        assert_eq!(UpdaterStateFile::load(&bootstrap).cached_release, None);
+        assert_eq!(fs::read(&exe).unwrap(), b"old");
+
+        cached_state().save(&bootstrap).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_request_header(&mut stream);
+            let _ = stream.write_all(&response_with("404 Not Found", &[], ""));
+        });
+        let mut update = available_update("v0.2.0", Some(HELLO_DIGEST));
+        update.asset.download_url = format!("http://{addr}/llama-manager-rs.exe");
+        let error = download_and_stage_update_with_state(
+            &bootstrap,
+            &exe,
+            &update,
+            &Arc::new(AtomicBool::new(false)),
+            |_, _| {},
+        )
+        .unwrap_err();
+        server.join().unwrap();
+        assert!(error.contains("Download failed"), "{error}");
+        assert_eq!(UpdaterStateFile::load(&bootstrap).cached_release, None);
+        assert_eq!(fs::read(&exe).unwrap(), b"old");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
