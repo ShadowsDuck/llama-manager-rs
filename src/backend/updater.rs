@@ -243,6 +243,11 @@ pub fn resolve_digest(raw: Option<&str>) -> Result<Option<String>, String> {
     raw.map(parse_sha256_digest).transpose()
 }
 
+fn require_usable_digest(raw: Option<&str>) -> Result<String, String> {
+    resolve_digest(raw)?
+        .ok_or_else(|| "Missing SHA-256 digest: the download cannot be verified".to_string())
+}
+
 fn sha256_file(path: &Path) -> Result<String, String> {
     let mut file =
         File::open(path).map_err(|error| format!("Cannot open downloaded update: {error}"))?;
@@ -277,9 +282,7 @@ pub fn verify_download(
             "Downloaded update size {actual_size} does not match expected size {expected_size}"
         ));
     }
-    let Some(expected_digest) = resolve_digest(digest)? else {
-        return Ok(());
-    };
+    let expected_digest = require_usable_digest(digest)?;
     let actual_digest = sha256_file(path)?;
     if actual_digest != expected_digest {
         return Err(format!(
@@ -341,7 +344,7 @@ pub fn download_and_stage_update(
     cancel: &Arc<AtomicBool>,
     mut on_progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
-    resolve_digest(update.asset.digest.as_deref())?;
+    require_usable_digest(update.asset.digest.as_deref())?;
     let part_path = download_part_path(exe_path, &update.version_label());
     if let Err(error) = download_to_part(
         &update.asset.download_url,
@@ -420,9 +423,10 @@ impl UpdatePhase {
         matches!(self, Self::Staged { .. })
     }
 
-    pub fn error_release_url(&self) -> Option<&str> {
+    pub fn release_page_url(&self) -> Option<&str> {
         match self {
             Self::Error { release_url, .. } => release_url.as_deref(),
+            Self::Available(update) if !update.has_usable_digest() => Some(&update.release_url),
             _ => None,
         }
     }
@@ -518,6 +522,11 @@ impl UpdateState {
         let UpdatePhase::Available(update) = &self.phase else {
             return Err("No update is available to download.".to_string());
         };
+        if !update.has_usable_digest() {
+            return Err(
+                "This update can't be verified. Download it from the release page.".to_string(),
+            );
+        }
         let update = update.clone();
         self.phase = UpdatePhase::Downloading {
             version: update.version_label(),
@@ -563,49 +572,30 @@ impl UpdateState {
     }
 
     pub fn status_summary(&self) -> Option<UpdateStatusSummary> {
-        match &self.phase {
-            UpdatePhase::UpToDate => Some(UpdateStatusSummary {
-                text: "You are up to date.".to_string(),
-                tone: UpdateStatusTone::Muted,
-            }),
-            UpdatePhase::Available(update) => {
-                let label = update.version_label();
-                let (text, tone) = if update.asset.digest.is_none() {
-                    (
-                        format!(
-                            "Update {label} is available. This release publishes no SHA-256 digest, so the download cannot be verified."
-                        ),
-                        UpdateStatusTone::Warning,
-                    )
-                } else if !update.has_usable_digest() {
-                    (
-                        format!(
-                            "Update {label} is available. The published SHA-256 digest is malformed, so installation will be rejected."
-                        ),
-                        UpdateStatusTone::Warning,
-                    )
-                } else {
-                    (
-                        format!("Update {label} is available."),
-                        UpdateStatusTone::Info,
-                    )
-                };
-                Some(UpdateStatusSummary { text, tone })
+        let summary = match &self.phase {
+            UpdatePhase::Idle | UpdatePhase::Checking | UpdatePhase::UpToDate => {
+                UpdateStatusSummary {
+                    text: "Current version of the application.".to_string(),
+                    tone: UpdateStatusTone::Muted,
+                }
             }
-            UpdatePhase::Downloading { version, percent } => Some(UpdateStatusSummary {
-                text: format!("Downloading {version} ({percent}%)…"),
-                tone: UpdateStatusTone::Muted,
-            }),
-            UpdatePhase::Staged { version } => Some(UpdateStatusSummary {
-                text: format!("Update {version} is ready. Restart to apply it."),
-                tone: UpdateStatusTone::Foreground,
-            }),
-            UpdatePhase::Error { message, .. } => Some(UpdateStatusSummary {
+            UpdatePhase::Available(update) if !update.has_usable_digest() => UpdateStatusSummary {
+                text: "This update can't be verified. Download it from the release page."
+                    .to_string(),
+                tone: UpdateStatusTone::Warning,
+            },
+            UpdatePhase::Available(_)
+            | UpdatePhase::Downloading { .. }
+            | UpdatePhase::Staged { .. } => UpdateStatusSummary {
+                text: "Update available.".to_string(),
+                tone: UpdateStatusTone::Info,
+            },
+            UpdatePhase::Error { message, .. } => UpdateStatusSummary {
                 text: message.clone(),
                 tone: UpdateStatusTone::Error,
-            }),
-            UpdatePhase::Idle | UpdatePhase::Checking => None,
-        }
+            },
+        };
+        Some(summary)
     }
 }
 
@@ -613,9 +603,10 @@ impl UpdateState {
 pub enum PrimaryAction {
     CheckForUpdates,
     Checking,
-    Download(String),
-    Downloading(String),
-    RestartToUpdate,
+    UpToDate,
+    Download,
+    Downloading,
+    Install,
 }
 
 impl PrimaryAction {
@@ -623,34 +614,29 @@ impl PrimaryAction {
         match self {
             Self::CheckForUpdates => "Check for updates".to_string(),
             Self::Checking => "Checking…".to_string(),
-            Self::Download(version) => format!("Download {version}"),
-            Self::Downloading(percent) => format!("Downloading {percent}"),
-            Self::RestartToUpdate => "Restart to update".to_string(),
+            Self::UpToDate => "Up to Date".to_string(),
+            Self::Download => "Download".to_string(),
+            Self::Downloading => "Downloading...".to_string(),
+            Self::Install => "Install".to_string(),
         }
     }
 
     pub fn is_disabled(&self) -> bool {
-        matches!(self, Self::Checking | Self::Downloading(_))
+        matches!(self, Self::Checking | Self::Downloading)
     }
 }
 
-pub fn primary_action(phase: &UpdatePhase, auto_update: bool) -> PrimaryAction {
+pub fn primary_action(phase: &UpdatePhase) -> Option<PrimaryAction> {
     match phase {
-        UpdatePhase::Idle | UpdatePhase::UpToDate | UpdatePhase::Error { .. } => {
-            PrimaryAction::CheckForUpdates
+        UpdatePhase::Idle | UpdatePhase::Error { .. } => Some(PrimaryAction::CheckForUpdates),
+        UpdatePhase::Checking => Some(PrimaryAction::Checking),
+        UpdatePhase::UpToDate => Some(PrimaryAction::UpToDate),
+        UpdatePhase::Available(update) if update.has_usable_digest() => {
+            Some(PrimaryAction::Download)
         }
-        UpdatePhase::Checking => PrimaryAction::Checking,
-        UpdatePhase::Available(update) => {
-            if auto_update && update.has_usable_digest() {
-                PrimaryAction::Downloading("0%".to_string())
-            } else {
-                PrimaryAction::Download(update.version_label())
-            }
-        }
-        UpdatePhase::Downloading { percent, .. } => {
-            PrimaryAction::Downloading(format!("{percent}%"))
-        }
-        UpdatePhase::Staged { .. } => PrimaryAction::RestartToUpdate,
+        UpdatePhase::Available(_) => None,
+        UpdatePhase::Downloading { .. } => Some(PrimaryAction::Downloading),
+        UpdatePhase::Staged { .. } => Some(PrimaryAction::Install),
     }
 }
 
@@ -873,7 +859,11 @@ mod tests {
 
         assert!(verify_download(&file, 5, Some(HELLO_DIGEST)).is_ok());
         assert!(verify_download(&file, 0, Some(HELLO_DIGEST)).is_ok());
-        assert!(verify_download(&file, 5, None).is_ok());
+        assert!(
+            verify_download(&file, 5, None)
+                .unwrap_err()
+                .contains("Missing SHA-256 digest")
+        );
 
         let mismatch = HELLO_DIGEST.replace("2cf2", "0000");
         let error = verify_download(&file, 5, Some(&mismatch)).unwrap_err();
@@ -881,7 +871,7 @@ mod tests {
         assert!(verify_download(&file, 5, Some("sha256:nope")).is_err());
         assert!(verify_download(&file, 5, Some("not-a-digest")).is_err());
         assert!(
-            verify_download(&file, 6, None)
+            verify_download(&file, 6, Some(HELLO_DIGEST))
                 .unwrap_err()
                 .contains("size")
         );
@@ -973,65 +963,54 @@ mod tests {
     }
 
     #[test]
-    fn primary_action_maps_every_phase_for_manual_and_auto_modes() {
+    fn primary_action_maps_every_phase() {
         let with_digest = available_update("v0.2.0", Some(HELLO_DIGEST));
         let without_digest = available_update("v0.2.0", None);
-
-        for auto in [false, true] {
-            assert_eq!(
-                primary_action(&UpdatePhase::Idle, auto),
-                PrimaryAction::CheckForUpdates
-            );
-            assert_eq!(
-                primary_action(&UpdatePhase::UpToDate, auto),
-                PrimaryAction::CheckForUpdates
-            );
-            assert_eq!(
-                primary_action(&UpdatePhase::Checking, auto),
-                PrimaryAction::Checking
-            );
-            assert_eq!(
-                primary_action(
-                    &UpdatePhase::Error {
-                        message: "boom".into(),
-                        release_url: None
-                    },
-                    auto
-                ),
-                PrimaryAction::CheckForUpdates
-            );
-            assert_eq!(
-                primary_action(
-                    &UpdatePhase::Downloading {
-                        version: "v0.2.0".into(),
-                        percent: 42
-                    },
-                    auto
-                ),
-                PrimaryAction::Downloading("42%".into())
-            );
-            assert_eq!(
-                primary_action(
-                    &UpdatePhase::Staged {
-                        version: "v0.2.0".into()
-                    },
-                    auto
-                ),
-                PrimaryAction::RestartToUpdate
-            );
-            assert_eq!(
-                primary_action(&UpdatePhase::Available(without_digest.clone()), auto),
-                PrimaryAction::Download("v0.2.0".into())
-            );
-        }
+        let malformed_digest = available_update("v0.2.0", Some("sha256:bad"));
 
         assert_eq!(
-            primary_action(&UpdatePhase::Available(with_digest.clone()), false),
-            PrimaryAction::Download("v0.2.0".into())
+            primary_action(&UpdatePhase::Idle),
+            Some(PrimaryAction::CheckForUpdates)
         );
         assert_eq!(
-            primary_action(&UpdatePhase::Available(with_digest), true),
-            PrimaryAction::Downloading("0%".into())
+            primary_action(&UpdatePhase::UpToDate),
+            Some(PrimaryAction::UpToDate)
+        );
+        assert_eq!(
+            primary_action(&UpdatePhase::Checking),
+            Some(PrimaryAction::Checking)
+        );
+        assert_eq!(
+            primary_action(&UpdatePhase::Error {
+                message: "boom".into(),
+                release_url: None
+            }),
+            Some(PrimaryAction::CheckForUpdates)
+        );
+        assert_eq!(
+            primary_action(&UpdatePhase::Downloading {
+                version: "v0.2.0".into(),
+                percent: 42
+            }),
+            Some(PrimaryAction::Downloading)
+        );
+        assert_eq!(
+            primary_action(&UpdatePhase::Staged {
+                version: "v0.2.0".into()
+            }),
+            Some(PrimaryAction::Install)
+        );
+        assert_eq!(
+            primary_action(&UpdatePhase::Available(with_digest)),
+            Some(PrimaryAction::Download)
+        );
+        assert_eq!(
+            primary_action(&UpdatePhase::Available(without_digest)),
+            None
+        );
+        assert_eq!(
+            primary_action(&UpdatePhase::Available(malformed_digest)),
+            None
         );
     }
 
@@ -1039,18 +1018,16 @@ mod tests {
     fn primary_action_labels_and_disabled_states() {
         assert_eq!(PrimaryAction::CheckForUpdates.label(), "Check for updates");
         assert_eq!(PrimaryAction::Checking.label(), "Checking…");
-        assert_eq!(
-            PrimaryAction::Download("v0.2.0".into()).label(),
-            "Download v0.2.0"
-        );
-        assert_eq!(
-            PrimaryAction::Downloading("42%".into()).label(),
-            "Downloading 42%"
-        );
-        assert_eq!(PrimaryAction::RestartToUpdate.label(), "Restart to update");
+        assert_eq!(PrimaryAction::UpToDate.label(), "Up to Date");
+        assert_eq!(PrimaryAction::Download.label(), "Download");
+        assert_eq!(PrimaryAction::Downloading.label(), "Downloading...");
+        assert_eq!(PrimaryAction::Install.label(), "Install");
         assert!(PrimaryAction::Checking.is_disabled());
-        assert!(PrimaryAction::Downloading("1%".into()).is_disabled());
-        assert!(!PrimaryAction::Download("v0.2.0".into()).is_disabled());
+        assert!(PrimaryAction::Downloading.is_disabled());
+        assert!(!PrimaryAction::CheckForUpdates.is_disabled());
+        assert!(!PrimaryAction::UpToDate.is_disabled());
+        assert!(!PrimaryAction::Download.is_disabled());
+        assert!(!PrimaryAction::Install.is_disabled());
     }
 
     #[test]
@@ -1118,51 +1095,49 @@ mod tests {
     }
 
     #[test]
+    fn unusable_digest_exposes_release_page_and_blocks_download() {
+        for digest in [None, Some("sha256:bad")] {
+            let mut state = update_state_available(digest);
+            assert!(state.begin_download().is_err());
+            assert!(matches!(state.phase, UpdatePhase::Available(_)));
+            assert!(state.phase.release_page_url().is_some());
+        }
+    }
+
+    #[test]
     fn status_summary_covers_every_phase_and_digest_warning() {
         let mut state = UpdateState::new();
-        assert_eq!(state.status_summary(), None);
+        let current = Some(UpdateStatusSummary {
+            text: "Current version of the application.".to_string(),
+            tone: UpdateStatusTone::Muted,
+        });
+        assert_eq!(state.status_summary(), current);
 
         state.begin_check().unwrap();
-        assert_eq!(state.status_summary(), None);
+        assert_eq!(state.status_summary(), current);
 
         state.apply_check_result(Ok(CheckOutcome::UpToDate));
-        assert_eq!(
-            state.status_summary(),
-            Some(UpdateStatusSummary {
-                text: "You are up to date.".to_string(),
-                tone: UpdateStatusTone::Muted,
-            })
-        );
+        assert_eq!(state.status_summary(), current);
 
         let valid = available_update("v0.2.0", Some(HELLO_DIGEST));
         state.phase = UpdatePhase::Available(valid);
         assert_eq!(
             state.status_summary(),
             Some(UpdateStatusSummary {
-                text: "Update v0.2.0 is available.".to_string(),
+                text: "Update available.".to_string(),
                 tone: UpdateStatusTone::Info,
             })
         );
 
-        let missing_digest = available_update("v0.2.0", None);
-        state.phase = UpdatePhase::Available(missing_digest);
-        assert_eq!(
-            state.status_summary(),
-            Some(UpdateStatusSummary {
-                text: "Update v0.2.0 is available. This release publishes no SHA-256 digest, so the download cannot be verified.".to_string(),
-                tone: UpdateStatusTone::Warning,
-            })
-        );
+        let unusable = Some(UpdateStatusSummary {
+            text: "This update can't be verified. Download it from the release page.".to_string(),
+            tone: UpdateStatusTone::Warning,
+        });
+        state.phase = UpdatePhase::Available(available_update("v0.2.0", None));
+        assert_eq!(state.status_summary(), unusable);
 
-        let bad_digest = available_update("v0.2.0", Some("sha256:bad"));
-        state.phase = UpdatePhase::Available(bad_digest);
-        assert_eq!(
-            state.status_summary(),
-            Some(UpdateStatusSummary {
-                text: "Update v0.2.0 is available. The published SHA-256 digest is malformed, so installation will be rejected.".to_string(),
-                tone: UpdateStatusTone::Warning,
-            })
-        );
+        state.phase = UpdatePhase::Available(available_update("v0.2.0", Some("sha256:bad")));
+        assert_eq!(state.status_summary(), unusable);
 
         state.phase = UpdatePhase::Downloading {
             version: "v0.2.0".to_string(),
@@ -1171,8 +1146,8 @@ mod tests {
         assert_eq!(
             state.status_summary(),
             Some(UpdateStatusSummary {
-                text: "Downloading v0.2.0 (37%)…".to_string(),
-                tone: UpdateStatusTone::Muted,
+                text: "Update available.".to_string(),
+                tone: UpdateStatusTone::Info,
             })
         );
 
@@ -1180,8 +1155,8 @@ mod tests {
         assert_eq!(
             state.status_summary(),
             Some(UpdateStatusSummary {
-                text: "Update v0.2.0 is ready. Restart to apply it.".to_string(),
-                tone: UpdateStatusTone::Foreground,
+                text: "Update available.".to_string(),
+                tone: UpdateStatusTone::Info,
             })
         );
 
@@ -1289,6 +1264,34 @@ mod tests {
             error.message
         );
         assert_eq!(error.release_url.as_deref(), Some(RELEASES_PAGE_URL));
+    }
+
+    #[test]
+    fn download_and_stage_rejects_unusable_digest_without_touching_executable() {
+        let dir = temp_dir("download-unusable-digest");
+        let exe = dir.join("llama-manager-rs.exe");
+        fs::write(&exe, b"old").unwrap();
+
+        let missing = available_update("v0.2.0", None);
+        let error =
+            download_and_stage_update(&exe, &missing, &Arc::new(AtomicBool::new(false)), |_, _| {})
+                .unwrap_err();
+        assert!(error.contains("Missing SHA-256 digest"), "{error}");
+
+        let malformed = available_update("v0.2.0", Some("sha256:bad"));
+        let error = download_and_stage_update(
+            &exe,
+            &malformed,
+            &Arc::new(AtomicBool::new(false)),
+            |_, _| {},
+        )
+        .unwrap_err();
+        assert!(error.contains("64"), "{error}");
+
+        assert_eq!(fs::read(&exe).unwrap(), b"old");
+        assert!(!old_executable_path(&exe).exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

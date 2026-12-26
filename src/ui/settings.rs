@@ -30,14 +30,14 @@ impl LlamaManagerApp {
             updater::current_version()
         );
         let updates_supported = updater::updates_supported();
-        let update_action =
-            updater::primary_action(&self.update_state.phase, self.app_settings.auto_update);
-        let update_primary_label = update_action.label();
-        let update_primary_disabled = !updates_supported || update_action.is_disabled();
+        let update_action = updater::primary_action(&self.update_state.phase).map(|action| {
+            let disabled = !updates_supported || action.is_disabled();
+            (action.label(), disabled)
+        });
         let update_error_url = self
             .update_state
             .phase
-            .error_release_url()
+            .release_page_url()
             .map(str::to_string);
         let platform_note = if !cfg!(target_os = "windows") {
             Some("App updates are Windows-only for now.")
@@ -406,14 +406,23 @@ impl LlamaManagerApp {
                                             .flex_shrink_0()
                                             .gap(px(8.))
                                             .items_center()
-                                            .child(
-                                                crate::ui::btn("updates-primary-action")
-                                                    .primary()
-                                                    .label(update_primary_label)
-                                                    .disabled(update_primary_disabled)
-                                                    .on_click(cx.listener(|this, _, window, cx| {
-                                                        this.on_update_primary_click(window, cx);
-                                                    })),
+                                            .when_some(
+                                                update_action,
+                                                |el, (label, disabled)| {
+                                                    el.child(
+                                                        crate::ui::btn("updates-primary-action")
+                                                            .primary()
+                                                            .label(label)
+                                                            .disabled(disabled)
+                                                            .on_click(cx.listener(
+                                                                |this, _, window, cx| {
+                                                                    this.on_update_primary_click(
+                                                                        window, cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                    )
+                                                },
                                             )
                                             .when_some(update_error_url, |el, _| {
                                                 el.child(

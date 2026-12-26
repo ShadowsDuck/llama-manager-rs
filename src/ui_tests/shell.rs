@@ -89,7 +89,17 @@ fn staged_update_toast_not_now_dismisses_it(cx: &mut TestAppContext) {
     });
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
+        assert_eq!(
+            window.find("update-ready-toast-title").label(),
+            Some("Update 0.2.0 is ready")
+        );
+        assert_eq!(
+            window.find("update-ready-toast-subtitle").label(),
+            Some("Install to apply it.")
+        );
         assert_eq!(window.find("dismiss-update-toast").label(), Some("Not now"));
+        assert_eq!(window.find("restart-update-toast").label(), Some("Install"));
+        assert!(window.try_find("whats-new-update-toast").is_none());
         assert!(!app.read(cx).update_ready_dismissed);
 
         window.click("dismiss-update-toast", cx);

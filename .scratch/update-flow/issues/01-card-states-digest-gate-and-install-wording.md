@@ -4,14 +4,14 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Subtitle is "Current version of the application." in Idle, Checking, and UpToDate, and "Update available." in Available with a usable digest, Downloading, and Staged
-- [ ] Primary button is "Check for updates" in Idle and Error, "Checking…" disabled while checking, "Up to Date" enabled in UpToDate and re-checks when pressed, "Download" in Available with a usable digest, "Downloading..." disabled while downloading, and "Install" once staged
-- [ ] When the available release has no usable SHA-256 digest, the card shows the verification message and only Open release page, with no Download or Install action
-- [ ] Auto-update skips a release without a usable digest, logs the reason, and leaves the card at the verification message with only Open release page
-- [ ] Download and stage reject a missing or malformed digest; the old unverified manual install path and warning texts are gone
-- [ ] A size mismatch or wrong hash still aborts without touching the executable and never stages
-- [ ] Staged toast uses title "Update vX.Y.Z is ready", subtitle "Install to apply it.", and buttons Not now and Install, with no What's new button
-- [ ] Running-server confirmation dialog uses title "Install update" and confirm button "Install"; restart failure toast title is "Install Failed"
-- [ ] Unit tests cover label, disabled, and subtitle mapping for every phase and digest state, digest-gate rejection, and verify failures; headless UI tests cover the Settings updates card states and the staged toast buttons
+- [x] Subtitle is "Current version of the application." in Idle, Checking, and UpToDate, and "Update available." in Available with a usable digest, Downloading, and Staged
+- [x] Primary button is "Check for updates" in Idle and Error, "Checking…" disabled while checking, "Up to Date" enabled in UpToDate and re-checks when pressed, "Download" in Available with a usable digest, "Downloading..." disabled while downloading, and "Install" once staged
+- [x] When the available release has no usable SHA-256 digest, the card shows the verification message and only Open release page, with no Download or Install action
+- [x] Auto-update skips a release without a usable digest, logs the reason, and leaves the card at the verification message with only Open release page
+- [x] Download and stage reject a missing or malformed digest; the old unverified manual install path and warning texts are gone
+- [x] A size mismatch or wrong hash still aborts without touching the executable and never stages
+- [x] Staged toast uses title "Update vX.Y.Z is ready", subtitle "Install to apply it.", and buttons Not now and Install, with no What's new button
+- [x] Running-server confirmation dialog uses title "Install update" and confirm button "Install"; restart failure toast title is "Install Failed"
+- [x] Unit tests cover label, disabled, and subtitle mapping for every phase and digest state, digest-gate rejection, and verify failures; headless UI tests cover the Settings updates card states and the staged toast buttons
