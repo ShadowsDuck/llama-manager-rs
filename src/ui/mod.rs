@@ -592,13 +592,15 @@ pub fn download_progress_toast(
         .child(
             h_flex()
                 .w_full()
+                .min_w_0()
                 .justify_between()
                 .items_center()
+                .gap(px(8.))
                 .font_family("Consolas")
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(speed_str)
-                .child(total_str),
+                .child(div().flex_1().min_w_0().truncate().child(speed_str))
+                .child(div().flex_shrink_0().whitespace_nowrap().child(total_str)),
         )
         .with_animation(
             "download-toast-entrance",
