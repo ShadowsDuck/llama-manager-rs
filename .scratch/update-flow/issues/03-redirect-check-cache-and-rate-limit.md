@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Updates card states, digest gate, and Install wording), 02 (Post-update toast with last_run_version)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] The redirect request asks the latest-release URL without following redirects and reads the tag from Location; a tag equal to or older than the running version is UpToDate without calling the API, and a newer tag needs the API for asset details
 - [x] If the redirect gives no parseable tag, the check falls back to the API
@@ -18,4 +18,4 @@
 - [x] Unit tests cover redirect tag parsing, fallback to API, cache reuse within five minutes, stale behavior, cache not reused when checked_at is in the future, legacy state files with an etag field, cache clearing after download or digest failure, all rate-limit header cases, non-rate-limit 403, and retry blocking only the API
 - [x] A real GitHub redirect and rate-limit check are named as manual checks
 
-Manual checks still pending: on a release build, confirm the real GitHub redirect check reaches the Updates card and observe the rate-limit subtitle and Open release page while GitHub API calls are limited. The real redirect Location format was checked with `curl -sI` and returns the expected `/releases/tag/v0.1.1` path.
+Manual checks reported by user on a release build: the real GitHub redirect check reached the Updates card and the rate-limit subtitle with Open release page was observed while GitHub API calls were limited. The real redirect Location format was checked with `curl -sI` and returns the expected `/releases/tag/v0.1.1` path.
