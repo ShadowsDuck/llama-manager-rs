@@ -92,6 +92,7 @@ pub struct LlamaManagerApp {
     pub release_subscriptions: Vec<Subscription>,
     pub update_state: backend::updater::UpdateState,
     pub update_ready_dismissed: bool,
+    pub post_update_version: Option<String>,
     pub app_exe_path: Option<PathBuf>,
     pub log_store: Arc<Mutex<LogStore>>,
     pub log_store_seen: u64,
@@ -361,6 +362,7 @@ impl LlamaManagerApp {
             release_subscriptions: Vec::new(),
             update_state: backend::updater::UpdateState::new(),
             update_ready_dismissed: false,
+            post_update_version: None,
             app_exe_path: std::env::current_exe().ok(),
             log_store,
             log_store_seen: 0,
@@ -911,6 +913,7 @@ impl Render for LlamaManagerApp {
             }
             _ => None,
         };
+        let post_update_version = self.post_update_version.clone();
 
         div()
             .relative()
@@ -1194,6 +1197,22 @@ impl Render for LlamaManagerApp {
                             cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.update_ready_dismissed = true;
+                                cx.notify();
+                            }),
+                            cx,
+                        ))
+                    })
+                    .when_some(post_update_version, |el, version| {
+                        let whats_new_version = version.clone();
+                        el.child(ui::post_update_toast(
+                            &version,
+                            cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.open_post_update_release_page(&whats_new_version, window, cx);
+                            }),
+                            cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.post_update_version = None;
                                 cx.notify();
                             }),
                             cx,

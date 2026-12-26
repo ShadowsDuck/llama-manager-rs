@@ -18,6 +18,29 @@ use crate::models::ToastKind;
 
 impl LlamaManagerApp {
     pub fn init_update_runtime(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if updater::updates_supported() {
+            let mut state = updater::UpdaterStateFile::load(&self.bootstrap_dir);
+            let old_exists = self
+                .app_exe_path
+                .as_ref()
+                .is_some_and(|exe_path| updater::old_executable_path(exe_path).exists());
+            let decision = updater::startup_update_decision(
+                updater::current_version(),
+                state.last_run_version.as_deref(),
+                old_exists,
+            );
+            if decision.show_toast {
+                self.post_update_version = Some(updater::current_version_label());
+            }
+            if decision.save_current {
+                state.last_run_version = Some(updater::current_version().to_string());
+                if let Err(error) = state.save(&self.bootstrap_dir) {
+                    self.push_log(format!(
+                        "[warn] [update] Failed to save updater state: {error}"
+                    ));
+                }
+            }
+        }
         if let Some(exe_path) = self.app_exe_path.clone() {
             let old_path = updater::old_executable_path(&exe_path);
             if old_path.exists() {
@@ -387,6 +410,20 @@ impl LlamaManagerApp {
             .release_page_url()
             .unwrap_or(updater::RELEASES_PAGE_URL)
             .to_string();
+        self.open_update_url(url, window, cx);
+    }
+
+    pub fn open_post_update_release_page(
+        &mut self,
+        version: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let url = updater::release_tag_url(version);
+        self.open_update_url(url, window, cx);
+    }
+
+    fn open_update_url(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
         match open_url_in_browser(&url) {
             Ok(()) => self.push_log(format!("[update] Opening release page {url}")),
             Err(error) => {

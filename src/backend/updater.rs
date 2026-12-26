@@ -5,9 +5,10 @@ use std::process::Command;
 use std::sync::{Arc, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::atomic_write::write_atomic;
 use super::download::{self, FetchError, download_to_part};
 
 pub const APP_DISPLAY_NAME: &str = "Llama Manager RS";
@@ -15,6 +16,7 @@ pub const ASSET_NAME: &str = "llama-manager-rs.exe";
 pub const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/ShadowsDuck/llama-manager-rs/releases/latest";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/ShadowsDuck/llama-manager-rs/releases";
+pub const UPDATE_STATE_FILE: &str = "update-state.json";
 pub const RESTART_MARKER: &str = "--restart-update";
 pub const OLD_CLEANUP_DELAY: Duration = Duration::from_secs(30);
 pub const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(2);
@@ -24,8 +26,78 @@ pub fn current_version() -> &'static str {
     crate::APP_VERSION
 }
 
+pub fn current_version_label() -> String {
+    Version::parse(current_version())
+        .map(|version| version.display())
+        .unwrap_or_else(|| format!("v{}", current_version()))
+}
+
+pub fn release_tag_url(version_label: &str) -> String {
+    format!("{RELEASES_PAGE_URL}/tag/{version_label}")
+}
+
 pub fn updates_supported() -> bool {
     cfg!(all(target_os = "windows", not(debug_assertions)))
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdaterStateFile {
+    #[serde(default)]
+    pub last_run_version: Option<String>,
+}
+
+impl UpdaterStateFile {
+    pub fn load(bootstrap_dir: &Path) -> Self {
+        let path = bootstrap_dir.join(UPDATE_STATE_FILE);
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|contents| serde_json::from_str(&contents).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, bootstrap_dir: &Path) -> Result<(), String> {
+        fs::create_dir_all(bootstrap_dir).map_err(|error| error.to_string())?;
+        let data = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
+        write_atomic(&bootstrap_dir.join(UPDATE_STATE_FILE), data.as_bytes())
+            .map_err(|error| error.to_string())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartupUpdateDecision {
+    pub show_toast: bool,
+    pub save_current: bool,
+}
+
+pub fn startup_update_decision(
+    current_version: &str,
+    stored_version: Option<&str>,
+    old_exists: bool,
+) -> StartupUpdateDecision {
+    let Some(current) = Version::parse(current_version) else {
+        return StartupUpdateDecision {
+            show_toast: false,
+            save_current: false,
+        };
+    };
+    match stored_version.and_then(Version::parse) {
+        Some(stored) if current > stored => StartupUpdateDecision {
+            show_toast: true,
+            save_current: true,
+        },
+        Some(stored) if current < stored => StartupUpdateDecision {
+            show_toast: false,
+            save_current: true,
+        },
+        Some(_) => StartupUpdateDecision {
+            show_toast: false,
+            save_current: false,
+        },
+        None => StartupUpdateDecision {
+            show_toast: old_exists,
+            save_current: true,
+        },
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -727,6 +799,88 @@ mod tests {
             !Version::parse("0.2.0")
                 .unwrap()
                 .is_newer_than(&Version::parse("0.10.0").unwrap())
+        );
+    }
+
+    #[test]
+    fn updater_state_file_round_trips_and_treats_missing_or_corrupt_as_empty() {
+        let dir = temp_dir("state-file");
+        let path = dir.join(UPDATE_STATE_FILE);
+        assert_eq!(UpdaterStateFile::load(&dir), UpdaterStateFile::default());
+
+        let saved = UpdaterStateFile {
+            last_run_version: Some("0.2.0".into()),
+        };
+        saved.save(&dir).unwrap();
+        assert_eq!(UpdaterStateFile::load(&dir), saved);
+
+        fs::write(&path, "{not json").unwrap();
+        assert_eq!(UpdaterStateFile::load(&dir), UpdaterStateFile::default());
+
+        let rewritten = UpdaterStateFile {
+            last_run_version: Some("0.3.0".into()),
+        };
+        rewritten.save(&dir).unwrap();
+        assert_eq!(UpdaterStateFile::load(&dir), rewritten);
+        let leftovers: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn startup_update_decision_covers_newer_equal_downgrade_and_missing() {
+        let show = StartupUpdateDecision {
+            show_toast: true,
+            save_current: true,
+        };
+        let save_quietly = StartupUpdateDecision {
+            show_toast: false,
+            save_current: true,
+        };
+        let nothing = StartupUpdateDecision {
+            show_toast: false,
+            save_current: false,
+        };
+        assert_eq!(startup_update_decision("0.2.0", Some("0.1.0"), false), show);
+        assert_eq!(
+            startup_update_decision("0.2.0", Some("v0.1.0"), false),
+            show
+        );
+        assert_eq!(
+            startup_update_decision("0.1.0", Some("0.1.0"), false),
+            nothing
+        );
+        assert_eq!(
+            startup_update_decision("0.1.0", Some("0.1.0"), true),
+            nothing
+        );
+        assert_eq!(
+            startup_update_decision("0.1.0", Some("0.2.0"), false),
+            save_quietly
+        );
+        assert_eq!(startup_update_decision("0.1.0", None, true), show);
+        assert_eq!(startup_update_decision("0.1.0", None, false), save_quietly);
+        assert_eq!(
+            startup_update_decision("0.1.0", Some("garbage"), false),
+            save_quietly
+        );
+        assert_eq!(
+            startup_update_decision("0.1.0", Some("garbage"), true),
+            show
+        );
+    }
+
+    #[test]
+    fn release_tag_url_uses_running_version_label() {
+        assert_eq!(current_version_label(), format!("v{}", current_version()));
+        assert_eq!(
+            release_tag_url("v0.2.0"),
+            "https://github.com/ShadowsDuck/llama-manager-rs/releases/tag/v0.2.0"
         );
     }
 
