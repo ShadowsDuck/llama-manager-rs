@@ -306,11 +306,7 @@ impl ServerRuntime {
 
         let exe = bin_dir.join(server_exe_name());
         if !exe.exists() {
-            return Err(format!(
-                "{} not found in {}. Install a backend in Releases first.",
-                server_exe_name(),
-                bin_dir.display()
-            ));
+            return Err("No runtime installed. Install one on the Runtimes page.".into());
         }
 
         if !cfg.router_mode {
